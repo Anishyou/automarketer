@@ -45,11 +45,11 @@ Naming trap: shadcn's `--accent` is the neutral hover/selected surface. The bran
 | `--primary-foreground` | `#FFFFFF` | `#FFFFFF` | text and icons on `--primary` |
 | `--primary-subtle` | `#E8F1FB` | `#0A2540` | accent Badge, info Banner |
 | `--link` | `#0066CC` | `#409CFF` | accent text: links, current tab-bar item, current sidebar icon |
-| `--secondary` | `#E8E8ED` | `#2C2C2E` | secondary Button, Tabs track, Skeleton, Progress track, neutral Badge, avatar fallback |
+| `--secondary` | `#E8E8ED` | `#3A3A3C` | secondary Button, Tabs track, Skeleton, Progress track, neutral Badge, avatar fallback |
 | `--secondary-foreground` | `#1D1D1F` | `#F5F5F7` | text on secondary |
 | `--muted` | `#F5F5F7` | `#1C1C1E` | quiet fills (same as card) |
-| `--muted-foreground` | `#636366` | `#98989D` | secondary text, helper text, placeholders, inactive tab-bar items |
-| `--accent` | `#E8E8ED` | `#2C2C2E` | hover/selected surface: menu item highlight, ghost hover |
+| `--muted-foreground` | `#636366` | `#AEAEB2` | secondary text, helper text, placeholders, inactive tab-bar items |
+| `--accent` | `#E8E8ED` | `#3A3A3C` | hover/selected surface: menu item highlight, ghost hover |
 | `--accent-foreground` | `#1D1D1F` | `#F5F5F7` | text on accent |
 | `--destructive` | `#D70015` | `#FF6961` | danger text and icons, invalid borders, error text |
 | `--destructive-subtle` | `#FCE8EA` | `#3A1214` | destructive Button fill, danger Badge and Banner, highlighted destructive menu item |
@@ -62,7 +62,7 @@ Naming trap: shadcn's `--accent` is the neutral hover/selected surface. The bran
 | `--ring` | `#0066CC` | `#0A84FF` | focus ring |
 | `--scrim` | `#0000004D` | `#00000099` | backdrop behind Dialog, AlertDialog, Sheet |
 | `--chart-1` | `#0066CC` | `#0A84FF` | reserved for D4 data-viz |
-| `--chart-2` | `#636366` | `#98989D` | reserved for D4 |
+| `--chart-2` | `#636366` | `#AEAEB2` | reserved for D4 |
 | `--chart-3` | `#86868B` | `#7C7C80` | reserved for D4 |
 | `--chart-4` | `#AEAEB2` | `#636366` | reserved for D4 |
 | `--chart-5` | `#D2D2D7` | `#48484A` | reserved for D4 |
@@ -70,7 +70,7 @@ Naming trap: shadcn's `--accent` is the neutral hover/selected surface. The bran
 | `--sidebar-foreground` | `#1D1D1F` | `#F5F5F7` | sidebar text |
 | `--sidebar-primary` | `#0066CC` | `#0071E3` | (= primary) |
 | `--sidebar-primary-foreground` | `#FFFFFF` | `#FFFFFF` | (= primary-foreground) |
-| `--sidebar-accent` | `#E8E8ED` | `#2C2C2E` | current and hovered nav item (= accent) |
+| `--sidebar-accent` | `#E8E8ED` | `#3A3A3C` | current and hovered nav item (= accent) |
 | `--sidebar-accent-foreground` | `#1D1D1F` | `#F5F5F7` | (= accent-foreground) |
 | `--sidebar-border` | `#E8E8ED` | `#38383A` | (= border) |
 | `--sidebar-ring` | `#0066CC` | `#0A84FF` | (= ring) |
@@ -79,7 +79,10 @@ The accent family: `#0A84FF` itself fails AA with white text (3.65:1) and as tex
 popover, so light mode uses `#0066CC` for fill, link and ring; dark mode uses `#0071E3` for fill
 (white on it 4.70:1), keeps `#0A84FF` for the focus ring (5.76:1 on black) and `#409CFF` for accent
 text. All are the same blue family. Light `--muted-foreground` is `#636366` because `#6E6E73` fails
-on `#E8E8ED`. Destructive buttons are tinted (`--destructive-subtle` fill, red text), never solid
+on `#E8E8ED`. In dark, `--accent` and `--secondary` (`#3A3A3C`) are one step lighter than
+`--popover` (`#2C2C2E`), so menu highlights, the current More-sheet row and secondary buttons
+stay visible on floating layers; dark `--muted-foreground` is `#AEAEB2` so it still passes on that
+highlight. Never give a fill the same value as the surface it sits on. Destructive buttons are tinted (`--destructive-subtle` fill, red text), never solid
 red: white on dark red fails AA.
 
 The production CSS minifier may shorten hex values (`#000000` → `#000`); the styleguide shows the
@@ -93,9 +96,9 @@ Text pairs need 4.5:1; the focus ring and control borders (`--input`) need 3:1.
 | Pair | Light | Dark |
 |---|---|---|
 | foreground on background / card / popover | 16.83 / 15.46 / 16.83 | 19.29 / 15.63 / 12.80 |
-| muted-foreground on background / card / popover / accent | 5.99 / 5.50 / 5.99 / 4.90 | 7.31 / 5.93 / 4.85 / 4.85 |
+| muted-foreground on background / card / popover / accent | 5.99 / 5.50 / 5.99 / 4.90 | 9.50 / 7.69 / 6.30 / 5.13 |
 | primary-foreground on primary | 5.57 | 4.70 |
-| secondary-foreground on secondary | 13.78 | 12.80 |
+| secondary-foreground on secondary | 13.78 | 10.42 |
 | link on background / card / popover / primary-subtle | 5.57 / 5.11 / 5.57 / 4.88 | 7.42 / 6.01 / 4.92 / 5.49 |
 | destructive on background / card / destructive-subtle | 5.38 / 4.94 / 4.58 | 7.45 / 6.03 / 5.83 |
 | success on background / card / success-subtle | 5.33 / 4.90 / 4.75 | 10.39 / 8.42 / 7.29 |
