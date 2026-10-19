@@ -203,15 +203,18 @@ function State({
   );
 }
 
+// The production CSS minifier shortens hex (#000000 -> #000); show the full form DESIGN.md uses.
+export function fullHex(value: string) {
+  const v = value.trim().toUpperCase();
+  return /^#[0-9A-F]{3,4}$/.test(v) ? `#${[...v.slice(1)].map((c) => c + c).join("")}` : v;
+}
+
 function Colours() {
   const dark = useIsDark();
   const value = (token: string) =>
     dark === null
       ? ""
-      : getComputedStyle(document.documentElement)
-          .getPropertyValue(`--${token}`)
-          .trim()
-          .toUpperCase();
+      : fullHex(getComputedStyle(document.documentElement).getPropertyValue(`--${token}`));
 
   return (
     <Section title="Colours">
