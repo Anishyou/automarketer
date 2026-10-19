@@ -1,0 +1,61 @@
+# Dev stack: `docker compose up -d postgres minio`; design sign-off: `docker compose up web`
+# → http://localhost:5111/prototype (hot reload from apps/web).
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: automarketer
+      POSTGRES_PASSWORD: automarketer
+      POSTGRES_DB: automarketer
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U automarketer"]
+      interval: 5s
+      retries: 10
+
+  # S3-compatible object storage. MinIO no longer publishes images, so this runs SeaweedFS's S3 API.
+  minio:
+    image: chrislusf/seaweedfs:4.48
+    command: server -s3 -dir=/data -s3.port=9000
+    ports: ["9000:9000"]
+    volumes: [s3data:/data]
+
+  api:
+    build: { context: ., dockerfile: infra/docker/api.Dockerfile }
+    command: uvicorn app.main:app --host 0.0.0.0 --port 5110 --reload --reload-dir app
+    env_file: [{ path: .env, required: false }]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://automarketer:automarketer@postgres:5432/automarketer
+      S3_ENDPOINT_URL: http://minio:9000
+    ports: ["5110:5110"]
+    volumes: ["./apps/api/app:/app/app"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  worker:
+    build: { context: ., dockerfile: infra/docker/api.Dockerfile }
+    command: python -m app.worker
+    env_file: [{ path: .env, required: false }]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://automarketer:automarketer@postgres:5432/automarketer
+      S3_ENDPOINT_URL: http://minio:9000
+    volumes: ["./apps/api/app:/app/app"]
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    build: { context: ., dockerfile: infra/docker/web.Dockerfile, target: dev }
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:5110
+      WATCHPACK_POLLING: "true" # file events do not cross Windows/macOS bind mounts
+    ports: ["5111:5111"]
+    volumes:
+      - ./apps/web:/app
+      - /app/node_modules
+      - /app/.next
+
+volumes:
+  pgdata:
+  s3data:

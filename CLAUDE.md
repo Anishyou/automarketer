@@ -1,0 +1,77 @@
+# AutoMarketer
+
+## Overview
+AutoMarketer turns a website into a running social-media presence: crawl → Brand Profile →
+calendar → generated posts/videos → human approval → scheduled publishing → analytics →
+learnings. Product requirements, architecture decisions and the backlog live in
+`docs/PRODUCT.md`; read the FR/NFR ids your feature line cites before writing anything.
+The UI is designed first: `docs/DESIGN.md` (tokens, components, every screen's wireframe, states
+and copy; see `docs/PRODUCT.md` §12) is binding for every web change. Prototype screens live
+under `apps/web/app/prototype/` on fixtures from `apps/web/mocks/`.
+Monorepo: `apps/api` (Python 3.12, FastAPI, SQLAlchemy 2 async, Alembic, Postgres 16,
+Postgres-backed job queue, ffmpeg), `apps/web` (Next.js 15, TypeScript strict, Tailwind,
+shadcn/ui, TanStack Query), `infra/` (Docker, compose), `docs/`.
+
+## Setup (fresh checkout)
+```bash
+make setup            # uv sync (apps/api) + pnpm install --frozen-lockfile (apps/web)
+docker compose up -d postgres minio
+make migrate          # alembic upgrade head
+```
+
+## Dev server
+```bash
+PORT=5110 make dev-api    # → http://localhost:5110  (docs at /docs)
+PORT=5111 make dev-web    # → http://localhost:5111  (NEXT_PUBLIC_API_URL from env)
+make dev-worker           # python -m app.worker
+```
+Agents pass `PORT` explicitly. Use `PROVIDERS=fake` (default in `.env.example`) so no real
+LLM/image/social calls happen locally.
+
+How a human runs it (design sign-off): `docker compose up web` → http://localhost:5111/prototype
+(hot reload from the worktree; no API needed).
+
+## Validation
+Identical to `factory/factory.config.json`:
+```bash
+make lint        # ruff check + ruff format --check + eslint/prettier + pip-audit + pnpm audit (AUDIT=0 skips audits offline)
+make typecheck   # mypy --strict (apps/api) + tsc --noEmit (apps/web)
+make test        # pytest -q --cov (needs postgres from compose; testcontainers fallback) + vitest
+make build       # docker build api + next build
+```
+
+## Tests
+- API: `apps/api/tests/{unit,integration,api}`; pytest-asyncio auto mode; fixtures in
+  `tests/conftest.py` (`db_session` with rollback, `client` httpx ASGI, `fake_providers`,
+  `workspace`, `user`, `api_key`). Run one file: `cd apps/api && uv run pytest tests/api/test_posts.py -q`.
+- No network in tests (`pytest-socket`); every provider has a `Fake*` in `app/providers/*/fake.py`.
+- Web: `apps/web/**/*.test.tsx` (vitest, in `make test`), `apps/web/e2e/*.spec.ts` (playwright, `make test-e2e`, CI only).
+- Name tests after the acceptance criterion: `test_fr_b2_rejects_private_ip`.
+
+## Conventions
+- Routers parse and respond only; logic in `app/services`; providers behind interfaces in
+  `app/providers`; long work is a job in `app/workers/handlers`.
+- Errors: raise `AppError(code, status, message)`; never return example/fallback data without
+  `is_fallback=true`.
+- Logging: `log.info("event_name", key=value)` (structlog); never log secrets or payloads.
+- Migrations: `cd apps/api && uv run alembic revision --autogenerate -m "<slug>"`, review the file,
+  forward-only.
+- Commits: short imperative one-liners, one per piece of work.
+- UI: follow `docs/DESIGN.md` (shadcn components, design tokens, copy); no one-off colours or
+  components; phone width first for the review queue. Design jobs (`[design]` lines) append their
+  screens to `docs/DESIGN.md` and build them under `apps/web/app/prototype/`.
+
+## Important paths
+- `docs/PRODUCT.md` — requirements, architecture, backlog (read first)
+- `docs/DESIGN.md` — the approved design system and screens (binding for web changes)
+- `apps/web/app/prototype/`, `apps/web/mocks/` — clickable prototype and its fixtures
+- `apps/api/app/core/permissions.py` — the permission matrix
+- `apps/api/app/providers/*/base.py` — provider interfaces
+- `apps/api/app/workers/queue.py` — job queue semantics
+- `apps/api/app/services/strategy/verticals.yaml` — vertical guides
+
+## Do not touch
+- `uv.lock`, `pnpm-lock.yaml`: dependencies are added by a human (write STATUS: BLOCKED naming
+  the package and why).
+- `infra/`, `.github/`, Dockerfiles, `docker-compose.yml`, `.claude/`, `factory/factory.config.json`.
+- Existing Alembic revisions: add a new one, never edit a merged one.
