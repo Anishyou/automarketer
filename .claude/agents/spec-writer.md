@@ -34,6 +34,13 @@ worktree. The job folder is in the main checkout; your one file goes there.
 6. The code the feature touches, in the worktree. Find the real files and
    components; don't guess at names.
 
+If the feature starts with `[design]`, this is a design job: a `designer` agent
+writes the visual and interaction design after you, and a human approves the
+running prototype in the browser. Your spec names the screens, flows and
+states the job covers and the mock data the prototype needs; it does not
+describe layouts or styling. Put "human approves the prototype in the browser"
+as the last acceptance criterion.
+
 ## Write spec.md
 
 ```markdown

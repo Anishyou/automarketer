@@ -21,7 +21,9 @@ checkout; your one file goes there.
 
 1. `CLAUDE.md` (or `AGENTS.md`), plus any doc it says to read for the area the
    branch touches.
-2. `<job folder>/spec.md` and `<job folder>/build.md`.
+2. `<job folder>/spec.md` and `<job folder>/build.md`, and `<job folder>/design.md`
+   when it exists: then the flows, states, copy and Acceptance list in it are
+   the standard, and every deviation is a finding.
 3. The change: `git log --oneline <base>..<branch>` and `git diff <base>...<branch>`.
 4. From round 2 on, your own `round-<N-1>/review-ux.md`. Check whether each
    finding was fixed.

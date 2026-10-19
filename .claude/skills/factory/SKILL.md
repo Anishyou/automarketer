@@ -37,6 +37,7 @@ feature → spec-writer → test-writer → builder → [security, (ux, ui), cod
 | ------- | ----------------------- | ------------------------------------------------------- |
 | plan    | `planner`               | `factory/roadmap.md`, `factory/backlog.md`              |
 | spec    | `spec-writer`           | `spec.md`                                               |
+| design  | `designer`              | `design.md` (only when the feature starts with `[design]`) |
 | tests   | `test-writer`           | `tests.md` + test commits on `factory/<job-id>`         |
 | build   | `builder`               | `build.md` + commits on `factory/<job-id>`              |
 | (gate)  | hook, not an agent      | `gate.md` after every builder / test-writer finish      |
@@ -57,6 +58,15 @@ agent files in `.claude/agents/`.
 
 Standing decisions live in `docs/policies.md`. Agents apply them instead of
 escalating; the human changes them in a normal PR.
+
+### Design jobs
+
+A feature line that starts with `[design]` is a design job: the deliverable is a
+UI/UX specification (`design.md`) plus a runnable prototype on mock data, and
+it is **always approved by a human looking at it in the browser**, never by the
+approver. Design jobs come first in a project so every later UI job builds on an
+approved design. The loop differs in two places: `designer` runs after
+`spec-writer`, and **Approve** is replaced by **Design sign-off**.
 
 Every agent reads `CLAUDE.md` (or `AGENTS.md`) for the repo's setup, dev server,
 validation commands and conventions. Nothing repo-specific lives in these files.
@@ -91,6 +101,7 @@ state that never lands in a commit.
 <repo>/docs/policies.md                        standing decisions (human writes it; agents cite it)
 <repo>/factory/jobs/<job-id>/job.json          the job's state (you write it, the dashboard reads it)
 <repo>/factory/jobs/<job-id>/spec.md
+<repo>/factory/jobs/<job-id>/design.md         design jobs only
 <repo>/factory/jobs/<job-id>/tests.md
 <repo>/factory/jobs/<job-id>/build.md
 <repo>/factory/jobs/<job-id>/gate.md           written by the gate hook
@@ -178,6 +189,9 @@ Agents that open pages also get a port. With `n` the job number (`003` → 3) an
    `job.json.surfaces` (default `both` if missing). If the spec's **Needs a
    human** section lists anything, go to **Needs human** now, before tests
    are written; quote the section.
+   **Design jobs only:** keep `stage: "spec"`, spawn `designer` with the prompt
+   `<paths> Design it.`, wait for it to finish, then check that `design.md`
+   exists.
 4. **Tests.** Set `stage: "tests"`. Spawn `test-writer` with the prompt
    `<paths> Write the tests.` Wait for it to finish, then read the first line of
    `tests.md`: `STATUS: WRITTEN` or `STATUS: SKIPPED` continue; anything else,
@@ -211,7 +225,7 @@ validation commands; `gate.md` holds its report.
    without writing its file, or writes a first line that isn't a verdict, stop
    and tell the user.
 4. Decide:
-   - **All PASS**: go to **Approve**.
+   - **All PASS**: go to **Approve** (design jobs: **Design sign-off**).
    - **Any CHANGES, resumes left**: set `stage: "build"`, then resume the same
      builder with `SendMessage` to `builder-<job-id>`:
      `Round N reviews are in factory/jobs/<job-id>/round-<N>/. Address every review with VERDICT: CHANGES, commit, and update build.md for round N+1.`
@@ -228,6 +242,29 @@ When it finishes, read the first line of `decision.md`:
 
 - `APPROVE`: go to **Open PR**.
 - `ESCALATE`: go to **Needs human**.
+
+### Design sign-off
+
+Design jobs skip the approver: the reviews passed, now a human decides.
+Write `decision.md` yourself:
+
+```markdown
+ESCALATE
+
+## Why
+Design job: approve it by looking at the running prototype.
+
+## For the human
+1. cd <worktree> && <the command CLAUDE.md gives to run the app in Docker>
+2. Open <the prototype URL CLAUDE.md gives> and walk the Acceptance list in
+   factory/jobs/<job-id>/design.md.
+3. Happy: /factory approve <job-id>  (opens the PR).
+   Changes: /factory rework <job-id> "<what to change>".
+```
+
+Then go to **Needs human**. On `/factory approve`, the PR body's Decision line
+reads `Design approved by human in the browser` and its Policies applied line
+reads `none`.
 
 ### Open PR
 
@@ -342,6 +379,9 @@ The job must be in `needs-human` or `pr-open` (review comments on the PR).
 4. Spawn a fresh `builder` named `builder-<job-id>` with the prompt
    `<paths> Rework: read rework-<k>.md and address it, then update build.md for round N+1. Port: <port>.`
    (`N` is the job's last round.) A rework run gets a fresh `MAX_RESUMES`.
+   If the job stopped before tests were written (no `tests.md`), resume
+   `/factory <feature>` at step 3's designer (design jobs without `design.md`)
+   or at step 4 instead, and add `See rework-<k>.md.` to each agent's prompt.
 5. Continue from **Build check**, exactly like a new job. If the job already
    has a PR, **Open PR** becomes: push the branch (the PR updates itself), then
    set `stage: "pr-open"` again.

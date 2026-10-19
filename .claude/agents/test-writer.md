@@ -27,6 +27,8 @@ folder is in the main checkout; `tests.md` is the only file you write there.
 1. `CLAUDE.md` (or `AGENTS.md`): the test runner, how tests are laid out, how to
    run one file.
 2. `<job folder>/spec.md`: the **Acceptance criteria** and **Test plan**.
+   `<job folder>/design.md`, when it exists: its routes, copy and states are
+   what browser tests assert on.
 3. The existing tests nearest to the code the feature touches, so yours match
    their style, helpers and fixtures.
 
