@@ -17,7 +17,7 @@ function files(dir: string): string[] {
 function tokens(selector: string): Map<string, string> {
   const css = readFileSync(join(web, "app", "globals.css"), "utf8");
   const out = new Map<string, string>();
-  const block = new RegExp(`(?:^|\n)\s*${selector}\s*\{([^}]*)\}`, "g");
+  const block = new RegExp(`(?:^|\n)\\s*${selector}\\s*\\{([^}]*)\\}`, "g");
   for (const m of css.matchAll(block)) {
     for (const d of m[1].matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6,8})\s*;/g)) out.set(d[1], d[2]);
   }
@@ -80,7 +80,7 @@ describe("FR-M5 ac15 docs", () => {
   test("ac15_design_md_token_values_match_globals_css", () => {
     const doc = readFileSync(docPath, "utf8").toLowerCase();
     const light = tokens(":root");
-    const dark = tokens("\.dark");
+    const dark = tokens("\\.dark");
     expect(light.size).toBeGreaterThan(30);
     for (const theme of [light, dark]) {
       for (const [name, hex] of theme) {
