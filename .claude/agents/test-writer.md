@@ -27,8 +27,6 @@ folder is in the main checkout; `tests.md` is the only file you write there.
 1. `CLAUDE.md` (or `AGENTS.md`): the test runner, how tests are laid out, how to
    run one file.
 2. `<job folder>/spec.md`: the **Acceptance criteria** and **Test plan**.
-   `<job folder>/design.md`, when it exists: its routes, copy and states are
-   what browser tests assert on.
 3. The existing tests nearest to the code the feature touches, so yours match
    their style, helpers and fixtures.
 
@@ -37,8 +35,10 @@ folder is in the main checkout; `tests.md` is the only file you write there.
 - Run `cd <worktree> && git branch --show-current` first. It must print the
   branch from your prompt. If it doesn't, stop and write tests.md with
   `STATUS: SKIPPED` and the reason.
-- One test (or test case) per automatable acceptance criterion, named so the
-  criterion number is obvious, in the location the spec's Test plan names.
+- One test (or test case) per automatable acceptance criterion, in the location
+  the spec's Test plan names. Group them in `describe("<requirement ID> …")`
+  blocks using the IDs from the spec's `Covers:` line, and name each test after
+  its criterion number. The verifier traces brief → job → test by these names.
 - Tests must fail now, for the right reason: the feature doesn't exist. Run them
   and record that. A test that passes before the build tests nothing. A test
   that fails because of a syntax error or a missing import of your own is a bug

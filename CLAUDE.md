@@ -65,6 +65,7 @@ make build       # docker build api + next build
 - `docs/PRODUCT.md` — requirements, architecture, backlog (read first)
 - `docs/DESIGN.md` — the approved design system and screens (binding for web changes)
 - `apps/web/app/prototype/`, `apps/web/mocks/` — clickable prototype and its fixtures
+- `apps/web/components/shell/` — the app shell (data in as props); `/prototype/styleguide` — the living styleguide
 - `apps/api/app/core/permissions.py` — the permission matrix
 - `apps/api/app/providers/*/base.py` — provider interfaces
 - `apps/api/app/workers/queue.py` — job queue semantics

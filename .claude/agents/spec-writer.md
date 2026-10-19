@@ -21,19 +21,18 @@ worktree. The job folder is in the main checkout; your one file goes there.
 
 1. `CLAUDE.md` (or `AGENTS.md`): the project overview, important paths,
    commands and conventions.
-2. `factory/factory.config.json` in the main checkout: its `protectedPaths` are
+2. `docs/policies.md` if present: standing decisions. Apply them and cite the
+   section instead of listing the question under Assumptions or Needs a human.
+3. `factory/roadmap.md` if present and the prompt names a roadmap item
+   (`Roadmap: J012`): its `covers`, `depends`, `surfaces`, `owns` and `allow`
+   lines are the frame for this spec. Stay inside `owns`.
+4. `factory/factory.config.json` in the main checkout: its `protectedPaths` are
    files no agent may change. If the feature cannot be built without touching
    one, say so under **Needs a human**; don't spec around it silently.
-3. Any doc CLAUDE.md says to read before touching the area this feature lives in.
-4. The code the feature touches, in the worktree. Find the real files and
+5. Any doc CLAUDE.md says to read before touching the area this feature lives in,
+   and the brief sections for the requirement IDs this feature covers.
+6. The code the feature touches, in the worktree. Find the real files and
    components; don't guess at names.
-
-If the feature starts with `[design]`, this is a design job: a `designer` agent
-writes the visual and interaction design after you, and a human approves the
-running prototype in the browser. Your spec names the screens, flows and
-states the job covers and the mock data the prototype needs; it does not
-describe layouts or styling. Put "human approves the prototype in the browser"
-as the last acceptance criterion.
 
 ## Write spec.md
 
@@ -41,6 +40,11 @@ as the last acceptance criterion.
 # <short title>
 
 > Feature: <the request, verbatim>
+
+Covers: FR-TEN-02, FR-AUTH-01        (requirement IDs from the brief, or — )
+Surfaces: api                        (api | ui | both | infra)
+Owns: apps/api/src/auth*, packages/core/src/session.ts
+Policies: §1 dependencies, §2 rate limits   (sections of docs/policies.md applied, or — )
 
 ## Context
 Where this lives in the codebase: the files, components and data involved, and
@@ -75,6 +79,13 @@ feature requires. Write "None." if there are none.
 
 ## Rules
 
+- The four header lines after the feature quote are machine-read. `Surfaces`
+  decides which reviewers run: `api` or `infra` skip the UX and UI reviewers;
+  `ui` or `both` run all four. Say `ui` whenever a person will see the change.
+  `Owns` is the set of paths the builder may change; keep it tight.
+- Every acceptance criterion names the requirement ID it proves, and the test
+  plan says which `describe("FR-…")` block will carry it, so the verifier can
+  trace brief → job → test.
 - Prefer the smallest change that fully meets the request. Don't add options,
   fallbacks or "nice to have" extras.
 - Reuse what exists. If the repo already has a pattern for this (a component, a

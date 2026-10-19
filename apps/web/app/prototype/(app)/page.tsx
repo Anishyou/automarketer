@@ -1,0 +1,49 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+
+export const metadata: Metadata = { title: "Prototype · AutoMarketer" };
+
+// Design jobs append their screens here.
+const screens: { title: string; description: string; href: string }[] = [
+  {
+    title: "Styleguide",
+    description: "Tokens and components every screen is built from.",
+    href: "/prototype/styleguide",
+  },
+  {
+    title: "Not designed yet",
+    description: "What any screen shows before its design job lands.",
+    href: "/prototype/review",
+  },
+];
+
+export default function PrototypeIndex() {
+  return (
+    <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-2">
+        <h1 className="text-display">Prototype</h1>
+        <p className="text-body text-muted-foreground">
+          Clickable screens on sample data. Pick one to review.
+        </p>
+      </div>
+      <section className="flex flex-col gap-4">
+        <h2 className="text-title">Screens</h2>
+        <div className="grid gap-4 lg:grid-cols-2">
+          {screens.map((s) => (
+            <Link key={s.href} href={s.href} className="group rounded-lg">
+              <Card className="h-full flex-row items-center">
+                <CardHeader className="flex-1">
+                  <CardTitle className="group-hover:text-link">{s.title}</CardTitle>
+                  <CardDescription>{s.description}</CardDescription>
+                </CardHeader>
+                <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+              </Card>
+            </Link>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-ACTIVE_STAGES = {"spec", "tests", "build", "review", "approve"}
+ACTIVE_STAGES = {"spec", "tests", "build", "review", "approve", "verify"}
 
 
 def read_input():
@@ -32,12 +32,23 @@ def load_config(root):
         sys.exit(2)
 
 
+def native_path(p):
+    """Git Bash on Windows reports /c/Users/... ; Python there needs C:/Users/..."""
+    if os.name == "nt" and isinstance(p, str):
+        m = re.match(r"^/([A-Za-z])/(.*)$", p)
+        if m:
+            return f"{m.group(1).upper()}:/{m.group(2)}"
+    return p
+
+
 def jobs(root):
     out = []
     for jf in sorted((root / "factory" / "jobs").glob("*/job.json")):
         try:
             j = json.loads(jf.read_text())
             j["_dir"] = jf.parent
+            if j.get("worktree"):
+                j["worktree"] = native_path(j["worktree"])
             out.append(j)
         except Exception:
             continue

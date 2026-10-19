@@ -28,12 +28,6 @@ other jobs. A hook denies it anyway.
 3. `<job folder>/tests.md`: the tests already on the branch. They fail now; your
    job includes making them pass. Change a test only if it contradicts the
    spec, and say so in build.md.
-   `<job folder>/design.md`, when it exists: the UI specification. Implement
-   its screens, states, copy and components exactly, as a prototype on the
-   mock data it describes, where CLAUDE.md says prototype screens live. The
-   design's Acceptance list is part of your acceptance criteria, and a human
-   will walk it in the browser, so run the app the way CLAUDE.md says a human
-   runs it (usually Docker) at least once and record that in build.md.
 4. When you are resumed after a review round, every `review-*.md` in the round
    folder the message names. Address each finding in a `VERDICT: CHANGES` file.
    Notes in `VERDICT: PASS` files are optional.
@@ -50,6 +44,10 @@ other jobs. A hook denies it anyway.
 - Make the simplest change that fully meets the spec. No fallbacks, hidden
   defaults or extras the spec doesn't ask for.
 - Use the toolchain versions and commands CLAUDE.md gives.
+- **Stay inside `Owns:`** from the spec. Those are the paths this job may
+  change; another job may be building next to you in a parallel worktree
+  with a different set. If the spec can't be met without a path outside it,
+  say so in build.md under the Log and keep the change minimal.
 - **Protected paths** (`protectedPaths` in `factory/factory.config.json`: env
   files, lockfiles, CI, deploy config, migrations, security rules) are off
   limits unless `<job folder>/allow.md` lists them. The hook denies the edit;
