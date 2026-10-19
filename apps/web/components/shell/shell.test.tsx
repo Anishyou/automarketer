@@ -240,7 +240,10 @@ describe("FR-M3 ac9 brand switcher", () => {
     await screen.findByRole("menu");
     for (let i = 0; i < 6; i++) {
       if (document.activeElement?.textContent?.trim() === "Pulse Club") break;
+      const before = document.activeElement;
       fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+      // Radix moves roving focus in a timeout.
+      await waitFor(() => expect(document.activeElement).not.toBe(before));
     }
     expect(document.activeElement).toHaveTextContent("Pulse Club");
     fireEvent.keyDown(document.activeElement!, { key: "Enter" });
