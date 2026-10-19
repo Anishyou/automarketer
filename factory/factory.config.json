@@ -1,0 +1,41 @@
+{
+  "baseBranch": "main",
+  "validation": [
+    { "name": "lint",      "cmd": "make lint",      "phases": ["tests", "build"] },
+    { "name": "typecheck", "cmd": "make typecheck", "phases": ["tests", "build"] },
+    { "name": "test",      "cmd": "make test",      "phases": ["build"] },
+    { "name": "build",     "cmd": "make build",     "phases": ["build"] }
+  ],
+  "validationTimeoutSeconds": 1500,
+  "testPaths": ["apps/api/tests/", "apps/web/e2e/", "*.test.ts", "*.test.tsx", "*.spec.ts"],
+  "protectedPaths": [
+    ".env", ".env.*",
+    "uv.lock", "pnpm-lock.yaml", "package-lock.json", "poetry.lock",
+    ".github/", "infra/", "Dockerfile", "Dockerfile.*", "docker-compose*",
+    "apps/api/alembic/versions/*_merged_*",
+    "*.pem", "*.key", "*.p12", "*.pfx",
+    "factory/factory.config.json", ".claude/settings.json", ".claude/hooks/"
+  ],
+  "forbiddenCommands": [
+    "git\\s+push\\b.*(--force|-f\\b|--force-with-lease)",
+    "git\\s+push\\b.*\\b(main|master)\\b",
+    "git\\s+add\\s+(-A|--all|\\.)(\\s|$)",
+    "git\\s+reset\\s+--hard",
+    "git\\s+checkout\\s+(main|master)(\\s|$)",
+    "git\\s+switch\\s+(main|master)(\\s|$)",
+    "git\\s+merge(?!-tree)\\b",
+    "git\\s+branch\\s+-D\\b",
+    "git\\s+worktree\\s+remove\\b.*--force",
+    "\\brm\\s+-rf?\\s+(/|~|\\$HOME|\\.\\.)(\\s|$)",
+    "--no-verify",
+    "(uv|pip)\\s+(add|install)\\b",
+    "(pnpm|npm|yarn)\\s+(add|install)\\b(?!.*--frozen-lockfile)",
+    "alembic\\s+downgrade",
+    "(terraform|pulumi)\\s+(apply|destroy)",
+    "kubectl\\s+(apply|delete)",
+    "(docker|fly|vercel|netlify|heroku)\\s+(push|deploy)",
+    "ruff\\s+.*--fix", "eslint\\s+.*--fix"
+  ],
+  "pr": { "labels": ["factory"], "draft": false },
+  "portBase": 5100
+}

@@ -1,0 +1,43 @@
+{
+  "$comment": "Factory hooks. A PreToolUse deny holds in every permission mode. Extend `permissions.allow` with your stack's commands so subagents don't stall on prompts.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command", "command": "python \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start.py", "timeout": 10 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          { "type": "command", "command": "python \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.py", "timeout": 15 }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "builder|test-writer",
+        "hooks": [
+          { "type": "command", "command": "python \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/gate.py", "timeout": 1800 }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Read", "Grep", "Glob",
+      "Bash(git status*)", "Bash(git log*)", "Bash(git diff*)", "Bash(git branch*)",
+      "Bash(git add *)", "Bash(git commit*)", "Bash(git worktree*)", "Bash(git merge-tree*)",
+      "Bash(git push -u origin factory/*)", "Bash(git rev-parse*)", "Bash(git show*)",
+      "Bash(gh pr *)", "Bash(mkdir *)", "Bash(ls *)", "Bash(cat *)", "Bash(echo *)",
+      "Bash(agent-browser *)",
+      "Bash(make *)", "Bash(uv run *)", "Bash(pnpm *)", "Bash(docker compose *)", "Bash(ffprobe *)"
+    ],
+    "deny": [
+      "Read(./.env)", "Read(./.env.*)", "Read(**/*.pem)", "Read(**/*.key)"
+    ]
+  }
+}

@@ -25,7 +25,8 @@ test-results/
 blob-report/
 
 # factory
-factory/jobs/
+factory/jobs/*
+!factory/jobs/.gitkeep
 
 # os / editors
 .DS_Store
