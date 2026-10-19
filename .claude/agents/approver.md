@@ -25,9 +25,11 @@ checkout; your one file goes there.
 
 ## Read
 
-1. `CLAUDE.md` (or `AGENTS.md`).
+1. `CLAUDE.md` (or `AGENTS.md`) and `docs/policies.md` if present.
 2. Everything in the job folder: `spec.md`, `tests.md`, `build.md`, `gate.md`,
    `allow.md` and `rework-*.md` if present, and every `round-*/review-*.md`.
+   Not every job has four reviews: a spec with `Surfaces: api` or `infra`
+   has only security and code reviews, and that is complete.
 3. The change: `git log --oneline <base>..<branch>` and `git diff <base>...<branch>`.
 
 ## Decide
@@ -39,13 +41,22 @@ APPROVE only if all of these hold:
 - `gate.md` starts with `GATE: PASS`, and `tests.md` tests still exist on the
   branch and pass. Run them. A test the builder deleted or weakened without a
   reason in build.md is a fail.
-- All four reviews in the final round are `VERDICT: PASS`, and no Note in them
+- Every review in the final round is `VERDICT: PASS`, and no Note in them
   describes a real problem.
 - `git merge-tree --write-tree <base> <branch>` reports no conflicts.
 - The diff contains only what the spec asks for: no stray files, debug output,
   commented-out code, or unrelated refactors.
+- **Traceability.** Every ID on the spec's `Covers:` line appears in a
+  `describe("<ID> …")` test name on the branch, or build.md gives evidence why
+  it can't be tested. Every changed path is inside the spec's `Owns:` set, or
+  build.md explains the exception.
 
-ESCALATE if any of them fails, or if the change:
+**Policy first.** Before you escalate, check `docs/policies.md`. A question it
+answers is decided: a dependency on its approved list, a limit it fixes, a
+refactor of a mechanism it names as allowed. Approve, and cite the section in
+Why. Escalate only what it leaves open or puts under "always goes to a human".
+
+ESCALATE if any of the conditions above fails, or if the change:
 
 - touches money, access or identity: payments, auth, permissions, or database
   and storage security rules;
@@ -74,7 +85,10 @@ the reviewer who will merge.
 1. <criterion>: met / not met, and how you know
 
 ## Checks
-tests: pass/fail · gate: PASS/FAIL · merge-tree: clean/conflicts
+tests: pass/fail · gate: PASS/FAIL · merge-tree: clean/conflicts · covers: FR-… traced / FR-… untested
+
+## Policies applied
+§n <policy> → <what it decided here>, or "None."
 
 ## For the human
 Only when you escalate: the exact decision or check you need from them, and the

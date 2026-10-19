@@ -49,9 +49,24 @@
     border-radius: 8px; color: var(--human); font-family: var(--mono); font-size: 12px;
   }
 
+  /* Product strip: coverage meter + throughput */
+  .strip {
+    display: grid; grid-template-columns: minmax(280px, 1.4fr) repeat(4, minmax(0, 1fr)); gap: 12px;
+    margin: 16px 32px 0;
+  }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+  .tile .k { font-family: var(--mono); font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
+  .tile .v { font-size: 22px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tile .v small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+  .tile .s { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meter { height: 6px; background: var(--line); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--pass); border-radius: 3px; transition: width .4s; }
+  .tile.cov .v { color: var(--pass); }
+  .tile.cov.none .v { color: var(--faint); font-size: 14px; font-weight: 400; }
+
   /* Board */
   .board {
-    display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px;
+    display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 12px;
     padding: 20px 32px 40px; align-items: start;
   }
   .col { min-width: 0; }
@@ -223,15 +238,19 @@
   }
 
   @media (max-width: 1400px) {
-    .board { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 28px; }
+    .board { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 28px; }
     .col-head::after { display: none; }
+    .strip { grid-template-columns: 1fr 1fr 1fr; }
+    .tile.cov { grid-column: 1 / -1; }
   }
   @media (max-width: 1000px) {
     .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .strip { grid-template-columns: 1fr 1fr; }
   }
   @media (max-width: 640px) {
     header { padding: 20px 16px 4px; }
-    .banner { margin: 12px 16px 0; }
+    .banner, .strip { margin: 12px 16px 0; }
+    .strip { grid-template-columns: 1fr; }
     .board { grid-template-columns: 1fr; padding: 16px 16px 32px; }
     footer { padding: 0 16px 24px; }
     .d-head { padding: 16px; }
@@ -253,6 +272,7 @@
   <div class="status" id="status">connecting…</div>
 </header>
 <div id="banner"></div>
+<section class="strip" id="strip" aria-label="Product coverage and throughput"></section>
 <main class="board" id="board"></main>
 <footer>
   <span>/factory &lt;feature&gt;</span>
@@ -261,6 +281,8 @@
   <span>/factory rework &lt;job-id&gt; &lt;note&gt;</span>
   <span>/factory allow &lt;job-id&gt; &lt;path&gt;</span>
   <span>/factory close &lt;job-id&gt;</span>
+  <span>/factory plan</span>
+  <span>/factory verify</span>
   <span>/factory status</span>
 </footer>
 
@@ -289,11 +311,19 @@ const STAGES = [
   { key: 'review', label: 'Review', who: 'sec · ux · ui · code' },
   { key: 'approve', label: 'Approve', who: 'approver · opus' },
   { key: 'pr-open', label: 'PR open', who: 'human merges', cls: 'pr-col' },
+  { key: 'verify', label: 'Verify', who: 'verifier · opus' },
   { key: 'merged', label: 'Merged', who: 'closed', cls: 'merged-col' },
   { key: 'needs-human', label: 'Needs human', who: 'approve · rework · allow', cls: 'human' },
 ]
-const LIVE = new Set(['spec', 'tests', 'build', 'review', 'approve'])
-const REVIEWERS = [['security', 'sec'], ['ux', 'ux'], ['ui', 'ui'], ['code', 'code']]
+const LIVE = new Set(['spec', 'tests', 'build', 'review', 'approve', 'verify'])
+const ALL_REVIEWERS = [['security', 'sec'], ['ux', 'ux'], ['ui', 'ui'], ['code', 'code']]
+// Only the reviewers that run for this job (surfaces api/infra skip ux and ui).
+const reviewersOf = (job) => {
+  const keys = job.reviews && Object.keys(job.reviews).length ? Object.keys(job.reviews) : null
+  if (keys) return ALL_REVIEWERS.filter(([k]) => keys.includes(k))
+  return ['api', 'infra'].includes(job.surfaces) ? ALL_REVIEWERS.filter(([k]) => k === 'security' || k === 'code') : ALL_REVIEWERS
+}
+const REVIEWERS = ALL_REVIEWERS
 
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
@@ -322,11 +352,12 @@ function verdictOf(text) {
 // Earlier rounds aren't on the board; their verdicts come from the review files.
 async function pastRounds(job) {
   const rounds = []
+  const rv = reviewersOf(job)
   for (let n = 1; n < job.round; n++) {
     const key = `${job.id}/${n}`
     if (!roundCache.has(key)) {
       const verdicts = {}
-      await Promise.all(REVIEWERS.map(async ([k]) => {
+      await Promise.all(rv.map(async ([k]) => {
         try {
           verdicts[k] = verdictOf(await fetchText(`jobs/${job.id}/round-${n}/review-${k}.md`))
         } catch {
@@ -345,8 +376,8 @@ async function pastRounds(job) {
   return rounds
 }
 
-function chips(n, verdicts, waiting) {
-  const cells = REVIEWERS.map(([k, short]) => {
+function chips(n, verdicts, waiting, rv = REVIEWERS) {
+  const cells = rv.map(([k, short]) => {
     const v = verdicts[k]
     const cls = v === 'PASS' || v === 'CHANGES' ? v : v === 'pending' ? (waiting ? 'wait' : '') : 'bad'
     const label = v === 'missing' || v === 'invalid' ? `${short}?` : short
@@ -373,9 +404,11 @@ function card(job, past, marks) {
   const live = LIVE.has(job.stage)
   const human = job.stage === 'needs-human'
   const pr = job.stage === 'pr-open'
-  const rows = past.map((v, i) => chips(i + 1, v, false))
-  if (job.round > 0) rows.push(chips(job.round, job.reviews, job.stage === 'review'))
+  const rv = reviewersOf(job)
+  const rows = past.map((v, i) => chips(i + 1, v, false, rv))
+  if (job.round > 0) rows.push(chips(job.round, job.reviews, job.stage === 'review', rv))
   const [num, ...slug] = job.id.split('-')
+  const covers = Array.isArray(job.covers) && job.covers.length ? `<div class="branch" title="covers">${esc(job.covers.join(' · '))}</div>` : ''
   const prLink = job.pr && /^https?:\/\//.test(job.pr)
     ? `<a class="pr-link" href="${esc(job.pr)}" target="_blank" rel="noopener">${esc(job.pr.replace(/^https?:\/\/(www\.)?/, ''))}</a>`
     : ''
@@ -389,7 +422,8 @@ function card(job, past, marks) {
         ${pr ? '<span class="flag" style="color:var(--active)">review on github</span>' : ''}
       </div>
       <p class="feature">${esc(job.feature)}</p>
-      <div class="branch">${esc(job.branch)}</div>
+      <div class="branch">${esc(job.branch)}${job.surfaces ? ` · ${esc(job.surfaces)}` : ''}${durationOf(job) ? ` · ${durationOf(job)}` : ''}</div>
+      ${covers}
       ${marks ? `<div class="marks">${marks}</div>` : ''}
       ${rows.length ? `<div class="rounds">${rows.join('')}</div>` : ''}
       ${prLink}
@@ -398,8 +432,47 @@ function card(job, past, marks) {
     </button>`
 }
 
+// ---- Product strip -------------------------------------------------------
+
+function durationOf(job) {
+  if (!job.started) return ''
+  const end = job.finished ? Date.parse(job.finished) : (LIVE.has(job.stage) ? Date.now() : NaN)
+  const s = (end - Date.parse(job.started)) / 1000
+  if (!(s > 0)) return ''
+  return s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`
+}
+const median = (xs) => { const a = xs.filter(Number.isFinite).sort((p, q) => p - q); return a.length ? a[Math.floor(a.length / 2)] : NaN }
+const fmtMin = (s) => Number.isFinite(s) ? (s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`) : '—'
+
+let coverageLine = null
+async function loadCoverage() {
+  try { coverageLine = (await fetchText('coverage.md')).split('\n')[0].trim() } catch { coverageLine = null }
+}
+
+function strip() {
+  const done = jobs.filter((j) => ['pr-open', 'merged'].includes(j.stage) && !j.id.includes('verify-'))
+  const durations = done.map((j) => j.started && j.finished ? (Date.parse(j.finished) - Date.parse(j.started)) / 1000 : NaN)
+  const rounds = done.map((j) => j.round).filter((r) => r > 0)
+  const firstPass = rounds.length ? Math.round(rounds.filter((r) => r === 1).length / rounds.length * 100) : NaN
+  const weekAgo = Date.now() - 7 * 864e5
+  const thisWeek = done.filter((j) => j.finished && Date.parse(j.finished) > weekAgo).length
+  const human = jobs.filter((j) => j.stage === 'needs-human').length
+
+  const m = coverageLine && coverageLine.match(/^COVERAGE:\s*(\d+)%\s*·\s*(\S+)\s*·\s*(\S+)\s*·?\s*(.*)$/)
+  const cov = m
+    ? `<div class="tile cov"><div class="k">product coverage · ${esc(m[2])}</div><div class="v">${esc(m[1])}%<small>${esc(m[3])}</small></div>
+       <div class="meter"><i style="width:${esc(m[1])}%"></i></div><div class="s">${esc(m[4])}</div></div>`
+    : `<div class="tile cov none"><div class="k">product coverage</div><div class="v">No verify yet. Run <code>/factory verify</code> once a milestone's jobs are merged.</div></div>`
+  return cov + `
+    <div class="tile"><div class="k">shipped</div><div class="v">${done.length}<small>PRs</small></div><div class="s">${thisWeek} in the last 7 days</div></div>
+    <div class="tile"><div class="k">median time to PR</div><div class="v">${fmtMin(median(durations))}</div><div class="s">${durations.filter(Number.isFinite).length} timed jobs</div></div>
+    <div class="tile"><div class="k">first-round pass</div><div class="v">${Number.isFinite(firstPass) ? firstPass + '%' : '—'}</div><div class="s">median rounds ${Number.isFinite(median(rounds)) ? median(rounds) : '—'}</div></div>
+    <div class="tile"><div class="k">waiting on you</div><div class="v" style="color:${human ? 'var(--human)' : 'inherit'}">${human}</div><div class="s">${jobs.filter((j) => j.stage === 'pr-open').length} PRs to merge</div></div>`
+}
+
 async function render() {
   const problems = []
+  $('strip').innerHTML = strip()
   const byStage = Object.fromEntries(STAGES.map((s) => [s.key, []]))
   const pasts = await Promise.all(jobs.map(pastRounds))
   const marks = await Promise.all(jobs.map(marksOf))
@@ -428,6 +501,7 @@ async function poll() {
   const status = $('status')
   try {
     jobs = await loadJobs()
+    await loadCoverage()
     await render()
     if (openJobId) await refreshDrawer()
     status.className = 'status'
@@ -464,7 +538,7 @@ async function listFiles(dir) {
 }
 
 function fileRank(path) {
-  const order = ['spec.md', 'tests.md', 'build.md', 'gate.md', 'decision.md', 'pr.md', 'allow.md']
+  const order = ['spec.md', 'tests.md', 'build.md', 'gate.md', 'decision.md', 'verify.md', 'pr.md', 'allow.md']
   if (order.includes(path)) return [0, order.indexOf(path), path]
   const round = path.match(/^round-(\d+)\/review-(\w+)\.md$/)
   if (round) return [2, Number(round[1]) * 10 + REVIEWERS.findIndex(([k]) => k === round[2]), path]
@@ -479,8 +553,8 @@ function sortFiles(files) {
 }
 
 function tone(first) {
-  if (/^(VERDICT:\s*PASS|APPROVE|STATUS:\s*(READY|WRITTEN)|GATE:\s*PASS)$/.test(first)) return 'good'
-  if (/^(VERDICT:\s*CHANGES|STATUS:\s*SKIPPED)$/.test(first)) return 'warn'
+  if (/^(VERDICT:\s*PASS|APPROVE|STATUS:\s*(READY|WRITTEN|PASS)|GATE:\s*PASS)$/.test(first)) return 'good'
+  if (/^(VERDICT:\s*CHANGES|STATUS:\s*(SKIPPED|GAPS))$/.test(first)) return 'warn'
   if (/^(ESCALATE|STATUS:\s*BLOCKED|GATE:\s*FAIL)$/.test(first)) return 'stop'
   return null
 }

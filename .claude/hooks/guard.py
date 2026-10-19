@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _factory import (  # noqa: E402
     deny, forbidden_hit, job_for_path, job_for_session, load_config,
-    project_dir, protected_hit, read_input,
+    native_path, project_dir, protected_hit, read_input,
 )
 
 inp = read_input()
@@ -44,7 +44,7 @@ if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
     fp = args.get("file_path") or args.get("notebook_path") or ""
     if not fp:
         sys.exit(0)
-    path = Path(fp)
+    path = Path(native_path(fp))
     if not path.is_absolute():
         path = root / path
     path = path.resolve()
@@ -54,7 +54,8 @@ if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         rel_main = path.relative_to(root).as_posix()
     except ValueError:
         rel_main = None
-    if rel_main and (rel_main.startswith("factory/jobs/") or rel_main == "factory/backlog.md"):
+    if rel_main and (rel_main.startswith("factory/jobs/")
+                     or rel_main in ("factory/backlog.md", "factory/roadmap.md", "factory/coverage.md")):
         sys.exit(0)
 
     job = job_for_path(root, path)

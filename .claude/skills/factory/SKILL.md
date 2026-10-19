@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Run the software factory. Use when the user types /factory <feature>, /factory next, /factory approve <job-id>, /factory rework <job-id> <note>, /factory allow <job-id> <path>, /factory close <job-id>, or /factory status. The session that runs it becomes the orchestrator of the spec → tests → build → review → approve → PR loop.
+description: Run the software factory. Use when the user types /factory <feature>, /factory next, /factory plan [brief], /factory verify [milestone], /factory approve <job-id>, /factory rework <job-id> <note>, /factory allow <job-id> <path>, /factory close <job-id>, or /factory status. The session that runs it becomes the orchestrator of the plan → spec → tests → build → review → approve → PR → verify loop.
 ---
 
 # Factory
@@ -20,19 +20,23 @@ human: go to **Needs human**.
 ## The loop
 
 ```
-feature → spec-writer → test-writer → builder → [security, ux, ui, code] → WAIT FOR ALL
+brief ─ /factory plan ─► planner ─► roadmap.md + backlog.md
+                                        │ /factory next
+feature → spec-writer → test-writer → builder → [security, (ux, ui), code] → WAIT FOR ALL
                                          ▲                                      │
                                          └──── any CHANGES: resume builder ◄────┤
                                                                                 ▼ all PASS
                                    open PR ◄─ APPROVE ─ approver ─ ESCALATE → needs-human
                                       │
                        human merges on GitHub → /factory close → merged
+                                                        │ milestone done
+                              /factory verify ─► verifier ─► coverage.md (+ gaps → backlog)
 ```
 
 | Step    | Agent (`subagent_type`) | Writes                                                  |
 | ------- | ----------------------- | ------------------------------------------------------- |
+| plan    | `planner`               | `factory/roadmap.md`, `factory/backlog.md`              |
 | spec    | `spec-writer`           | `spec.md`                                               |
-| design  | `designer`              | `design.md` (only when the feature starts with `[design]`) |
 | tests   | `test-writer`           | `tests.md` + test commits on `factory/<job-id>`         |
 | build   | `builder`               | `build.md` + commits on `factory/<job-id>`              |
 | (gate)  | hook, not an agent      | `gate.md` after every builder / test-writer finish      |
@@ -41,19 +45,18 @@ feature → spec-writer → test-writer → builder → [security, ux, ui, code]
 |         | `reviewer-ui`           | `round-N/review-ui.md`                                  |
 |         | `reviewer-code`         | `round-N/review-code.md`                                |
 | approve | `approver`              | `decision.md`                                           |
+| verify  | `verifier`              | `verify.md`, `factory/coverage.md`                      |
 
 `MAX_RESUMES = 2`: after round 1 the builder can be resumed at most twice, so a
 run has at most 3 review rounds. To change the factory, edit this file and the
 agent files in `.claude/agents/`.
 
-### Design jobs
+**Which reviewers run** depends on the spec's `Surfaces:` line: `ui` or
+`both` run all four; `api` or `infra` run only `reviewer-security` and
+`reviewer-code`. `job.json`'s `reviews` holds only the reviewers that run.
 
-A feature line that starts with `[design]` is a design job: the deliverable is a
-UI/UX specification (`design.md`) plus a runnable prototype on mock data, and
-it is **always approved by a human looking at it in the browser**, never by the
-approver. Design jobs come first in a project so every later UI job builds on an
-approved design. The loop differs in two places: `designer` runs after
-`spec-writer`, and **Approve** is replaced by **Design sign-off**.
+Standing decisions live in `docs/policies.md`. Agents apply them instead of
+escalating; the human changes them in a normal PR.
 
 Every agent reads `CLAUDE.md` (or `AGENTS.md`) for the repo's setup, dev server,
 validation commands and conventions. Nothing repo-specific lives in these files.
@@ -82,10 +85,12 @@ state that never lands in a commit.
 
 ```
 <repo>/factory/factory.config.json             validation commands, protected paths (read-only for you)
-<repo>/factory/backlog.md                      queue for /factory next
+<repo>/factory/roadmap.md                      the plan: milestones → jobs (planner writes it)
+<repo>/factory/backlog.md                      queue for /factory next (planner regenerates it from the roadmap)
+<repo>/factory/coverage.md                     the product meter (verifier writes it)
+<repo>/docs/policies.md                        standing decisions (human writes it; agents cite it)
 <repo>/factory/jobs/<job-id>/job.json          the job's state (you write it, the dashboard reads it)
 <repo>/factory/jobs/<job-id>/spec.md
-<repo>/factory/jobs/<job-id>/design.md        design jobs only
 <repo>/factory/jobs/<job-id>/tests.md
 <repo>/factory/jobs/<job-id>/build.md
 <repo>/factory/jobs/<job-id>/gate.md           written by the gate hook
@@ -103,19 +108,30 @@ state that never lands in a commit.
   "branch": "factory/003-rate-limiting",
   "worktree": "/Users/you/code/my-app-factory/003-rate-limiting",
   "session": "9f1c…",
+  "roadmap": "J012", "covers": ["FR-AUTH-01", "NFR-SEC-04"], "surfaces": "api",
   "stage": "review", "round": 2,
-  "reviews": { "security": "CHANGES", "ux": "PASS", "ui": "pending", "code": "PASS" },
-  "pr": null }
+  "reviews": { "security": "CHANGES", "code": "PASS" },
+  "pr": null,
+  "started": "2026-10-19T08:12:00Z", "finished": null,
+  "stages": { "spec": 240, "tests": 310, "build": 1420, "review": 600 } }
 ```
 
 - `session` is your session id: run `echo "$FACTORY_SESSION_ID"` once and use
   that value. The hooks use it to tell your job from other sessions' jobs.
+- `roadmap`, `covers`, `surfaces`: from the backlog line and the spec header
+  (`null` / `[]` / `"both"` when unknown). Fill `covers` and `surfaces` as
+  soon as `spec.md` exists.
 - `stage` is one of `spec`, `tests`, `build`, `review`, `approve`, `pr-open`,
-  `merged`, `needs-human`. Worktree setup counts as `spec`.
+  `merged`, `needs-human`, `verify`. Worktree setup counts as `spec`.
 - `round` is the current review round (0 until the first round starts).
-- `reviews` holds the current round only. Each value is `pending`, `PASS` or
-  `CHANGES`. Earlier rounds live in their `round-<N>/` folders.
+- `reviews` holds the current round only, and only the reviewers that run for
+  this job's surfaces. Each value is `pending`, `PASS` or `CHANGES`. Earlier
+  rounds live in their `round-<N>/` folders.
 - `pr` is the pull request URL once one is open, otherwise `null`.
+- `started` / `finished`: ISO timestamps (`date -u +%Y-%m-%dT%H:%M:%SZ`) at
+  job creation and at `pr-open`, `merged` or `needs-human`. `stages` holds
+  seconds spent per stage, added up each time you leave a stage. The dashboard
+  turns these into throughput; it costs you one `date` call per transition.
 - Rewrite the whole file on every change. `worktree` is always an absolute path.
 
 ### Prompts
@@ -136,9 +152,16 @@ Agents that open pages also get a port. With `n` the job number (`003` → 3) an
    none) and a 2–4 word kebab-case slug of the feature: `004-blog-reading-time`.
    Claim it with `mkdir factory/jobs/<job-id>` (no `-p`). If that fails because
    another session took the number, pick the next number and try again.
-   The worktree path is `$(cd .. && pwd)/$(basename "$PWD")-factory/<job-id>`,
-   run from `<repo>`. Write `job.json` with that `worktree`, your `session`,
-   `stage: "spec"`, `round: 0`, all reviews `pending` and `pr: null`.
+   Compute the worktree path from `<repo>`:
+   ```bash
+   WT="$(cd .. && pwd)/$(basename "$PWD")-factory/<job-id>"
+   command -v cygpath >/dev/null && WT="$(cygpath -m "$WT")"   # Windows: C:/… not /c/…
+   echo "$WT"
+   ```
+   Write `job.json` with that `worktree`, your `session`, `roadmap` (the
+   `Jnnn` id or `null`), `covers: []`, `surfaces: "both"`, `stage: "spec"`,
+   `round: 0`, `reviews: {}`, `pr: null`, `started: <now>`,
+   `finished: null`, `stages: {}`.
 2. **Worktree.** Fetch and create the branch and its worktree from `<base>`:
    ```bash
    git fetch origin <base> 2>/dev/null || true
@@ -148,11 +171,13 @@ Agents that open pages also get a port. With `n` the job number (`003` → 3) an
    (installing dependencies, for example). If any of it fails, stop and tell
    the user.
 3. **Spec.** Spawn `spec-writer` with the prompt
-   `<paths> Feature: <feature, verbatim>`.
-   Wait for it to finish, then check that `spec.md` exists.
-   **Design jobs only:** keep `stage: "spec"`, spawn `designer` with the prompt
-   `<paths> Design it.`, wait for it to finish, then check that `design.md`
-   exists.
+   `<paths> Feature: <feature, verbatim>`, plus ` Roadmap: <Jnnn>.` when the
+   job came from a backlog line that carries one.
+   Wait for it to finish, then check that `spec.md` exists and read its header
+   lines: copy `Covers:` into `job.json.covers` and `Surfaces:` into
+   `job.json.surfaces` (default `both` if missing). If the spec's **Needs a
+   human** section lists anything, go to **Needs human** now, before tests
+   are written; quote the section.
 4. **Tests.** Set `stage: "tests"`. Spawn `test-writer` with the prompt
    `<paths> Write the tests.` Wait for it to finish, then read the first line of
    `tests.md`: `STATUS: WRITTEN` or `STATUS: SKIPPED` continue; anything else,
@@ -171,19 +196,22 @@ validation commands; `gate.md` holds its report.
 
 ### Review round N
 
-1. Set `stage: "review"`, `round: N` and all four reviews to `pending`. Create
+1. Pick the reviewers from `job.json.surfaces`: `security` and `code` always;
+   `ux` and `ui` too when surfaces is `ui` or `both`. Set `stage: "review"`,
+   `round: N` and each chosen review to `pending` (no other keys). Create
    `factory/jobs/<job-id>/round-<N>/`.
-2. Spawn all four reviewers **in one message**, so they run in parallel. Each
+2. Spawn the chosen reviewers **in one message**, so they run in parallel. Each
    gets the prompt `<paths> Review round N.`, plus its port for `reviewer-ux`
    and `reviewer-ui`.
 3. **WAIT FOR ALL.** Each time a reviewer finishes, read the first line of its
    file (`VERDICT: PASS` or `VERDICT: CHANGES`) and write that verdict to
    `job.json` straight away, so the dashboard chips fill in as they land. The
-   round is done only when all four `review-*.md` files exist in `round-<N>/`.
-   Never resume the builder mid-round. If a reviewer finishes without writing
-   its file, or writes a first line that isn't a verdict, stop and tell the user.
+   round is done only when every chosen reviewer's `review-*.md` exists in
+   `round-<N>/`. Never resume the builder mid-round. If a reviewer finishes
+   without writing its file, or writes a first line that isn't a verdict, stop
+   and tell the user.
 4. Decide:
-   - **All PASS**: go to **Approve** (design jobs: **Design sign-off**).
+   - **All PASS**: go to **Approve**.
    - **Any CHANGES, resumes left**: set `stage: "build"`, then resume the same
      builder with `SendMessage` to `builder-<job-id>`:
      `Round N reviews are in factory/jobs/<job-id>/round-<N>/. Address every review with VERDICT: CHANGES, commit, and update build.md for round N+1.`
@@ -200,28 +228,6 @@ When it finishes, read the first line of `decision.md`:
 
 - `APPROVE`: go to **Open PR**.
 - `ESCALATE`: go to **Needs human**.
-
-### Design sign-off
-
-Design jobs skip the approver: the four reviews passed, now a human decides.
-Write `decision.md` yourself:
-
-```markdown
-ESCALATE
-
-## Why
-Design job: approve it by looking at the running prototype.
-
-## For the human
-1. cd <worktree> && <the command CLAUDE.md gives to run the app in Docker>
-2. Open <the prototype URL CLAUDE.md gives> and walk the Acceptance list in
-   factory/jobs/<job-id>/design.md.
-3. Happy: /factory approve <job-id>  (opens the PR).
-   Changes: /factory rework <job-id> "<what to change>".
-```
-
-Then go to **Needs human**. On `/factory approve`, the PR body's Decision line
-reads `Design approved by human in the browser`.
 
 ### Open PR
 
@@ -242,10 +248,12 @@ the git host; branch protection and CI are the last gate.
    <the Acceptance criteria section of build.md>
 
    ## Factory record
+   - Covers: <Covers line from spec.md> · Surfaces: <surfaces>
    - Tests: <first line of tests.md>
    - Gate: <first line of gate.md>
-   - Reviews (round N): security PASS · ux PASS · ui PASS · code PASS
+   - Reviews (round N): <each reviewer that ran> PASS
    - Decision: <the Why section of decision.md>
+   - Policies applied: <the Policies applied section of decision.md>
    - Job folder: factory/jobs/<job-id>/ (local, not committed)
 
    🤖 Generated with [Claude Code](https://claude.com/claude-code) software factory
@@ -255,25 +263,68 @@ the git host; branch protection and CI are the last gate.
    true. If `gh` is missing or fails, set `stage: "needs-human"`, keep the
    branch pushed, and tell the user to open the PR by hand from
    `factory/<job-id>` with the body in `pr.md`.
-4. Put the PR URL in `job.json` as `pr` and set `stage: "pr-open"`. Tell the
-   user the PR is open and that `/factory close <job-id>` cleans up after they
-   merge it.
+4. Put the PR URL in `job.json` as `pr`, set `stage: "pr-open"` and
+   `finished` to now. Tell the user the PR is open and that
+   `/factory close <job-id>` cleans up after they merge it.
 
 ### Needs human
 
-Set `stage: "needs-human"`. The branch and its worktree stay for the human to
+Set `stage: "needs-human"` and `finished`. The branch and its worktree stay for the human to
 inspect. Tell the user which job is waiting, give the worktree path, and quote
 `decision.md` (or the BLOCKED reason from `build.md`, or the hook denial).
 
 ## /factory next
 
-Read `factory/backlog.md` and take the first `- [ ]` item. Claim it with one
-Edit that replaces its exact line with `- [x] <item> → claimed`. If the Edit
-fails because the line changed, another session claimed it: re-read the backlog
-and try the next `- [ ]` item. If none is left, say so and stop.
+Read `factory/backlog.md` and take the first `- [ ]` item **whose
+dependencies are met**: every id in its `(depends: …)` tag appears on a
+`- [x] … → <job-id>` line whose job is `merged` (check `job.json`). Items
+without a `depends` tag are always eligible. Claim it with one Edit that
+replaces its exact line with `- [x] <item> → claimed`. If the Edit fails
+because the line changed, another session claimed it: re-read the backlog and
+try the next eligible item. If none is eligible, say which items are waiting
+on which jobs, and stop.
 
-Run `/factory <item>`, and once step 1 has given it a job id, replace `claimed`
+If the item ends with `(verify)`, run **/factory verify** for its milestone
+instead of the feature loop, and write its job id on the backlog line the
+same way.
+
+Otherwise run `/factory <item text without the tags>`, passing the item's
+`Jnnn` id as `Roadmap:`. Once step 1 has given it a job id, replace `claimed`
 on its backlog line with the job id.
+
+## /factory plan [brief path] [milestone]
+
+Turns the product document into the roadmap and the backlog. Default brief:
+the first of `docs/build-brief.md`, `docs/brief.md`, `BRIEF.md`, or the path
+CLAUDE.md names as the requirements source. Spawn `planner` with
+`Repo: <repo>. Brief: <path>. Plan: all` (or `Plan: milestone <name>` to
+re-plan one milestone after a verify). Wait for it, then show the user the
+planner's summary and the **Decisions needed** list verbatim, and remind them
+that answers go into `docs/policies.md`, not into the chat. Planning touches
+no code and needs no worktree.
+
+## /factory verify [milestone]
+
+The product gate: does the merged work add up to the milestone? Default
+milestone: the lowest one in `factory/roadmap.md` whose jobs are all merged
+and that has no `PASS` in `factory/coverage.md` yet.
+
+1. Create a job like a feature job, slug `verify-<milestone>`, `stage: "verify"`,
+   `surfaces: "infra"`, `reviews: {}`. Create its worktree from `<base>` and
+   run the fresh-checkout setup.
+2. Spawn `verifier` with `<paths> Brief: <brief path>. Milestone: <name>.`
+   Wait for it.
+3. Read the first line of `verify.md`. `STATUS: PASS`: set `stage: "merged"`
+   (nothing to merge; the record is `coverage.md`). `STATUS: GAPS`: append the
+   items under **Gaps → backlog** in `coverage.md` to the milestone's section
+   of `factory/backlog.md` as `- [ ]` lines, then set `stage: "merged"`. Either
+   way, remove the worktree (`git worktree remove`, `git branch -d`), set
+   `finished`, and tell the user the coverage line (first line of
+   `coverage.md`), the scenario results, and how many gap items were queued.
+   Anything else: **Needs human**.
+
+The verifier never changes code. Gaps go through the normal loop, each as a
+reviewed PR, so the product gate and the feature gate stay separate.
 
 ## /factory approve <job-id>
 
@@ -319,9 +370,19 @@ tell the user what `git worktree remove` printed.
 
 ## /factory status
 
-List every job in `factory/jobs/` as one line each:
-`<job-id>  <stage>  round <N>  <reviews>  <pr or ->`, newest first, and
-remind the user of the commands for any `needs-human` or `pr-open` job.
+First line: the first line of `factory/coverage.md` if it exists, else
+`No coverage yet: run /factory verify after a milestone's jobs are merged.`
+Then every job in `factory/jobs/` as one line each:
+`<job-id>  <stage>  round <N>  <reviews>  <pr or ->  <duration>`, newest first,
+then the backlog: how many items are open, how many are eligible now, and
+which are blocked on which jobs. Remind the user of the commands for any
+`needs-human` or `pr-open` job.
+
+### Timing
+
+Set `started` when you create the job. Whenever you change `stage`, add the
+seconds since the previous stage change to `stages[<previous stage>]`. Set
+`finished` when the job reaches `pr-open`, `needs-human` or `merged`.
 
 ## Reporting
 
