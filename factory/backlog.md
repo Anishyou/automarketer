@@ -2,14 +2,15 @@
 
 `/factory next` builds the first unchecked item and checks it off with its job id.
 Every item cites docs/PRODUCT.md; read the cited FR/NFR ids and §3 (architecture) first.
-`[design]` items run the designer and stop for human approval in the browser (docs/PRODUCT.md §12).
+`[design]` items run the designer and stop for human approval in the browser (docs/PRODUCT.md §12). Design first: they run one at a time, in order, and together build the whole clickable prototype; nothing else is claimed until all of them are merged.
 Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.5) holds.
 
 ## V0 — one real brand posting weekly
 
-- [ ] [design] Design system and app shell: light/dark tokens, type scale, spacing, radii, motion, base components, app shell with sidebar/top bar/brand switcher/phone nav, and a /prototype/styleguide page; start docs/DESIGN.md — docs/PRODUCT.md §12.2 FR-M3 FR-M5
+- [x] [design] Design system and app shell: light/dark tokens, type scale, spacing, radii, motion, base components, app shell with sidebar/top bar/brand switcher/phone nav, and a /prototype/styleguide page; start docs/DESIGN.md — docs/PRODUCT.md §12.2 FR-M3 FR-M5 → 001-design-system-shell
 - [ ] [design] Onboarding and brand screens as a clickable prototype on mock data: auth, onboarding wizard (URL → crawl progress → profile review → strategy defaults → connect accounts via aggregator → photo request → first calendar), brand list, brand profile editor, asset library, public phone-first photo request page — docs/PRODUCT.md §12.3 screens 1–6 and 15
 - [ ] [design] Plan, review and approve screens as a clickable prototype on mock data: calendar month/week with drag and generate, phone-first review queue with keyboard shortcuts and platform-accurate previews, post detail with variants/attempts/clicks, video preview, approval email digest and its landing pages, social accounts settings — docs/PRODUCT.md §12.3 screens 7–10, 14 (social accounts), 16
+- [ ] [design] Insight and settings screens as a clickable prototype on mock data: analytics overview, learnings, settings (workspace, members, API keys, usage/quotas, notifications/webhooks), client review link page, notification and empty/error patterns — docs/PRODUCT.md §12.3 screens 11–14
 - [ ] Settings & app factory: pydantic-settings from env with startup validation, structlog JSON logging with request id, /health and /ready, AppError + error envelope, CORS allow-list, security headers — docs/PRODUCT.md FR-L1 NFR-O1 NFR-O4 NFR-R6 NFR-S4
 - [ ] Database layer: async SQLAlchemy + Alembic, Base with UUIDv7/timestamps/workspace_id mixin, Workspace/User/Membership tables, Postgres test fixtures with per-test rollback — docs/PRODUCT.md §4 NFR-T3 NFR-R8
 - [ ] Auth: signup/login/logout/me with argon2id, server-side sessions, secure cookies, login rate limit, current_user dependency — docs/PRODUCT.md FR-A1 FR-A2 NFR-S7
@@ -48,7 +49,6 @@ Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.
 
 ## V1 — agencies, quality, insight (claim only after V0 exit)
 
-- [ ] [design] Insight and settings screens as a clickable prototype on mock data: analytics overview, learnings, settings (workspace, members, API keys, usage/quotas, notifications/webhooks), client review link page, notification and empty/error patterns — docs/PRODUCT.md §12.3 screens 11–14
 - [ ] API keys: create (shown once)/list/revoke, SHA-256 hashed, bearer auth, last-used — docs/PRODUCT.md FR-A4
 - [ ] Member invites by signed email link, audit log, admin and viewer roles in use — docs/PRODUCT.md FR-A5 FR-A6
 - [ ] OpenTelemetry traces across API, queue, worker and provider calls with trace id in responses — docs/PRODUCT.md NFR-O2

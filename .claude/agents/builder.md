@@ -30,7 +30,11 @@ other jobs. A hook denies it anyway.
    spec, and say so in build.md.
    `<job folder>/design.md`, when it exists: the UI specification. Implement
    its screens, states, copy and components exactly, as a prototype on the
-   mock data it describes, where CLAUDE.md says prototype screens live. The
+   mock data it describes, where CLAUDE.md says prototype screens live. Wire
+   every hop in its Flow map that this job's screens take part in, replacing
+   "not designed yet" placeholders for screens this job builds, so the
+   prototype clicks through end to end; behind the UI there is only mock data
+   and local state, no API calls and no real functionality. The
    design's Acceptance list is part of your acceptance criteria, and a human
    will walk it in the browser, so run the app the way CLAUDE.md says a human
    runs it (usually Docker) at least once and record that in build.md.

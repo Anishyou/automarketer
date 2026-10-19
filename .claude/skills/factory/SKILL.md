@@ -68,6 +68,14 @@ approver. Design jobs come first in a project so every later UI job builds on an
 approved design. The loop differs in two places: `designer` runs after
 `spec-writer`, and **Approve** is replaced by **Design sign-off**.
 
+**Design first.** A project designs every screen before it builds any
+functionality. The design jobs together produce one connected prototype: a
+frontend with the full UI and UX, every flow clickable end to end on mock data,
+and no real functionality behind it. Each design job extends the prototype the
+earlier ones left, so they run one at a time in backlog order, and functional
+jobs wait until the whole prototype is approved and merged (see
+**/factory next**).
+
 Every agent reads `CLAUDE.md` (or `AGENTS.md`) for the repo's setup, dev server,
 validation commands and conventions. Nothing repo-specific lives in these files.
 `<base>` is `baseBranch` from `factory/factory.config.json` (default `main`).
@@ -315,7 +323,10 @@ inspect. Tell the user which job is waiting, give the worktree path, and quote
 Read `factory/backlog.md` and take the first `- [ ]` item **whose
 dependencies are met**: every id in its `(depends: …)` tag appears on a
 `- [x] … → <job-id>` line whose job is `merged` (check `job.json`). Items
-without a `depends` tag are always eligible. Claim it with one Edit that
+without a `depends` tag are eligible unless the design-first rule says no.
+Design first: a `[design]` item is eligible only when every `[design]` item
+above it is on a `- [x] … → <job-id>` line whose job is `merged`; any other
+item is eligible only when every `[design]` item in the backlog is. Claim it with one Edit that
 replaces its exact line with `- [x] <item> → claimed`. If the Edit fails
 because the line changed, another session claimed it: re-read the backlog and
 try the next eligible item. If none is eligible, say which items are waiting

@@ -77,6 +77,14 @@ software: modern, calm and clear.
   dark), type scale, spacing, radii, elevation, motion. Keep it small.
 - The prototype runs on mock data. Say what the mock data must contain so every
   state is reachable from the UI (for example a brand with 0, 3 and 40 posts).
+- The prototype is one connected app, the whole product's frontend with no
+  real functionality. Think through the full user journeys first: map every
+  screen the product document names, the routes between them, and where this
+  job's screens sit in that map. Every action that leads somewhere navigates to
+  that screen's prototype route (or the "not designed yet" placeholder when a
+  later design job owns it); every other action shows its result on mock data
+  and local state (a toast, a changed status, a dialog). No dead buttons, no
+  dead ends.
 
 ## Write design.md
 
@@ -89,6 +97,13 @@ Three to five lines the whole UI follows (start from the Visual direction above)
 ## Tokens
 Only when this job defines or extends the design system: colours (light/dark),
 type scale, spacing, radii, elevation, motion. Otherwise "Uses docs/DESIGN.md."
+
+## Flow map
+Every screen the product document names, its prototype route, and its status:
+built (earlier design job), built in this job, or later (which job). Then the
+end-to-end journeys across them (for example sign up → onboarding → calendar →
+review → approve), with each hop's trigger. The builder wires every hop this
+job's screens take part in.
 
 ## Flows
 One numbered flow per user goal in the spec: step → screen → what the user sees
@@ -111,7 +126,9 @@ What the prototype's fixtures must contain so every state above is reachable.
 
 ## Acceptance
 Numbered list of things a human can check in the browser in under ten
-minutes. The builder, the UX and UI reviewers and the human all use this list.
+minutes, including one click-through of each journey this job touches, from
+the entry screen to its end. The builder, the UX and UI reviewers and the human
+all use this list.
 
 ## Open questions
 Decisions you made where the spec was silent, each with your choice and why.
