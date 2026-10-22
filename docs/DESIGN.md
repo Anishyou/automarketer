@@ -317,9 +317,23 @@ Icon button "Account" (user avatar). The menu shows the user name and email, the
 
 - Screens live under `apps/web/app/prototype/`. Screens inside the app shell go in the
   `app/prototype/(app)/` route group, whose `layout.tsx` passes the fixtures to the shell. Public
-  pages (auth, the photo request page, approval landing pages) sit outside the group.
-- Fixtures live in `apps/web/mocks/` (`types.ts`, `users.ts`, `workspaces.ts`, `brands.ts`), typed,
-  no network. Extend these files rather than adding data inside pages.
+  pages (auth, onboarding, the photo request page, approval landing pages) go in the
+  `app/prototype/(public)/` group, whose `layout.tsx` mounts only the Tooltip and Toast providers.
+- Fixtures live in `apps/web/mocks/`, typed, no network, with fixed dates ("today" is `NOW` in
+  `now.ts`, Thu 22 Oct 2026): `types.ts`, `now.ts`, `users.ts`, `workspaces.ts`, `brands.ts`,
+  `agency-brands.ts` (the 40-brand list, not passed to the shell), `social-accounts.ts`,
+  `profiles.ts`, `crawl.ts`, `strategies.ts`, `calendar.ts`, `assets.ts`, `photo-requests.ts`,
+  `invites.ts`. Mock images are local SVGs under `apps/web/public/mock/`. Extend these files
+  rather than adding data inside pages.
+- Screen-level view types live with the components that render them
+  (`components/brand/types.ts`, `components/assets/types.ts`); `mocks/types.ts` re-exports them.
+  Components under `components/` take data as props and never import the fixtures.
+- A state normal clicks can't reach (loading, load error, a conflict, a failed upload) is reached
+  from one labelled `PrototypeStates` strip per screen (`components/prototype/prototype-states.tsx`:
+  a "Prototype" badge, a "Show" Select, Switch rows or outline buttons). It never holds the
+  screen's primary action.
+- Uploads are simulated in local state (`app/prototype/simulated-uploads.ts`): about 2 s per file,
+  staggered; nothing leaves the browser.
 - Add your screen to the list on `/prototype` (`app/prototype/(app)/page.tsx`).
 - Any `/prototype/...` route not built yet shows the not designed yet state through the catch-all
   `app/prototype/(app)/[...slug]/page.tsx`; a specific route takes precedence.
@@ -333,8 +347,9 @@ D2–D4 append their screens here.
 
 Title "Prototype", intro "Clickable screens on sample data. Pick one to review.", then "Screens":
 a grid of link cards (two columns on desktop, one on a phone). Each card is one link with a title,
-a description and a chevron; hovering turns the title `text-link`. Today: Styleguide and Not
-designed yet.
+a description and a chevron; hovering turns the title `text-link`. Cards, in order: Styleguide,
+Not designed yet, Auth, Onboarding, Brands, Brand profile (Nori Kitchen), Assets (Nori Kitchen),
+Strategy (Nori Kitchen) and Photo request page (`/prototype/p/nori-kitchen-photos`).
 
 ### Styleguide (`/prototype/styleguide`)
 
@@ -356,6 +371,224 @@ then sections Colours, Type, Spacing, Radii, Shadows, Motion and Components, eac
 Inside the shell, centred: a `PencilRuler` icon, "This screen isn't designed yet" (`text-title`)
 and a primary "Back to prototype" button to `/prototype`. Document title "Not designed yet ·
 AutoMarketer".
+
+### Brand screen pieces (D2)
+
+Shared by the screens below; all take data as props.
+
+| Component | File | Used by |
+|---|---|---|
+| `PrototypeStates`, `PrototypeShow`, `PrototypeSwitch` | `components/prototype/prototype-states.tsx` | every D2 screen |
+| `BrandNav` | `components/brand/brand-nav.tsx` | profile, strategy, assets |
+| `BrandCard` | `components/brand/brand-card.tsx` | brand list |
+| `ProfileForm`, `EvidencePopover`, `ProfileDiff` | `components/brand/profile-form.tsx`, `evidence-popover.tsx`, `profile-diff.tsx` | wizard Profile step, profile editor |
+| `StrategyForm` | `components/brand/strategy-form.tsx` | wizard Strategy step, strategy screen |
+| `PhotoRequestForm` | `components/brand/photo-request-form.tsx` | wizard Photos step, Assets "Request photos" dialog |
+| `CalendarPreview` | `components/brand/calendar-preview.tsx` | wizard First calendar step |
+| `UploadQueue`, `AssetTile`, `AssetSheet` | `components/assets/*.tsx` | asset library, photo request page (queue) |
+
+Brand screen header (profile, strategy, assets): `h1 text-display`, a caption "{Brand} · {website
+or "No website"}", actions right on desktop and below the caption on a phone, then `BrandNav`
+(`nav "Brand"`, links styled like the Tabs track: Profile, Strategy, Assets, Calendar), then 32 px.
+A brand route whose id is not a fixture brand shows not designed yet. Platform icons are neutral
+lucide stand-ins (Camera, ThumbsUp, MapPin, Briefcase): lucide ships no brand logos.
+
+### Auth (`/prototype/auth`)
+
+Public, no shell. Header wordmark and ThemeMenu; value proposition `h1` "Your website, turned into
+a month of posts" with three lines (phone: the first only); a Card with Tabs Sign in | Sign up
+(Email, Password with a show/hide icon button, primary lg submit); the Prototype strip with the hint
+"Any password signs in. Use "wrong" to see the error; five in a row show the limit." and "Open
+sample invite".
+
+- Field errors on submit, focus on the first invalid field: "Enter an email like
+  name@example.com.", "Enter your password.", sign up under 10 characters "Use at least 10
+  characters." (helper "At least 10 characters."), sign up as `maya@example.com` "There's already
+  an account with this email." with "Sign in instead" (switches tab, keeps the email).
+- Wrong password (`wrong`): Banner danger "That email and password don't match" / "Check them and
+  try again."; password cleared and focused.
+- Rate-limited (fifth wrong in a row, FR-A2): Banner "Too many attempts" / "For your security,
+  sign-in is paused. Try again in 15:00." counting down; Sign in disabled; the strip shows "Reset
+  attempts".
+- Invite (strip "Open sample invite", FR-A5): "Join Night Owl Group", "Ken Ito invited you as an
+  editor. The invite works until 29 Oct 2026.", read-only email, Password, "Accept and join" →
+  `/prototype/brands`; "Decline" → toast "Invite declined", back to Sign in.
+- Success after 600 ms loading: sign in → `/prototype/brands`, sign up → `/prototype/onboarding`.
+
+### Onboarding wizard (`/prototype/onboarding`)
+
+Public, focused frame (no shell): header with wordmark, "Step n of 6 · {step}" (phone: "Step n of
+6"), ThemeMenu and ghost "Exit" (AlertDialog "Leave setup?" / "What you entered here won't be
+kept." → "Leave setup" to `/prototype/brands`); a full-width Progress; `main` (`max-w-3xl`) with
+the step `h1` (focused on every step change) and lead; a sticky footer with Back, "Skip for now"
+where allowed (above the footer row on a phone) and the primary. Enter in a single-line field
+submits the step; Back keeps every value.
+
+- Website (step 1 of 6): "What's your website?", Input "Website", link "I don't have a website",
+  strip chips "Works", "Typo in address", "Site blocks us", "Site too slow" (fill the address).
+  Errors "Enter your website address." and "That doesn't look like a web address. Try something
+  like yourbusiness.com." Primary "Read my website", or "Continue" when that address was already
+  read (no re-crawl, profile edits kept).
+- Reading: "Reading norikitchen.example", Card "Pages read" with "7 of 15" and the newest pages,
+  Card "Your profile so far" ticking off eight field groups (about 6 s), a polite live region;
+  "Cancel" returns with the address kept; "Review profile" enables when done ("We've read …").
+- Crawl failed (FR-B1): bad URL "We couldn't find norikitchen.exmaple" → "Edit address"; blocked
+  "members-only.example doesn't let us read it" → "Try another address"; timeout
+  "slow-site.example took too long to answer" ("We read 3 pages before it stopped answering…") →
+  "Try again" (succeeds the second time). Each also offers "Continue without a website". Edit and
+  try another return to the Website step with the address selected.
+- Profile (2 of 6): "Check your brand profile", Banner warning "3 fields need a look" with "Show
+  me", then `ProfileForm` (as in the profile editor).
+- Your business (no-website path, 1 of 5, FR-B7): Business name, What you do, Industry, optional
+  logo or photos with thumbnails; errors "Enter your business name.", "Describe what you do in a
+  sentence or two.", "Choose an industry."
+- Strategy: "Choose how you'll post" with Badge "Proposed", then `StrategyForm`; Continue
+  validates like the strategy screen.
+- Accounts (FR-H8): "Connect your accounts", one row per platform chosen in Strategy with
+  "Connect" → simulated partner Dialog "Connect Instagram" (Cancel toasts "Instagram isn't
+  connected. Try again, or skip for now."; "Allow" → Badge "Connected" + handle, toast "Instagram
+  connected"); "Disconnect"; Continue needs one connection; "Skip for now".
+- Photos (FR-N1): "Ask for real photos", `PhotoRequestForm`; Continue after "Send link"; "Skip for
+  now".
+- First calendar: "Your first 4 weeks", "16 posts planned. Nothing is posted until you approve it."
+  (12 for Fresh Start), "Times in London time.", `CalendarPreview` (four week cards: date and time,
+  platform, pillar Badge, format, idea, "Why now: …"); "Go to calendar" →
+  `/prototype/brands/nori-kitchen/calendar` (website path) or `/prototype/brands/fresh-start/calendar`.
+
+### Brand list (`/prototype/brands`)
+
+In the shell. Strip "Show": 3 brands | No brands | 40 brands | Loading | Load error. `h1` "Brands"
+with primary "Add brand" (→ onboarding), Search Input "Search brands" ("/" focuses it) and "{n}
+brands", a grid of `BrandCard`s (3 / 2 / 1 columns): avatar, name link (→ profile), "{workspace} ·
+{industry}", "Next post Sat 24 Oct, 18:30 · Instagram" (→ calendar) or "Nothing planned yet" +
+"Plan posts" (→ strategy), "2 to review" (→ `/prototype/review`) or "Nothing to review", and health:
+Badge "Connected" + platforms, Badge warning "Token expiring" + "Reconnect LinkedIn", or "No
+accounts" + "Connect accounts" (both → `/prototype/settings/social-accounts`).
+
+- 40 brands: the agency fixture, 24 per page with "Previous" / "1–24 of 40" / "Next" (moving focuses
+  the first card); search runs across all 40; no match "No brands match "{query}"." + "Clear search".
+- Empty (No brands): one line "Add a brand to start planning posts." and "Add your first brand".
+- Loading: six card Skeletons, `aria-busy`. Load error: Banner "Couldn't load your brands" /
+  "Check your connection and try again." + "Try again".
+
+### Brand profile editor (`/prototype/brands/[id]/profile`)
+
+In the shell. Strip "Show": Ready | Loading | Load error, and on Nori Kitchen the Switch "Someone
+else saves first". Header "Brand profile", caption "Nori Kitchen · norikitchen.example · Version 3,
+saved 14 Oct by Ken Ito", actions outline "Re-crawl website" (brands with a website) and secondary
+"Versions". Desktop: a sticky section index; `ProfileForm` in eight sections (Basics, Products and
+services, Audiences, Tone of voice, Look and feel, Places and languages, Offers and events,
+Social), one block per FR-B4 field: label, then "High confidence" / "Medium confidence" / Badge
+warning "Low confidence" (with "We weren't sure about this. Check it before you rely on it."),
+"Edited by you" or "Added by you", and the `EvidencePopover` "Evidence" (page URL, snippet,
+"{level} confidence (0.92)").
+
+- Dirty: sticky save bar "Unsaved changes", "Discard" (AlertDialog "Discard your changes?" / "Keep
+  editing", "Discard changes") and "Save changes" → toast "Saved as version 4". Empty name "Enter
+  the brand name."; bad hex "Use a hex colour like #1F3A2E."
+- Versions Sheet: newest first, "Current" badge, "Compare with current" → compare view
+  (`ProfileDiff`): From / To Selects, "3 fields changed", per field the removed lines (Minus,
+  `bg-destructive-subtle`) and added lines (Plus, `bg-success-subtle`); "Back to profile".
+- Draft pending (Pulse Club, FR-B5): Banner "A re-crawl found changes" + "Review draft" → compare
+  Version 2 ↔ Draft with "Discard draft" (AlertDialog "Discard this draft?") and "Accept draft"
+  (toast "Draft accepted. It's now version 3.").
+- Conflicting edit (switch on, then save): Dialog "Ken Ito saved a newer version" / "Version 4 was
+  saved at 10:42 while you were editing. Compare first so you don't undo their changes." with
+  "Compare versions" and "Save my changes as version 5".
+- Re-crawling (Nori): Banner with Progress, then toast "No changes found. Your profile is up to
+  date."; with a draft waiting, toast "A draft is already waiting. Accept or discard it first."
+- Fresh Start (no website): "Added by you" on every field, no Evidence, no Re-crawl.
+- Loading: Skeletons, `aria-busy`. Load error: Banner "Couldn't load the profile" + "Try again".
+
+### Asset library (`/prototype/brands/[id]/assets`)
+
+In the shell (the "Assets" destination). Strip "Show": Ready | Loading | Load error, Switch "Fail
+the next file". Header "Assets" with secondary "Request photos". A dashed drop-zone ("Drop files
+here, or" + primary "Choose files", phone: the button only) with "Images up to 25 MB, videos up to
+500 MB. Logos and fonts too." (FR-C1); "Uploads" (`UploadQueue`: thumbnail, name, size, Progress,
+"Uploaded" or the error with "Retry", Remove; "Clear finished"); "Photo requests" rows (email,
+"Sent 20 Oct · Expires 27 Oct", Badge "Sent" / "12 files received" / "Expired", "PIN 4821", "Open
+link", and "Send again" on expired rows); "Library" with Selects Source, Type and Tag (combined),
+"{n} assets", "Clear filters", and a grid of `AssetTile`s (badges "AI image", "Rights
+unconfirmed", "0:15").
+
+- `AssetSheet` (tile click): preview, source and rights badges; Rights (crawled and unconfirmed:
+  Banner "Confirm your rights to use this" + Checkbox "I have the rights to use this image" → toast
+  "Rights confirmed"); Alt text with "Save alt text" (empty: "Describe the image in a few words.");
+  Crops 1:1, 4:5, 9:16, 16:9; Details; Versions with "Restore" (toast "Version 2 restored");
+  "Delete asset" (AlertDialog, then toast "Asset deleted" with "Undo").
+- Upload errors: "Too large. Images can be up to 25 MB.", "Too large. Videos can be up to 500
+  MB.", "We can't use this file type. Upload images, videos, logos or fonts.", and with the switch
+  on "Couldn't upload. Check your connection and try again." + "Retry".
+- Request photos: Dialog "Request photos" with `PhotoRequestForm` ("Send to", "Protect with a PIN"
+  → "PIN 4821. Share it with them separately.", "What we'll ask for", Cancel / "Send link"), then
+  "Link sent to …", "Open link" (new tab), "Copy link" and "Done"; a "Sent" row is added, toast
+  "Link sent".
+- Empty (Fresh Start): "No photos yet. Ask the owner to send some from their phone." with the only
+  primary "Request photos"; no filters or requests. No filter match: "No assets match these
+  filters." + "Clear filters". Loading: eight square Skeletons. Load error: Banner "Couldn't load
+  your assets" + "Try again".
+
+### Strategy (`/prototype/brands/[id]/strategy`)
+
+In the shell. Strip "Show": Ready | Loading | Load error. Header "Strategy" with Badge "Proposed"
+while proposed and primary "Save strategy" (phone: a bar above the tab bar), caption adds "Saved 14
+Oct" once saved. `StrategyForm` (FR-D1, FR-D2): Goal (Select "Main goal" with a caption per goal),
+Platforms (Checkbox rows; per platform "Posts per week" 1–7 and "Let AutoMarketer pick days and
+times", off: Mon–Sun and "Time"), Content pillars (4 to 6 Cards with "Pillar name", "Example angle"
+rows, "Add angle", Remove disabled at 4, "Add pillar" disabled at 6), Language, Content mix
+(Images, Carousels, Videos, "Total 100 %"), Autopilot Switch (off; toggling toasts "Autopilot on" /
+"Autopilot off").
+
+- Proposed (Fresh Start, and every brand in the wizard): Banner "We proposed this from your brand
+  profile" / "Change anything, then save. Nothing is planned until you do." Save → toast "Strategy
+  saved", badge and Banner removed. Nori Kitchen and Pulse Club are saved.
+- Validation: "Pick at least one platform.", "Pick at least one day.", "Name this pillar.", "Pick
+  at least one language.", "Make the mix add up to 100 %. It's 110 % now."
+- Loading: Skeletons, `aria-busy`. Load error: Banner "Couldn't load the strategy" + "Try again".
+
+### Photo request page (`/prototype/p/[token]`)
+
+Public, phone first (one `max-w-md` column). Brand avatar, "Send photos to Nori Kitchen", "Maya
+Sato is setting up Nori Kitchen's posts and would love a few real photos.", Card "What to send" with
+the vertical's shot list (restaurant, nightlife, salon) and "Phone photos are fine. Daylight works
+best."; primary lg "Choose photos" (a multiple image file input; "Add more photos" once files
+exist), `UploadQueue` rows ending "Sent", "{n} of 30 photos", "Done" once a file is sent; "This
+link works until 27 Oct."; strip Switch "Fail the next file" and "Add 29 sample photos".
+
+- Done: "Thanks, Nori Kitchen has your photos", "2 photos sent. You can close this page.", "Send
+  more photos".
+- Upload error: "Couldn't send this photo." + "Retry" for that file.
+- 30-file cap: Banner "You can send up to 30 photos" / "We added the first 1 you picked."; picker
+  disabled at "30 of 30 photos".
+- PIN (`nori-kitchen-pin`; PIN 4821, shown in the asset library row): "Enter your PIN", wrong "That
+  PIN isn't right. Check the message from Nori Kitchen and try again."
+- Expired (`nori-kitchen-sept`, the 410 page): "This link has expired", "Links work for 7 days. Ask
+  Maya Sato for a new one.", "Email Maya Sato" (mailto). Unknown token: "This link doesn't work".
+
+### Journeys (D2)
+
+Every hop is a link or button; nothing calls the network.
+
+- **J1 sign up:** Auth "Sign up" → "Create account" → onboarding → "Works" → "Read my website" →
+  "Review profile" → Profile "Continue" → Strategy "Continue" → Accounts "Connect" / "Allow" →
+  "Continue" (or "Skip for now") → Photos "Send link" → "Continue" (or "Skip for now") → "Go to
+  calendar" → `/prototype/brands/nori-kitchen/calendar` (not designed yet until D3).
+- **J2 no website:** "I don't have a website" → Your business → Strategy → Accounts → Photos →
+  First calendar → `/prototype/brands/fresh-start/calendar`.
+- **J3 failed crawl:** a failure chip → "Read my website" → failure → retry, or "Continue without a
+  website" (J2).
+- **J4 returning user:** Auth "Sign in" → brand list → card name → profile; BrandNav between
+  Profile, Strategy and Assets; shell "Brands" and "Assets" land on these screens; the brand
+  switcher keeps the section.
+- **J5 add a brand:** brand list "Add brand", or the empty state's "Add your first brand" →
+  onboarding.
+- **J6 photo request:** wizard Photos "Send link", or Assets "Request photos" → "Send link", or a
+  request row → "Open link" → `/prototype/p/{token}` → "Choose photos" → "Done".
+- **J7 invite:** Auth "Open sample invite" → "Accept and join" → brand list.
+- **Exits to later jobs:** next post and BrandNav "Calendar" → `/prototype/brands/{id}/calendar`;
+  "2 to review" → `/prototype/review`; "Reconnect LinkedIn" / "Connect accounts" →
+  `/prototype/settings/social-accounts`. All show not designed yet.
 
 ## Acceptance checklist
 

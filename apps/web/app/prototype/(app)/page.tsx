@@ -17,6 +17,37 @@ const screens: { title: string; description: string; href: string }[] = [
     description: "What any screen shows before its design job lands.",
     href: "/prototype/review",
   },
+  { title: "Auth", description: "Sign in, sign up and invite accept.", href: "/prototype/auth" },
+  {
+    title: "Onboarding",
+    description: "From a website to a first 4-week plan.",
+    href: "/prototype/onboarding",
+  },
+  {
+    title: "Brands",
+    description: "Every brand with its next post and account health.",
+    href: "/prototype/brands",
+  },
+  {
+    title: "Brand profile",
+    description: "Nori Kitchen's profile, evidence and versions.",
+    href: "/prototype/brands/nori-kitchen/profile",
+  },
+  {
+    title: "Assets",
+    description: "Nori Kitchen's photos, uploads and photo requests.",
+    href: "/prototype/brands/nori-kitchen/assets",
+  },
+  {
+    title: "Strategy",
+    description: "Goal, platforms, cadence and pillars.",
+    href: "/prototype/brands/nori-kitchen/strategy",
+  },
+  {
+    title: "Photo request page",
+    description: "What the owner sees on their phone.",
+    href: "/prototype/p/nori-kitchen-photos",
+  },
 ];
 
 export default function PrototypeIndex() {
