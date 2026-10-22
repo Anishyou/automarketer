@@ -6,3 +6,10 @@ export const user: User = {
   email: "maya@example.com",
   role: "owner",
 };
+
+export const ken: User = {
+  id: "usr-ken",
+  name: "Ken Ito",
+  email: "ken@example.com",
+  role: "editor",
+};
