@@ -102,7 +102,7 @@ describe("FR-M1 ac12 brand list cards", () => {
 
   test("ac12_cards_show_next_post_needs_review_and_health", async () => {
     await mount();
-    expect(main().getByText(/Next post Thu 24 Oct, 18:30 · Instagram/)).toBeInTheDocument();
+    expect(main().getByText(/Next post Sat 24 Oct, 18:30 · Instagram/)).toBeInTheDocument();
     expect(main().getByText(/Next post Fri 23 Oct, 21:00 · LinkedIn/)).toBeInTheDocument();
     expect(main().getByText("Nothing planned yet")).toBeInTheDocument();
     expect(main().getByRole("link", { name: "2 to review" })).toHaveAttribute(
@@ -130,7 +130,7 @@ describe("FR-M1 ac12 brand list cards", () => {
       "href",
       "/prototype/brands/fresh-start/strategy",
     );
-    expect(main().getByRole("link", { name: /Next post Thu 24 Oct/ })).toHaveAttribute(
+    expect(main().getByRole("link", { name: /Next post Sat 24 Oct/ })).toHaveAttribute(
       "href",
       "/prototype/brands/nori-kitchen/calendar",
     );

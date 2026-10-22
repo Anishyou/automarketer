@@ -58,7 +58,7 @@ test.describe("FR-M1 ac12 J4 returning user and the brand list", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/prototype\/brands$/);
     await expect(page.getByText("Token expiring")).toBeVisible();
-    await expect(page.getByText(/Next post Thu 24 Oct, 18:30/)).toBeVisible();
+    await expect(page.getByText(/Next post Sat 24 Oct, 18:30/)).toBeVisible();
 
     await page.getByRole("link", { name: "Nori Kitchen", exact: true }).first().click();
     await expect(page).toHaveURL(/\/brands\/nori-kitchen\/profile$/);
@@ -83,7 +83,7 @@ test.describe("FR-M1 ac12 J4 returning user and the brand list", () => {
     await expect(page).toHaveURL(/\/prototype\/settings\/social-accounts$/);
     await expect(page.getByRole("heading", { name: NOT_DESIGNED })).toBeVisible();
     await page.goto("/prototype/brands");
-    await page.getByRole("link", { name: /Next post Thu 24 Oct/ }).click();
+    await page.getByRole("link", { name: /Next post Sat 24 Oct/ }).click();
     await expect(page).toHaveURL(/\/brands\/nori-kitchen\/calendar$/);
     await expect(page.getByRole("heading", { name: NOT_DESIGNED })).toBeVisible();
   });
