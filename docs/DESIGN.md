@@ -566,7 +566,8 @@ Steps:
   something like yourbusiness.com." Primary "Read my website", or "Continue" when that address
   was already read (no re-crawl, profile edits kept).
 - **Reading (the signature moment):** "Reading norikitchen.example" (→ "We've read
-  norikitchen.example"), "This takes about a minute. Watch your profile take shape.", the forming
+  norikitchen.example"), "This takes about a minute. Watch your profile take shape." (→ "Check the
+  brand sheet, then review your profile."), the forming
   BrandSheet: name and tagline land first, then colours, logo and fonts, while the crawled photos
   fill the mosaic (about 6 s). Below, two columns: "Pages read" ("7 of 15", Progress, the last five
   paths, newest in foreground) and "Found so far" (eight groups ticked off, two columns of four).
@@ -598,7 +599,7 @@ Steps:
   do this later in settings." A list (no card, 64 px rows, 16 px apart) of the platforms chosen
   in Strategy: icon in a 40 px `rounded-md` `bg-secondary` tile, the name, "Not connected" and a
   secondary "Connect"; connected rows show the handle, Badge success "Connected" (`Check`) and a
-  ghost "Disconnect". "Connect" opens the simulated partner Dialog "Connect Instagram" (Cancel
+  ghost "Disconnect" (closing the partner window leaves focus on that row's button). "Connect" opens the simulated partner Dialog "Connect Instagram" (Cancel
   toasts "Instagram isn't connected. Try again, or skip for now."; "Allow" toasts "Instagram
   connected"). Continue needs one connection; "Skip for now". Toasts sit top-centre on desktop
   here, clear of the footer.
@@ -678,7 +679,8 @@ look" on Audiences, Look and feel and Social) beside the sections column (`max-w
   note (caption), Badge "Current"; "Compare with current" → the compare view, which replaces the
   sections (not the sheet): "Back to profile", "Compare versions", From and To Selects in one row,
   "3 fields changed", and per field the removed lines (`Minus`, `bg-destructive-subtle`) and added
-  lines (`Plus`, `bg-success-subtle`).
+  lines (`Plus`, `bg-success-subtle`). Opening it scrolls "Compare versions" into view and
+  focuses it; "Back to profile" returns focus to the button that opened it.
 - **Draft pending** (Pulse Club, FR-B5): Banner "A re-crawl found changes" + "Review draft" →
   compare Version 2 with the Draft, "Discard draft" (AlertDialog "Discard this draft?") and
   "Accept draft" (toast "Draft accepted. It's now version 3.").
@@ -787,6 +789,8 @@ photos in under a minute and knows it worked.
 - Action bar (fixed bottom, translucent, safe area): "Choose photos" (primary lg, full width; a
   multiple image file input) before any file; then secondary "Add more photos" and primary "Done"
   (grows) once a file is sent.
+- Picking photos scrolls the grid into view. Done and "Send more photos" swap the page, so it
+  starts at the top with focus on the new `h1`.
 - Done: band and mark, a 48 px `CircleCheck` in success, "Thanks, Nori Kitchen has your photos",
   "2 photos sent. You can close this page.", the sent thumbnails without progress, and the bar
   with secondary "Send more photos" only.
