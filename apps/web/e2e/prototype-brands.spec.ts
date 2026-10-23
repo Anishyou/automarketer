@@ -170,7 +170,7 @@ test.describe("FR-B4 ac9 profile editing in place", () => {
     await page.getByRole("button", { name: /^Done/ }).click();
     await expect(page.getByRole("button", { name: "Edit Basics" })).toBeFocused();
     await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByText("Saved as version 4")).toBeVisible();
+    await expect(page.getByText("Saved as version 4", { exact: true })).toBeVisible();
   });
 
   test("ac9_the_conflict_state_is_reached_from_the_pill", async ({ page }) => {

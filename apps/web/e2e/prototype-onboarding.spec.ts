@@ -254,7 +254,7 @@ test.describe("FR-B1 ac7 J1 sign up to the first calendar by mouse", () => {
       .first()
       .click();
     await page.getByRole("dialog").getByRole("button", { name: "Allow" }).click();
-    await expect(page.getByText("Instagram connected")).toBeVisible();
+    await expect(page.getByText("Instagram connected", { exact: true })).toBeVisible();
 
     // The rail goes back with every value kept.
     await page.getByRole("button", { name: "Profile, done, go back" }).click();
@@ -421,7 +421,7 @@ test.describe("FR-M3 ac11 keyboard only", () => {
     await expect(page.getByRole("dialog")).toBeVisible();
     await tabTo(page, /^Allow$/);
     await page.keyboard.press("Space");
-    await expect(page.getByText("Instagram connected")).toBeVisible();
+    await expect(page.getByText("Instagram connected", { exact: true })).toBeVisible();
     await tabTo(page, /^Continue$/);
     await page.keyboard.press("Enter");
 
