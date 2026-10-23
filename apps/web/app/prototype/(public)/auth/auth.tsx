@@ -267,7 +267,9 @@ export function Auth({
         <div className="mx-auto grid w-full max-w-6xl gap-8 lg:grid-cols-12 lg:items-center lg:gap-16">
           <div className="flex flex-col gap-4 lg:col-span-7 lg:gap-8">
             <div className="flex flex-col gap-3">
-              <h1 className="text-display">Your website, turned into a month of posts</h1>
+              <h1 className="text-display text-balance">
+                Your website, turned into a month of posts
+              </h1>
               <p className="max-w-lg text-body text-muted-foreground">
                 Paste your address. We learn your brand, plan four weeks of posts and wait for your
                 OK.

@@ -3,6 +3,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { flushSync } from "react-dom";
 import { Check, CircleAlert, Link2Off, X } from "lucide-react";
 import { BrandSheet, type SheetPhoto } from "@/components/brand/brand-sheet";
 import { CalendarPreview } from "@/components/brand/calendar-preview";
@@ -318,6 +319,15 @@ export function Wizard({
       [path]: on ? [...connected[path], p] : connected[path].filter((x) => x !== p),
     });
   const platformName = (p: Platform) => platforms.find((x) => x.id === p)!.name;
+  // Close the partner window and put focus on the row's button at once (Connect becomes
+  // Disconnect), so the next Tab starts from the row, not from where the window was.
+  const closeConnect = (p: Platform, on: boolean) => {
+    flushSync(() => {
+      if (on) connect(p, true);
+      setConnecting(null);
+    });
+    document.getElementById(`wizard-account-action-${p}`)?.focus();
+  };
 
   const showMe = () => {
     const key = lowKeys[0];
@@ -396,7 +406,9 @@ export function Wizard({
       const ready = crawlState?.groupsReady ?? 0;
       const look = ready >= LOOK_GROUP;
       title = crawlDone ? `We've read ${run!.url}` : `Reading ${run!.url}`;
-      lead = "This takes about a minute. Watch your profile take shape.";
+      lead = crawlDone
+        ? "Check the brand sheet, then review your profile."
+        : "This takes about a minute. Watch your profile take shape.";
       content = (
         <div className="flex flex-col gap-8">
           <BrandSheet
@@ -720,6 +732,7 @@ export function Wizard({
                     type="button"
                     variant="ghost"
                     size="sm"
+                    id={`wizard-account-action-${p.id}`}
                     aria-describedby={`wizard-account-${p.id}`}
                     onClick={() => {
                       connect(p.id, false);
@@ -733,11 +746,9 @@ export function Wizard({
                     type="button"
                     variant="secondary"
                     size="sm"
+                    id={`wizard-account-action-${p.id}`}
                     aria-label={`Connect ${p.name}`}
-                    onClick={() => {
-                      returnFocus.remember();
-                      setConnecting(p.id);
-                    }}
+                    onClick={() => setConnecting(p.id)}
                   >
                     Connect
                   </Button>
@@ -969,7 +980,13 @@ export function Wizard({
 
       <Dialog open={connecting !== null} onOpenChange={(open) => !open && setConnecting(null)}>
         {connecting && (
-          <DialogContent onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
+          <DialogContent
+            // closeConnect has already focused the row; Escape and Close land there too.
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              document.getElementById(`wizard-account-action-${connecting}`)?.focus();
+            }}
+          >
             <DialogHeader>
               <DialogTitle>{`Connect ${platformName(connecting)}`}</DialogTitle>
               <DialogDescription>
@@ -997,16 +1014,15 @@ export function Wizard({
                   toast({
                     title: `${platformName(connecting)} isn't connected. Try again, or skip for now.`,
                   });
-                  setConnecting(null);
+                  closeConnect(connecting, false);
                 }}
               >
                 Cancel
               </Button>
               <Button
                 onClick={() => {
-                  connect(connecting, true);
                   toast({ title: `${platformName(connecting)} connected`, variant: "success" });
-                  setConnecting(null);
+                  closeConnect(connecting, true);
                 }}
               >
                 Allow
