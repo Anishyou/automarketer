@@ -13,6 +13,7 @@ export const brands: Brand[] = [
     nextPost: { at: "2026-10-24T17:30:00Z", platform: "instagram" },
     needsReview: 2,
     logo: "/mock/nori-kitchen-logo.svg",
+    colour: "#1F3A2E",
   },
   {
     id: "pulse-club",
@@ -26,6 +27,7 @@ export const brands: Brand[] = [
     nextPost: { at: "2026-10-23T19:00:00Z", platform: "linkedin" },
     needsReview: 1,
     logo: "/mock/pulse-club-logo.svg",
+    colour: "#111111",
   },
   {
     id: "fresh-start",
@@ -39,5 +41,6 @@ export const brands: Brand[] = [
     nextPost: null,
     needsReview: 0,
     logo: null,
+    colour: "#2F5D50",
   },
 ];

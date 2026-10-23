@@ -1,4 +1,16 @@
-import { Briefcase, Camera, MapPin, ThumbsUp, type LucideIcon } from "lucide-react";
+import {
+  Armchair,
+  Briefcase,
+  Camera,
+  DoorOpen,
+  MapPin,
+  Scissors,
+  ThumbsUp,
+  Users,
+  Utensils,
+  Wine,
+  type LucideIcon,
+} from "lucide-react";
 
 // View types for the brand screens. Data comes in as props, like the app shell.
 
@@ -37,6 +49,18 @@ export type SocialAccount = {
   status: "connected" | "expiring";
   expiresAt: string | null;
 };
+
+// A line of a photo request's shot list, with the icon that illustrates it.
+export const shotIcons = {
+  dish: Utensils,
+  room: Armchair,
+  team: Users,
+  door: DoorOpen,
+  bar: Wine,
+  chair: Scissors,
+  camera: Camera,
+} satisfies Record<string, LucideIcon>;
+export type Shot = { text: string; icon: keyof typeof shotIcons };
 
 export type Evidence = { url: string; snippet: string };
 

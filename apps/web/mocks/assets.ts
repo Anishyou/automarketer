@@ -246,3 +246,11 @@ export const assets: Asset[] = [
     addedAt: "2026-10-06T12:00:00Z",
   }),
 ];
+
+// The photos a brand card leads with: rights-confirmed images, owner photos first, up to three.
+export const brandCovers = (brandId: string) =>
+  assets
+    .filter((a) => a.brandId === brandId && a.type === "image" && a.rights === "confirmed")
+    .sort((a, b) => Number(b.source === "owner") - Number(a.source === "owner"))
+    .slice(0, 3)
+    .map((a) => ({ src: a.src!, alt: a.alt }));

@@ -1,6 +1,6 @@
 // Prototype fixture types. D2/D3 extend these as the screens need more fields.
 // Screen-level shapes live with the components that render them; fixtures reuse them here.
-import type { BrandProfile, Platform } from "@/components/brand/types";
+import type { BrandProfile, Platform, Shot } from "@/components/brand/types";
 
 export type {
   BrandProfile,
@@ -13,6 +13,7 @@ export type {
   Platform,
   ProfileField,
   ProfileFields,
+  Shot,
   SocialAccount,
   Strategy,
 } from "@/components/brand/types";
@@ -43,6 +44,7 @@ export type Brand = {
   nextPost: { at: string; platform: Platform } | null;
   needsReview: number;
   logo: string | null;
+  colour: string | null; // the first profile colour; fixture content, never a token
 };
 
 export type CrawlStep = {
@@ -50,6 +52,7 @@ export type CrawlStep = {
   pagesFound: number;
   paths: string[]; // pages read in this step
   groupsReady: number; // how many of crawlFieldGroups are done
+  photosFound: number; // how many of crawlPhotos the sheet shows so far
   result?: BrandProfile; // on the last step
 };
 
@@ -73,7 +76,7 @@ export type PhotoRequest = {
   filesReceived: number;
 };
 
-export type ShotList = Record<string, string[]>; // by vertical
+export type ShotList = Record<string, Shot[]>; // by vertical
 
 export type Invite = {
   id: string;

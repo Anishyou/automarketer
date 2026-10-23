@@ -2,13 +2,23 @@ import type { PhotoRequest, ShotList } from "./types";
 
 export const shotLists: ShotList = {
   restaurant: [
-    "3 dishes you're proud of",
-    "The room, with the lights on",
-    "Your team at work",
-    "The entrance from the street",
+    { text: "3 dishes you're proud of", icon: "dish" },
+    { text: "The room, with the lights on", icon: "room" },
+    { text: "Your team at work", icon: "team" },
+    { text: "The entrance from the street", icon: "door" },
   ],
-  nightlife: ["The room when it's full", "The bar", "The DJ or stage", "Your door team"],
-  salon: ["A finished look or two", "Your chairs and mirrors", "The team", "The shop front"],
+  nightlife: [
+    { text: "The room when it's full", icon: "room" },
+    { text: "The bar", icon: "bar" },
+    { text: "The DJ or stage", icon: "camera" },
+    { text: "Your door team", icon: "team" },
+  ],
+  salon: [
+    { text: "A finished look or two", icon: "camera" },
+    { text: "Your chairs and mirrors", icon: "chair" },
+    { text: "The team", icon: "team" },
+    { text: "The shop front", icon: "door" },
+  ],
 };
 
 // Every new request in the prototype gets this PIN, so the PIN page has one known answer.

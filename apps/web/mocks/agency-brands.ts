@@ -45,6 +45,18 @@ const names: [string, "ws-sato" | "ws-night-owl", string][] = [
   ["Silver Spoon Dessert", "ws-sato", "restaurant"],
 ];
 
+// Monogram fills, cycled so neighbours differ. #B8862B takes dark ink, the rest light.
+const COLOURS = [
+  "#8A3B12",
+  "#1E4D6B",
+  "#5B3A8C",
+  "#2E6B3A",
+  "#B8862B",
+  "#9C2E4B",
+  "#2F5D50",
+  "#4A4A6A",
+];
+
 const NO_ACCOUNTS = [11, 23, 35];
 const EXPIRING = [7, 14, 20, 28, 33];
 
@@ -86,6 +98,7 @@ export const agencyBrands: ListedBrand[] = [
             },
       needsReview: (i * 7) % 10,
       logo: null,
+      colour: COLOURS[n % COLOURS.length],
       accounts: accountsFor(id, i),
     };
   }),
