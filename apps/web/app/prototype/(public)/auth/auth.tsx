@@ -2,11 +2,11 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { CalendarDays, Eye, EyeOff, Globe, Smartphone } from "lucide-react";
+import { Eye, EyeOff, Globe } from "lucide-react";
+import { BrandMark } from "@/components/brand/brand-mark";
 import { isEmail } from "@/components/brand/photo-request-form";
-import { PrototypeStates } from "@/components/prototype/prototype-states";
+import { PrototypeAction, PrototypeStates } from "@/components/prototype/prototype-states";
 import { ThemeMenu } from "@/components/shell/theme-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,7 +15,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
-import { initials } from "@/lib/utils";
 
 type Mode = "signin" | "signup" | "invite";
 type Errors = { email?: string; password?: string; exists?: boolean };
@@ -23,18 +22,65 @@ type Errors = { email?: string; password?: string; exists?: boolean };
 const LIMIT = 5; // wrong attempts in a row (FR-A2: 5 per 15 min)
 const PAUSE = 15 * 60 * 1000;
 
-const valueLines = [
-  { Icon: Globe, text: "Paste your website. We learn your brand in minutes." },
-  { Icon: CalendarDays, text: "Get a 4-week plan of posts, with your own photos." },
-  { Icon: Smartphone, text: "Approve from your phone. We post on time." },
-];
+export type AuthDemo = {
+  website: string;
+  name: string;
+  logo: string | null;
+  colours: string[];
+  posts: { src: string; day: string }[];
+};
+
+// What the product does, shown on a real brand: its site, its mark and colours, and a week of
+// posts made from its photos. One labelled image; static, no motion.
+function DemoPanel({ demo }: { demo: AuthDemo }) {
+  return (
+    <Card
+      role="img"
+      aria-label={`Example: ${demo.name}'s website turned into a week of posts`}
+      className="hidden gap-6 lg:flex lg:p-6"
+    >
+      <div aria-hidden="true" className="flex flex-col gap-6">
+        <p className="flex items-center gap-2 text-caption text-muted-foreground">
+          <Globe className="size-4" />
+          {demo.website}
+        </p>
+        <div className="flex items-center gap-4">
+          <BrandMark name={demo.name} logo={demo.logo} colour={demo.colours[0]} size={64} />
+          <div className="flex flex-col gap-2">
+            <p className="text-headline">{demo.name}</p>
+            <div className="flex gap-2">
+              {demo.colours.map((c) => (
+                <span
+                  key={c}
+                  className="size-5 rounded-full ring-1 ring-border ring-inset"
+                  style={{ backgroundColor: c }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          {demo.posts.map((p) => (
+            <figure key={p.day} className="flex flex-col gap-2">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a local fixture image */}
+              <img src={p.src} alt="" className="aspect-square w-full rounded-lg object-cover" />
+              <figcaption className="text-caption text-muted-foreground">{p.day}</figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 export function Auth({
   invite,
   existingEmail,
+  demo,
 }: {
   invite: { workspace: string; inviter: string; role: string; email: string; until: string };
   existingEmail: string;
+  demo: AuthDemo;
 }) {
   const router = useRouter();
   const { show } = useToast();
@@ -118,6 +164,12 @@ export function Auth({
       title="Too many attempts"
       description={`For your security, sign-in is paused. Try again in ${countdown}.`}
       className="tabular-nums"
+      // The prototype's way out of the 15-minute pause.
+      action={
+        <Button type="button" variant="ghost" size="sm" onClick={reset}>
+          Reset attempts
+        </Button>
+      }
     />
   ) : wrongBanner ? (
     <Banner
@@ -208,23 +260,22 @@ export function Auth({
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="flex h-14 items-center justify-between px-4 lg:px-8">
-        <span className="text-headline">AutoMarketer</span>
+        <span className="font-display text-body font-semibold">AutoMarketer</span>
         <ThemeMenu />
       </header>
-      <main className="flex flex-1 items-center px-4 py-8 lg:px-8">
-        <div className="mx-auto grid w-full max-w-5xl gap-8 lg:grid-cols-2 lg:items-center">
-          <div className="flex flex-col gap-6">
-            <h1 className="text-display">Your website, turned into a month of posts</h1>
-            <ul className="flex flex-col gap-4">
-              {valueLines.map(({ Icon, text }, i) => (
-                <li key={text} className={i === 0 ? "flex gap-3" : "hidden gap-3 lg:flex"}>
-                  <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="text-body">{text}</span>
-                </li>
-              ))}
-            </ul>
+      <main className="flex flex-1 items-center px-4 pt-6 pb-24 lg:px-8 lg:py-12">
+        <div className="mx-auto grid w-full max-w-6xl gap-8 lg:grid-cols-12 lg:items-center lg:gap-16">
+          <div className="flex flex-col gap-4 lg:col-span-7 lg:gap-8">
+            <div className="flex flex-col gap-3">
+              <h1 className="text-display">Your website, turned into a month of posts</h1>
+              <p className="max-w-lg text-body text-muted-foreground">
+                Paste your address. We learn your brand, plan four weeks of posts and wait for your
+                OK.
+              </p>
+            </div>
+            <DemoPanel demo={demo} />
           </div>
-          <Card className="w-full max-w-md p-6 lg:p-6">
+          <div className="w-full max-w-[400px] lg:col-span-5">
             {view === "tabs" ? (
               <Tabs
                 value={tab}
@@ -242,11 +293,9 @@ export function Auth({
               </Tabs>
             ) : (
               <form onSubmit={submit("invite")} noValidate className="flex flex-col gap-4">
-                <div className="flex items-center gap-3">
-                  <Avatar size="sm" aria-hidden>
-                    <AvatarFallback>{initials(invite.inviter)}</AvatarFallback>
-                  </Avatar>
-                  <h2 className="text-headline">{`Join ${invite.workspace}`}</h2>
+                <div className="flex flex-col gap-4">
+                  <BrandMark name={invite.workspace} size={64} />
+                  <h2 className="text-title">{`Join ${invite.workspace}`}</h2>
                 </div>
                 <p className="text-body">
                   {`${invite.inviter} invited you as ${/^[aeiou]/.test(invite.role) ? "an" : "a"} ${invite.role}. The invite works until ${invite.until}.`}
@@ -279,31 +328,20 @@ export function Auth({
                 </Button>
               </form>
             )}
-          </Card>
-          <PrototypeStates className="lg:col-span-2">
-            <p className="text-caption text-muted-foreground">
-              {'Any password signs in. Use "wrong" to see the error; five in a row show the limit.'}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setView("invite");
-                setPassword("");
-                clear();
-              }}
-            >
-              Open sample invite
-            </Button>
-            {locked && (
-              <Button type="button" variant="outline" size="sm" onClick={reset}>
-                Reset attempts
-              </Button>
-            )}
-          </PrototypeStates>
+          </div>
         </div>
       </main>
+      <PrototypeStates hint='Any password signs in. Use "wrong" to see the error; five in a row show the limit.'>
+        <PrototypeAction
+          onClick={() => {
+            setView("invite");
+            setPassword("");
+            clear();
+          }}
+        >
+          Open sample invite
+        </PrototypeAction>
+      </PrototypeStates>
     </div>
   );
 }

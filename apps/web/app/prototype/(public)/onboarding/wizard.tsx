@@ -3,7 +3,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Check, CircleAlert, X } from "lucide-react";
+import { Check, CircleAlert, Link2Off, X } from "lucide-react";
+import { BrandSheet, type SheetPhoto } from "@/components/brand/brand-sheet";
 import { CalendarPreview } from "@/components/brand/calendar-preview";
 import { PhotoRequestForm, type SentRequest } from "@/components/brand/photo-request-form";
 import {
@@ -11,6 +12,7 @@ import {
   hasProfileErrors,
   isLow,
   profileErrors,
+  profileSections,
 } from "@/components/brand/profile-form";
 import { StrategyForm, hasStrategyErrors, strategyErrors } from "@/components/brand/strategy-form";
 import {
@@ -19,9 +21,10 @@ import {
   type CalendarSlot,
   type Platform,
   type ProfileFields,
+  type Shot,
   type Strategy,
 } from "@/components/brand/types";
-import { PrototypeStates } from "@/components/prototype/prototype-states";
+import { PrototypeAction, PrototypeStates } from "@/components/prototype/prototype-states";
 import { ThemeMenu } from "@/components/shell/theme-menu";
 import {
   AlertDialog,
@@ -57,11 +60,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { initials } from "@/lib/utils";
+import { cn, initials } from "@/lib/utils";
 import type { CrawlFailure, CrawlStep } from "@/mocks/types";
 import { useReturnFocus } from "@/app/prototype/return-focus";
 
@@ -69,7 +70,7 @@ export type WizardBrand = {
   id: string;
   ownerEmail: string;
   timezone: string;
-  shots: string[];
+  shots: Shot[];
   strategy: Strategy;
   handles: Record<Platform, string>;
   slots: CalendarSlot[];
@@ -111,6 +112,10 @@ const back: Partial<Record<Step, Step>> = {
   photos: "accounts",
   calendar: "photos",
 };
+// Wide steps: the reading moment and the agenda.
+const wide: Step[] = ["crawl", "calendar"];
+// Groups the brand sheet shows once they are found: name and tagline first, then the look.
+const LOOK_GROUP = 6;
 
 type Business = {
   name: string;
@@ -134,6 +139,7 @@ export function Wizard({
     failures: Record<string, CrawlFailure>;
     scenarios: { label: string; url: string }[];
     groups: string[];
+    photos: SheetPhoto[];
     stepMs: number;
   };
   calendarStart: string;
@@ -151,6 +157,7 @@ export function Wizard({
   const [finishedUrl, setFinishedUrl] = React.useState<string | null>(null);
   const attempts = React.useRef<Record<string, number>>({});
   const [profile, setProfile] = React.useState<ProfileFields>(result);
+  const [profileOpen, setProfileOpen] = React.useState<string[]>([]);
   const [profileShowErrors, setProfileShowErrors] = React.useState(false);
   const [business, setBusiness] = React.useState<Business>({
     name: "",
@@ -177,6 +184,8 @@ export function Wizard({
   const h1 = React.useRef<HTMLHeadingElement>(null);
   const urlInput = React.useRef<HTMLInputElement>(null);
   const fileInput = React.useRef<HTMLInputElement>(null);
+  const formRef = React.useRef<HTMLDivElement>(null);
+  const cancelButton = React.useRef<HTMLButtonElement>(null);
   const focusUrl = React.useRef(false);
   const mounted = React.useRef(false);
   const returnFocus = useReturnFocus();
@@ -185,13 +194,15 @@ export function Wizard({
   const strategy = strategies[path];
   const chosen = platforms.filter((p) => strategy.cadence[p.id]);
 
-  // Focus the step heading on every step change (or the address, after a failed crawl).
+  // Focus the step heading on every step change (or the address, after a failed crawl). While
+  // the site is read, focus waits on Cancel, next to Review profile; the live region narrates.
   React.useEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
       return;
     }
-    if (focusUrl.current) {
+    if (step === "crawl") cancelButton.current?.focus();
+    else if (focusUrl.current) {
       focusUrl.current = false;
       urlInput.current?.focus();
       urlInput.current?.select();
@@ -220,6 +231,7 @@ export function Wizard({
     setFinishedUrl(null);
     setFailure(null);
     setProfile(result);
+    setProfileOpen([]);
     setStep("crawl");
   };
 
@@ -257,7 +269,19 @@ export function Wizard({
     if (step === "website") return submitWebsite();
     if (step === "crawl") return setStep("profile");
     if (step === "profile") {
-      if (hasProfileErrors(profileErrors(profile))) return setProfileShowErrors(true);
+      const errs = profileErrors(profile);
+      if (hasProfileErrors(errs)) {
+        // Open the sections that hold an error and focus the first one.
+        setProfileShowErrors(true);
+        const bad = [errs.name && "basics", errs.colours && "look"].filter(Boolean) as string[];
+        setProfileOpen([...new Set([...profileOpen, ...bad])]);
+        setTimeout(() =>
+          formRef.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus(),
+        );
+        return;
+      }
+      // Open sections close; what was typed in them is kept.
+      setProfileOpen([]);
       return setStep("strategy");
     }
     if (step === "business") {
@@ -284,9 +308,9 @@ export function Wizard({
 
   const crawlState = run ? crawl.steps[run.done - 1] : undefined;
   const crawlDone = run !== null && run.done === crawl.steps.length && !failure;
-  const lowCount = (Object.keys(profile) as (keyof ProfileFields)[]).filter((k) =>
+  const lowKeys = (Object.keys(profile) as (keyof ProfileFields)[]).filter((k) =>
     isLow(profile, result, k),
-  ).length;
+  );
 
   const connect = (p: Platform, on: boolean) =>
     setConnected({
@@ -294,6 +318,26 @@ export function Wizard({
       [path]: on ? [...connected[path], p] : connected[path].filter((x) => x !== p),
     });
   const platformName = (p: Platform) => platforms.find((x) => x.id === p)!.name;
+
+  const showMe = () => {
+    const key = lowKeys[0];
+    const section = profileSections.find((s) => s.keys.includes(key))!;
+    if (!profileOpen.includes(section.id)) setProfileOpen([...profileOpen, section.id]);
+    setTimeout(() => {
+      const block = document.getElementById(`field-${key}`);
+      block?.scrollIntoView({ block: "center" });
+      block?.querySelector<HTMLElement>("input, textarea, button[role=combobox]")?.focus();
+    });
+  };
+
+  const sheetOf = (fields: ProfileFields) => ({
+    name: fields.name.value,
+    tagline: fields.tagline.value,
+    logo: fields.logo.value,
+    colours: fields.colours.value.filter((c) => /^#[0-9a-f]{6}$/i.test(c)),
+    fonts: fields.fonts.value,
+    photos: crawl.photos,
+  });
 
   // Per step: heading, lead, content and the footer's actions.
   let title = "";
@@ -306,7 +350,7 @@ export function Wizard({
   let skip = false;
 
   const submitButton = (label: string, disabled = false) => (
-    <Button type="submit" className="flex-[2] lg:flex-none" disabled={disabled}>
+    <Button type="submit" className="flex-1 lg:flex-none" disabled={disabled}>
       {label}
     </Button>
   );
@@ -316,8 +360,8 @@ export function Wizard({
       title = "What's your website?";
       lead = "We'll read it to learn your brand. It takes about a minute.";
       content = (
-        <div className="flex flex-col gap-6">
-          <div className="flex max-w-sm flex-col gap-2">
+        <div className="flex flex-col items-start gap-4">
+          <div className="flex w-full max-w-md flex-col gap-2">
             <Label htmlFor="wizard-url">Website</Label>
             <Input
               ref={urlInput}
@@ -333,31 +377,9 @@ export function Wizard({
             />
             {urlError && <FieldError id="wizard-url-error">{urlError}</FieldError>}
           </div>
-          <Button
-            type="button"
-            variant="link"
-            className="h-auto w-fit p-0"
-            onClick={withoutWebsite}
-          >
+          <Button type="button" variant="link" className="px-0" onClick={withoutWebsite}>
             I don&apos;t have a website
           </Button>
-          <PrototypeStates>
-            {crawl.scenarios.map((s) => (
-              <Button
-                key={s.label}
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setUrl(s.url);
-                  setUrlError(null);
-                  urlInput.current?.focus();
-                }}
-              >
-                {s.label}
-              </Button>
-            ))}
-          </PrototypeStates>
         </div>
       );
       primary = submitButton(address && address === finishedUrl ? "Continue" : "Read my website");
@@ -370,54 +392,78 @@ export function Wizard({
         .slice(0, run?.done ?? 0)
         .flatMap((s) => s.paths)
         .reverse()
-        .slice(0, 6);
+        .slice(0, 5);
       const ready = crawlState?.groupsReady ?? 0;
+      const look = ready >= LOOK_GROUP;
       title = crawlDone ? `We've read ${run!.url}` : `Reading ${run!.url}`;
-      lead = "You can leave this open. We'll keep going.";
+      lead = "This takes about a minute. Watch your profile take shape.";
       content = (
-        <div className="flex flex-col gap-4">
-          <Card>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-caption font-medium">Pages read</span>
-              <span className="text-caption text-muted-foreground tabular-nums">{`${read} of ${found}`}</span>
-            </div>
-            <Progress value={found ? (read / found) * 100 : 0} aria-label="Pages read" />
-            <ul className="flex flex-col gap-1">
-              {paths.map((p) => (
-                <li key={p} className="text-caption text-muted-foreground">
-                  {p}
-                </li>
-              ))}
-            </ul>
-            <p className="sr-only" aria-live="polite">
-              {crawlDone
-                ? `Done. ${read} pages read.`
-                : read >= 5
-                  ? `Read ${read - (read % 5)} pages`
-                  : ""}
-            </p>
-          </Card>
-          <Card>
-            <h2 className="text-headline">Your profile so far</h2>
-            <ul className="flex flex-col gap-3">
-              {crawl.groups.map((g, i) => (
-                <li key={g} className="flex items-center gap-3">
-                  {i < ready ? (
-                    <Check className="size-4 shrink-0 text-success" aria-hidden />
-                  ) : (
-                    <Skeleton className="h-4 w-4 shrink-0" />
-                  )}
-                  <span className={i < ready ? "text-body" : "text-body text-muted-foreground"}>
-                    {g}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Card>
+        <div className="flex flex-col gap-8">
+          <BrandSheet
+            {...sheetOf(result)}
+            forming={{
+              name: ready >= 1,
+              tagline: ready >= 1,
+              colours: look,
+              logo: look,
+              fonts: look,
+              photos: crawlState?.photosFound ?? 0,
+            }}
+          />
+          <div className="grid gap-8 lg:grid-cols-2">
+            <section className="flex flex-col gap-3">
+              <div className="flex items-baseline justify-between gap-4">
+                <h2 className="text-headline">Pages read</h2>
+                <span className="text-caption text-muted-foreground tabular-nums">{`${read} of ${found}`}</span>
+              </div>
+              <Progress value={found ? (read / found) * 100 : 0} aria-label="Pages read" />
+              <ul className="flex flex-col gap-1">
+                {paths.map((p, i) => (
+                  <li
+                    key={p}
+                    className={cn(
+                      "text-caption",
+                      i === 0 ? "text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {p}
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <section className="flex flex-col gap-3">
+              <h2 className="text-headline">Found so far</h2>
+              <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2 sm:grid-flow-col sm:grid-rows-4">
+                {crawl.groups.map((g, i) => (
+                  <li key={g} className="flex items-center gap-2">
+                    {i < ready ? (
+                      <Check className="size-4 shrink-0 text-success" aria-hidden />
+                    ) : (
+                      <span
+                        aria-hidden
+                        className="size-4 shrink-0 rounded-full border border-input"
+                      />
+                    )}
+                    <span className={i < ready ? "text-body" : "text-body text-muted-foreground"}>
+                      {g}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+          <p className="sr-only" aria-live="polite">
+            {crawlDone
+              ? `Profile ready. ${read} pages read.`
+              : ready > 0
+                ? `Found your ${crawl.groups[ready - 1].toLowerCase()}`
+                : ""}
+          </p>
         </div>
       );
       secondary = (
         <Button
+          ref={cancelButton}
           type="button"
           variant="secondary"
           className="flex-1 lg:flex-none"
@@ -453,11 +499,16 @@ export function Wizard({
           "Try again",
         ],
       }[f.kind];
-      icon = <CircleAlert className="size-8 text-destructive" aria-hidden />;
+      icon =
+        f.kind === "bad_url" ? (
+          <Link2Off className="size-12 text-destructive" aria-hidden />
+        ) : (
+          <CircleAlert className="size-12 text-warning" aria-hidden />
+        );
       title = copy[0];
       lead = copy[1];
       content = (
-        <div className="flex flex-col gap-2 lg:flex-row">
+        <div className="flex flex-col gap-2 sm:flex-row">
           <Button
             type="button"
             onClick={() => {
@@ -478,28 +529,17 @@ export function Wizard({
 
     case "profile":
       title = "Check your brand profile";
-      lead = `We read ${crawl.steps[crawl.steps.length - 1].pagesRead} pages of ${finishedUrl}. Fix anything that's off. You can change it later too.`;
+      lead = "This is what we learned. Fix anything that's off; you can change it later too.";
       content = (
-        <div className="flex flex-col gap-8">
-          {lowCount > 0 && (
+        <div ref={formRef} className="flex flex-col gap-8">
+          <BrandSheet {...sheetOf(profile)} />
+          {lowKeys.length > 0 && (
             <Banner
               variant="warning"
-              title={`${lowCount} ${lowCount === 1 ? "field needs" : "fields need"} a look`}
-              description="We weren't sure about these. They're marked Low confidence."
+              title={`${lowKeys.length} ${lowKeys.length === 1 ? "field needs" : "fields need"} a look`}
+              description="We weren't sure about these. Check them before you continue."
               action={
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    const key = (Object.keys(profile) as (keyof ProfileFields)[]).find((k) =>
-                      isLow(profile, result, k),
-                    );
-                    const block = document.getElementById(`field-${key}`);
-                    block?.scrollIntoView({ block: "center" });
-                    block?.querySelector<HTMLElement>("input, textarea, button")?.focus();
-                  }}
-                >
+                <Button type="button" variant="secondary" size="sm" onClick={showMe}>
                   Show me
                 </Button>
               }
@@ -510,6 +550,8 @@ export function Wizard({
             saved={result}
             errors={profileShowErrors ? profileErrors(profile) : {}}
             onChange={setProfile}
+            open={profileOpen}
+            onOpenChange={setProfileOpen}
           />
         </div>
       );
@@ -520,8 +562,8 @@ export function Wizard({
       title = "Tell us about your business";
       lead = "A few lines are enough. You can add more later.";
       content = (
-        <div className="flex flex-col gap-6">
-          <div className="flex max-w-sm flex-col gap-2">
+        <div className="flex max-w-md flex-col gap-6">
+          <div className="flex flex-col gap-2">
             <Label htmlFor="wizard-name">Business name</Label>
             <Input
               id="wizard-name"
@@ -531,7 +573,7 @@ export function Wizard({
             />
             {businessErrors.name && <FieldError>{businessErrors.name}</FieldError>}
           </div>
-          <div className="flex max-w-xl flex-col gap-2">
+          <div className="flex flex-col gap-2">
             <Label htmlFor="wizard-what">What you do</Label>
             <Textarea
               id="wizard-what"
@@ -548,7 +590,7 @@ export function Wizard({
               </FieldDescription>
             )}
           </div>
-          <div className="flex max-w-sm flex-col gap-2">
+          <div className="flex flex-col gap-2">
             <Label htmlFor="wizard-industry">Industry</Label>
             <Select
               value={business.industry}
@@ -571,15 +613,15 @@ export function Wizard({
             {businessErrors.industry && <FieldError>{businessErrors.industry}</FieldError>}
           </div>
           <div className="flex flex-col gap-2" role="group" aria-labelledby="wizard-files-label">
-            <Label id="wizard-files-label">Logo or photos (optional)</Label>
-            <Button
-              type="button"
-              variant="outline"
-              className="w-fit"
-              onClick={() => fileInput.current?.click()}
-            >
-              Choose files
-            </Button>
+            <div className="flex items-baseline gap-2">
+              <Label id="wizard-files-label">Logo or photos</Label>
+              <span className="text-caption text-muted-foreground">Optional</span>
+            </div>
+            <div className="flex min-h-22 items-center justify-center rounded-lg border-2 border-dashed border-input p-4">
+              <Button type="button" variant="secondary" onClick={() => fileInput.current?.click()}>
+                Choose files
+              </Button>
+            </div>
             <input
               ref={fileInput}
               type="file"
@@ -598,12 +640,13 @@ export function Wizard({
             {business.files.length > 0 && (
               <ul className="flex flex-wrap gap-3">
                 {business.files.map((f, i) => (
-                  <li key={f.url} className="flex items-center gap-1">
-                    <img src={f.url} alt={f.name} className="size-16 rounded-sm object-cover" />
+                  <li key={f.url} className="relative">
+                    <img src={f.url} alt={f.name} className="size-16 rounded-md object-cover" />
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="secondary"
                       size="icon"
+                      className="absolute -top-3 -right-3 size-8 lg:size-8"
                       aria-label={`Remove ${f.name}`}
                       onClick={() =>
                         setBusiness({
@@ -640,62 +683,69 @@ export function Wizard({
 
     case "accounts":
       title = "Connect your accounts";
-      lead =
-        "We post through our publishing partner. You sign in to each platform there; we never see your password.";
+      lead = "We post through our publishing partner. You can do this later in settings.";
       content = (
-        <Card className="gap-0 py-0 lg:py-0">
-          {chosen.map((p, i) => {
+        // Toasts move to the top on desktop here, clear of the footer's actions.
+        <ul data-toasts="top" className="flex flex-col gap-4">
+          {chosen.map((p) => {
             const on = connected[path].includes(p.id);
             return (
-              <React.Fragment key={p.id}>
-                {i > 0 && <Separator />}
-                <div className="flex min-h-16 items-center gap-3 py-3">
-                  <p.Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="text-body font-medium">{p.name}</span>
-                    {on ? (
-                      <span className="flex flex-wrap items-center gap-2">
-                        <Badge variant="success">Connected</Badge>
-                        <span className="truncate text-caption text-muted-foreground">
-                          {brand.handles[p.id]}
-                        </span>
-                      </span>
-                    ) : (
-                      <span className="text-caption text-muted-foreground">Not connected</span>
-                    )}
-                  </div>
+              <li key={p.id} className="flex min-h-16 items-center gap-3">
+                <span
+                  aria-hidden
+                  className="flex size-10 shrink-0 items-center justify-center rounded-md bg-secondary"
+                >
+                  <p.Icon className="size-5" />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span id={`wizard-account-${p.id}`} className="text-body font-medium">
+                    {p.name}
+                  </span>
                   {on ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`Disconnect ${p.name}`}
-                      onClick={() => {
-                        connect(p.id, false);
-                        toast({ title: `${p.name} disconnected` });
-                      }}
-                    >
-                      Disconnect
-                    </Button>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-caption text-muted-foreground">
+                        {brand.handles[p.id]}
+                      </span>
+                      <Badge variant="success">
+                        <Check aria-hidden />
+                        Connected
+                      </Badge>
+                    </span>
                   ) : (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      aria-label={`Connect ${p.name}`}
-                      onClick={() => {
-                        returnFocus.remember();
-                        setConnecting(p.id);
-                      }}
-                    >
-                      Connect
-                    </Button>
+                    <span className="text-caption text-muted-foreground">Not connected</span>
                   )}
                 </div>
-              </React.Fragment>
+                {on ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-describedby={`wizard-account-${p.id}`}
+                    onClick={() => {
+                      connect(p.id, false);
+                      toast({ title: `${p.name} disconnected` });
+                    }}
+                  >
+                    Disconnect
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    aria-label={`Connect ${p.name}`}
+                    onClick={() => {
+                      returnFocus.remember();
+                      setConnecting(p.id);
+                    }}
+                  >
+                    Connect
+                  </Button>
+                )}
+              </li>
             );
           })}
-        </Card>
+        </ul>
       );
       skip = true;
       primary = submitButton("Continue", connected[path].length === 0);
@@ -704,7 +754,7 @@ export function Wizard({
     case "photos":
       title = "Ask for real photos";
       lead =
-        "Real photos do better than AI images. Send the owner a link and they pick photos from their phone.";
+        "Real photos beat AI images. We'll text or email the owner a link; they pick photos from their phone.";
       content = (
         <PhotoRequestForm
           brandId={brand.id}
@@ -717,14 +767,10 @@ export function Wizard({
           onSend={(r) => setSent({ ...sent, [path]: r })}
         />
       );
-      skip = true;
+      // Once the link is sent, Continue is the only way forward.
+      skip = !sent[path];
       primary = (
-        <Button
-          type="button"
-          className="flex-[2] lg:flex-none"
-          disabled={!sent[path]}
-          onClick={next}
-        >
+        <Button type="button" className="flex-1 lg:flex-none" disabled={!sent[path]} onClick={next}>
           Continue
         </Button>
       );
@@ -736,14 +782,14 @@ export function Wizard({
       lead = `${slots.length} posts planned. Nothing is posted until you approve it.`;
       content = (
         <div className="flex flex-col gap-6">
-          <p className="text-caption text-muted-foreground">
+          <p className="-mt-6 text-caption text-muted-foreground">
             {`Times in ${brand.timezone.split("/")[1].replaceAll("_", " ")} time.`}
           </p>
           <CalendarPreview slots={slots} start={calendarStart} timezone={brand.timezone} />
         </div>
       );
       primary = (
-        <Button asChild className="flex-[2] lg:flex-none">
+        <Button asChild className="flex-1 lg:flex-none">
           <Link href={`/prototype/brands/${brand.id}/calendar`}>Go to calendar</Link>
         </Button>
       );
@@ -752,10 +798,68 @@ export function Wizard({
   }
 
   const hasBack = Boolean(back[step]) || step === "strategy";
+  const hasFooter = step !== "failed";
+  const column = wide.includes(step) ? "max-w-4xl" : "max-w-2xl";
+  // On desktop the footer's actions stop 280 px short of the right edge, clear of the pill.
+  const footerWidth = wide.includes(step)
+    ? "lg:max-w-[min(56rem,calc(100vw-584px))]"
+    : "lg:max-w-[min(42rem,calc(100vw-584px))]";
+
+  const rail = (
+    <nav aria-label="Setup steps" className="hidden w-60 shrink-0 px-6 pt-12 lg:block">
+      <ol className="sticky top-26 flex flex-col">
+        {names.map(([keys, name], i) => {
+          const state = i < index ? "done" : i === index ? "current" : "upcoming";
+          const disc = (
+            <span
+              aria-hidden
+              className={cn(
+                "flex size-6 shrink-0 items-center justify-center rounded-full text-caption font-medium tabular-nums",
+                state === "done" && "bg-secondary text-secondary-foreground",
+                state === "current" && "bg-primary text-primary-foreground",
+                state === "upcoming" && "border border-input text-muted-foreground",
+              )}
+            >
+              {state === "done" ? <Check className="size-3.5" /> : i + 1}
+            </span>
+          );
+          return (
+            <li key={name} aria-current={state === "current" ? "step" : undefined}>
+              {state === "done" ? (
+                <button
+                  type="button"
+                  aria-label={`${name}, done, go back`}
+                  className="-mx-2 flex h-11 w-full items-center gap-3 rounded-md px-2 text-left text-body hover:bg-accent"
+                  onClick={() => {
+                    setProfileOpen([]);
+                    setStep(keys[0]);
+                  }}
+                >
+                  {disc}
+                  {name}
+                </button>
+              ) : (
+                <span
+                  className={cn(
+                    "flex h-11 items-center gap-3 text-body",
+                    state === "current" ? "font-semibold" : "text-muted-foreground",
+                  )}
+                >
+                  {disc}
+                  {name}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+
   const body = (
-    <>
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-8 lg:px-8">
-        <div className="flex flex-col gap-2">
+    <main className="flex min-w-0 flex-1 flex-col px-4 pt-6 pb-10 lg:pt-12 lg:pr-8 lg:pl-16">
+      <div className={cn("flex w-full flex-col gap-8", column)}>
+        <div className="flex flex-col gap-3">
           {icon}
           <div className="flex flex-wrap items-center gap-3">
             <h1 ref={h1} tabIndex={-1} className="text-display focus:outline-none">
@@ -766,48 +870,69 @@ export function Wizard({
           {lead && <p className="text-body text-muted-foreground">{lead}</p>}
         </div>
         {content}
-      </main>
-      {step !== "failed" && (
-        <footer className="sticky bottom-0 z-30 border-t bg-background pb-[env(safe-area-inset-bottom)] supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-xl">
-          <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2 px-4 py-3 lg:flex-nowrap lg:px-8">
-            {secondary ??
-              (hasBack && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="flex-1 lg:flex-none"
-                  onClick={goBack}
-                >
-                  Back
-                </Button>
-              ))}
-            <div className="hidden flex-1 lg:block" />
-            {skip && (
-              <Button
-                type="button"
-                variant="ghost"
-                className="order-first basis-full lg:order-none lg:basis-auto"
-                onClick={() => setStep(step === "accounts" ? "photos" : "calendar")}
-              >
-                Skip for now
-              </Button>
-            )}
-            {primary}
-          </div>
-        </footer>
-      )}
+      </div>
+    </main>
+  );
+
+  // Aligned to the content column: the rail (240) plus the column's 64 px inset.
+  const footer = hasFooter && (
+    <footer className="sticky bottom-0 z-30 border-t bg-background pb-[env(safe-area-inset-bottom)] supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-xl">
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-2 px-4 py-4 lg:ml-[304px] lg:flex-nowrap lg:px-0",
+          footerWidth,
+        )}
+      >
+        {secondary ??
+          (hasBack && (
+            <Button type="button" variant="secondary" onClick={goBack}>
+              Back
+            </Button>
+          ))}
+        <div className="hidden flex-1 lg:block" />
+        {skip && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="order-first basis-full lg:order-none lg:basis-auto"
+            onClick={() => setStep(step === "accounts" ? "photos" : "calendar")}
+          >
+            Skip for now
+          </Button>
+        )}
+        {primary}
+      </div>
+    </footer>
+  );
+
+  const frame = (
+    <>
+      <div className="flex flex-1">
+        {rail}
+        {body}
+      </div>
+      {footer}
     </>
   );
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div
+      className={cn(
+        "flex min-h-dvh flex-col lg:[--bottom-bar:0px]",
+        // The pill sits 16 px above the footer on a phone.
+        !hasFooter
+          ? "[--bottom-bar:0px]"
+          : skip
+            ? "[--bottom-bar:calc(128px+env(safe-area-inset-bottom))]"
+            : "[--bottom-bar:calc(76px+env(safe-area-inset-bottom))]",
+      )}
+    >
       <header className="sticky top-0 z-40 border-b bg-background supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-xl">
         <div className="flex h-14 items-center gap-2 px-4 lg:px-6">
-          <span className="text-body font-semibold">AutoMarketer</span>
-          <span className="text-caption text-muted-foreground">
-            {stepCaption}
-            <span className="hidden lg:inline">{` · ${names[index][1]}`}</span>
+          <span className="hidden font-display text-body font-semibold lg:inline">
+            AutoMarketer
           </span>
+          <span className="text-caption font-medium lg:hidden">{stepCaption}</span>
           <div className="flex-1" />
           <ThemeMenu />
           <Button
@@ -823,12 +948,12 @@ export function Wizard({
         <Progress
           value={((index + 1) / names.length) * 100}
           aria-label={stepCaption}
-          className="rounded-none"
+          className="h-1 rounded-none lg:hidden"
         />
       </header>
 
       {step === "photos" ? (
-        <div className="flex flex-1 flex-col">{body}</div>
+        <div className="flex flex-1 flex-col">{frame}</div>
       ) : (
         <form
           noValidate
@@ -838,7 +963,7 @@ export function Wizard({
             next();
           }}
         >
-          {body}
+          {frame}
         </form>
       )}
 
@@ -907,6 +1032,27 @@ export function Wizard({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* A scenario fills the address on the website step, from any step. */}
+      <PrototypeStates hint="Pick a scenario. It fills in the address.">
+        {crawl.scenarios.map((s) => (
+          <PrototypeAction
+            key={s.label}
+            focus={() => urlInput.current?.focus()}
+            onClick={() => {
+              setUrl(s.url);
+              setUrlError(null);
+              if (step !== "website") {
+                setRun(null);
+                setPath("website");
+                setStep("website");
+              }
+            }}
+          >
+            {s.label}
+          </PrototypeAction>
+        ))}
+      </PrototypeStates>
     </div>
   );
 }

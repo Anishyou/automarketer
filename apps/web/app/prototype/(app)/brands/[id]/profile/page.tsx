@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { brandCovers } from "@/mocks/assets";
 import { brands } from "@/mocks/brands";
 import { NOW } from "@/mocks/now";
 import { conflictVersion, profileDrafts, profileVersions } from "@/mocks/profiles";
@@ -14,7 +15,8 @@ export default async function ProfilePage({ params }: { params: Promise<{ id: st
   if (!brand) return <NotDesignedYet />;
   return (
     <ProfileEditor
-      brand={{ id: brand.id, name: brand.name, website: brand.website }}
+      brand={brand}
+      photos={brandCovers(id)}
       versions={profileVersions[id]}
       draft={profileDrafts[id] ?? null}
       conflict={conflictVersion.brandId === id ? conflictVersion : null}

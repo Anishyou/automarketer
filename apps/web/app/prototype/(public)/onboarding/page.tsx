@@ -6,6 +6,7 @@ import {
   CRAWL_STEP_MS,
   crawlFailures,
   crawlFieldGroups,
+  crawlPhotos,
   crawlScenarios,
   crawlSteps,
 } from "@/mocks/crawl";
@@ -43,6 +44,7 @@ export default function OnboardingPage() {
         failures: crawlFailures,
         scenarios: crawlScenarios,
         groups: crawlFieldGroups,
+        photos: crawlPhotos,
         stepMs: CRAWL_STEP_MS,
       }}
       calendarStart={firstCalendarStart}

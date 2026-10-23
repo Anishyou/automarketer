@@ -2,6 +2,13 @@
 
 import * as React from "react";
 import { Copy, Ellipsis, Pencil, Trash2 } from "lucide-react";
+import { BrandMark } from "@/components/brand/brand-mark";
+import { BrandSheet, type SheetPhoto } from "@/components/brand/brand-sheet";
+import {
+  PrototypeAction,
+  PrototypeStates,
+  PrototypeSwitch,
+} from "@/components/prototype/prototype-states";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,6 +55,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -69,8 +77,19 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { inkOn } from "@/lib/brand-ink";
 import { cn } from "@/lib/utils";
+
+export type StyleguideBrand = {
+  name: string;
+  tagline: string;
+  logo: string | null;
+  colours: string[];
+  fonts: string[];
+  photos: SheetPhoto[];
+};
 
 const sections = ["Colours", "Type", "Spacing", "Radii", "Shadows", "Motion", "Components"];
 
@@ -109,36 +128,57 @@ const colourGroups: [string, string[]][] = [
       "sidebar-ring",
     ],
   ],
+  ["On brand colour", ["on-brand-light", "on-brand-dark"]],
+];
+// Monograms on fixture brand colours, inked by the ink rule.
+const sampleMonograms = [
+  { name: "Nori Kitchen", colour: "#1F3A2E" },
+  { name: "Paper Lane", colour: "#E9E2D0" },
+  { name: "Pulse Club", colour: "#7B61FF" },
 ];
 
 const typeScale = [
   {
     className: "text-display",
     sample: "Your week is planned",
-    spec: "34 / 40 px · 700 · -0.022em",
+    spec: "34 / 40 px, 700, -0.022em, display stack",
   },
-  { className: "text-title", sample: "Needs review", spec: "24 / 30 px · 600 · -0.016em" },
-  { className: "text-headline", sample: "Nori Kitchen", spec: "20 / 26 px · 600 · -0.01em" },
+  {
+    className: "text-title",
+    sample: "Needs review",
+    spec: "24 / 30 px, 600, -0.016em, display stack",
+  },
+  {
+    className: "text-headline",
+    sample: "Nori Kitchen",
+    spec: "20 / 26 px, 600, -0.01em, display stack",
+  },
   {
     className: "text-body",
     sample: "Fresh yuzu ramen is back this weekend. Come early, it sells out.",
-    spec: "16 / 24 px · 400 (500 for buttons, nav, menu items)",
+    spec: "16 / 24 px, 400 (500 for buttons, nav, menu items)",
   },
   {
     className: "text-caption",
-    sample: "Instagram · Thu 22 Oct, 12:00",
-    spec: "13 / 18 px · 400 (500 for labels, badges)",
+    sample: "Instagram, Thu 22 Oct, 12:00",
+    spec: "13 / 18 px, 400 (500 for labels, badges)",
   },
 ];
 
 const tabularValues = ["1,204", "38.2%", "09:41", "111"];
 const spacingSteps = [1, 2, 3, 4, 6, 8, 10, 12, 16];
+// Radius by role: capsules mean press me, 10 px means type here, 20 px means a thing.
 const radii = [
-  { name: "sm", className: "rounded-sm", label: "sm · 6 px" },
-  { name: "md", className: "rounded-md", label: "md · 10 px" },
-  { name: "lg", className: "rounded-lg", label: "lg · 14 px" },
-  { name: "xl", className: "rounded-xl", label: "xl · 20 px" },
-  { name: "full", className: "rounded-full", label: "full" },
+  {
+    name: "full",
+    className: "rounded-full",
+    label: "full",
+    use: "Buttons, chips, segments, badges",
+  },
+  { name: "sm", className: "rounded-sm", label: "sm, 6 px", use: "Checkbox, tooltip, small marks" },
+  { name: "md", className: "rounded-md", label: "md, 10 px", use: "Fields, menu and nav items" },
+  { name: "lg", className: "rounded-lg", label: "lg, 14 px", use: "Tiles, popovers, toasts" },
+  { name: "xl", className: "rounded-xl", label: "xl, 20 px", use: "Cards, dialogs, sheets" },
 ];
 const durations = [
   { label: "Fast 150 ms", className: "duration-(--duration-fast)" },
@@ -239,6 +279,24 @@ function Colours() {
               </div>
             ))}
           </div>
+          {group === "On brand colour" && (
+            <div className="flex flex-col gap-3">
+              <p className="max-w-2xl text-body text-muted-foreground">
+                The ink rule: initials on a brand colour use whichever of the two inks contrasts
+                more, so they always pass AA (4.58:1 at worst). Brand colours are content, never
+                tokens.
+              </p>
+              <div className="flex flex-wrap gap-6">
+                {sampleMonograms.map((m) => (
+                  <div key={m.colour} className="flex flex-col items-center gap-2">
+                    <BrandMark name={m.name} colour={m.colour} size={64} alt={m.name} />
+                    <p className="text-caption tabular-nums">{m.colour}</p>
+                    <p className="font-mono text-caption text-muted-foreground">{`--${inkOn(m.colour)}`}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ))}
     </Section>
@@ -253,10 +311,20 @@ function TypeScale() {
           <div key={t.className} className="flex flex-col gap-1">
             <p className={t.className}>{t.sample}</p>
             <p className="text-caption text-muted-foreground">
-              <span className="font-mono">{t.className}</span> · {t.spec}
+              <span className="font-mono">{t.className}</span>, {t.spec}
             </p>
           </div>
         ))}
+      </div>
+      <div className="flex max-w-2xl flex-col gap-2">
+        <h3 className="text-headline">Families</h3>
+        <p className="text-body text-muted-foreground">
+          Headings, and the display, title and headline sizes, use{" "}
+          <span className="font-mono">--font-display</span>: SF Pro Display on Apple devices and
+          Segoe UI Variable Display on Windows 11. Everything else uses{" "}
+          <span className="font-mono">--font-sans</span>, their Text cuts. Both are system fonts, so
+          nothing is downloaded.
+        </p>
       </div>
       <div className="flex flex-col gap-2">
         <h3 className="text-headline">Tabular numerals</h3>
@@ -288,7 +356,7 @@ function Spacing() {
         {spacingSteps.map((step) => (
           <div key={step} className="flex items-center gap-4">
             <p className="w-20 shrink-0 text-caption text-muted-foreground tabular-nums">
-              {step} · {step * 4} px
+              {`${step}, ${step * 4} px`}
             </p>
             <div className="h-2 rounded-full bg-primary" style={{ width: step * 4 }} />
           </div>
@@ -301,11 +369,12 @@ function Spacing() {
 function Radii() {
   return (
     <Section title="Radii">
-      <div className="flex flex-wrap gap-6">
+      <div className="grid grid-cols-2 gap-6 sm:grid-cols-[repeat(auto-fill,minmax(160px,1fr))]">
         {radii.map((r) => (
           <div key={r.name} className="flex flex-col gap-2">
-            <div className={cn("size-16 bg-card", r.className)} />
-            <p className="text-caption text-muted-foreground">{r.label}</p>
+            <div className={cn("h-16 w-24 bg-card", r.className)} />
+            <p className="text-caption font-medium">{r.label}</p>
+            <p className="text-caption text-muted-foreground">{r.use}</p>
           </div>
         ))}
       </div>
@@ -365,8 +434,11 @@ function Motion() {
   );
 }
 
-function Components() {
+function Components({ brand }: { brand: StyleguideBrand }) {
   const { show } = useToast();
+  const [source, setSource] = React.useState("all");
+  const [goal, setGoal] = React.useState("conversions");
+  const [failNext, setFailNext] = React.useState(false);
   const [infoOpen, setInfoOpen] = React.useState(true);
   const tryAgain = (
     <Button variant="secondary" size="sm" className="w-fit">
@@ -609,6 +681,114 @@ function Components() {
           </State>
         </Demo>
 
+        <Demo title="Toggle group">
+          <State label="Single (filter chips)">
+            <ToggleGroup
+              type="single"
+              aria-label="Source"
+              value={source}
+              onValueChange={(v) => v && setSource(v)}
+            >
+              <ToggleGroupItem value="all">All sources</ToggleGroupItem>
+              <ToggleGroupItem value="owner">From the owner</ToggleGroupItem>
+              <ToggleGroupItem value="generated">AI generated</ToggleGroupItem>
+            </ToggleGroup>
+          </State>
+          <State label="Multiple (days)">
+            <ToggleGroup type="multiple" aria-label="Days" defaultValue={["thu", "fri"]}>
+              <ToggleGroupItem value="wed" aria-label="Wednesday">
+                Wed
+              </ToggleGroupItem>
+              <ToggleGroupItem value="thu" aria-label="Thursday">
+                Thu
+              </ToggleGroupItem>
+              <ToggleGroupItem value="fri" aria-label="Friday">
+                Fri
+              </ToggleGroupItem>
+              <ToggleGroupItem value="sat" aria-label="Saturday" disabled>
+                Sat
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </State>
+        </Demo>
+
+        <Demo title="Radio group">
+          <State label="Choice cards" className="w-full max-w-2xl">
+            <RadioGroup
+              aria-label="Main goal"
+              value={goal}
+              onValueChange={setGoal}
+              className="sm:grid-cols-3"
+            >
+              <RadioGroupItem
+                value="awareness"
+                title="Awareness"
+                description="Get known by more people nearby."
+              />
+              <RadioGroupItem
+                value="conversions"
+                title="Conversions"
+                description="Get bookings or orders."
+              />
+              <RadioGroupItem
+                value="sales"
+                title="Sales"
+                description="Sell products online."
+                disabled
+              />
+            </RadioGroup>
+          </State>
+        </Demo>
+
+        <Demo title="Brand mark">
+          {([24, 32, 40, 64, 96] as const).map((size) => (
+            <State key={size} label={`Logo, ${size} px`}>
+              <BrandMark name={brand.name} logo={brand.logo} size={size} alt={brand.name} />
+            </State>
+          ))}
+          <State label="Monogram on the brand colour">
+            <BrandMark name={brand.name} colour={brand.colours[0]} size={64} alt={brand.name} />
+          </State>
+          <State label="No logo or colour">
+            <BrandMark name="Fresh Start" size={64} alt="Fresh Start" />
+          </State>
+        </Demo>
+
+        <Demo title="Brand sheet">
+          <State label="Complete" className="w-full">
+            <BrandSheet {...brand} />
+          </State>
+          <State label="Forming, nothing found yet" className="w-full">
+            <BrandSheet
+              {...brand}
+              forming={{
+                name: false,
+                tagline: false,
+                colours: false,
+                logo: false,
+                fonts: false,
+                photos: 0,
+              }}
+            />
+          </State>
+        </Demo>
+
+        <Demo title="Prototype states">
+          <State label="The floating pill, bottom right of this page" className="max-w-xl">
+            <p className="text-body text-muted-foreground">
+              Every prototype screen has one. It opens a popover on desktop and a sheet on a phone,
+              with the states clicks can&apos;t reach. It is the last Tab stop and never covers the
+              primary action.
+            </p>
+          </State>
+          <PrototypeStates hint="A sample of the controls a screen puts here.">
+            <PrototypeSwitch label="Fail the next file" checked={failNext} onChange={setFailNext} />
+            <PrototypeAction onClick={() => show({ title: "Sample state shown" })}>
+              Show a sample state
+            </PrototypeAction>
+          </PrototypeStates>
+        </Demo>
+
         <Demo title="Badge">
           <State label="Neutral">
             <Badge>Draft</Badge>
@@ -632,7 +812,7 @@ function Components() {
             <Card>
               <CardHeader>
                 <CardTitle>Next post</CardTitle>
-                <CardDescription>Instagram · Thu 22 Oct, 12:00</CardDescription>
+                <CardDescription>Instagram, Thu 22 Oct, 12:00</CardDescription>
               </CardHeader>
               <CardContent>Yuzu shio ramen is back for the weekend.</CardContent>
               <CardFooter>
@@ -957,7 +1137,7 @@ function Components() {
   );
 }
 
-export function Styleguide() {
+export function Styleguide({ brand }: { brand: StyleguideBrand }) {
   return (
     <div className="flex flex-col gap-12">
       <div className="flex flex-col gap-4">
@@ -986,7 +1166,7 @@ export function Styleguide() {
       <Radii />
       <Shadows />
       <Motion />
-      <Components />
+      <Components brand={brand} />
     </div>
   );
 }

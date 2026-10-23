@@ -11,11 +11,5 @@ export default async function StrategyPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const brand = brands.find((b) => b.id === id);
   if (!brand) return <NotDesignedYet />;
-  return (
-    <StrategyScreen
-      brand={{ id: brand.id, name: brand.name, website: brand.website }}
-      strategy={strategies[id]}
-      now={NOW}
-    />
-  );
+  return <StrategyScreen brand={brand} strategy={strategies[id]} now={NOW} />;
 }

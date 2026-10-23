@@ -15,13 +15,7 @@ export default async function AssetsPage({ params }: { params: Promise<{ id: str
   if (!brand) return <NotDesignedYet />;
   return (
     <AssetLibrary
-      brand={{
-        id: brand.id,
-        name: brand.name,
-        website: brand.website,
-        ownerEmail: brand.ownerEmail,
-        timezone: brand.timezone,
-      }}
+      brand={brand}
       assets={assets.filter((a) => a.brandId === id)}
       requests={photoRequests.filter((r) => r.brandId === id)}
       shots={shotLists[brand.vertical]}

@@ -1,17 +1,21 @@
 "use client";
 
 import * as React from "react";
-import { Camera, CircleCheck, Clock } from "lucide-react";
+import { CircleCheck, Clock } from "lucide-react";
 import { UploadQueue } from "@/components/assets/upload-queue";
-import { PrototypeStates, PrototypeSwitch } from "@/components/prototype/prototype-states";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { BrandMark } from "@/components/brand/brand-mark";
+import { shotIcons, type Shot } from "@/components/brand/types";
+import {
+  PrototypeAction,
+  PrototypeStates,
+  PrototypeSwitch,
+} from "@/components/prototype/prototype-states";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { initials } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { useSimulatedUploads } from "@/app/prototype/simulated-uploads";
 
 const CAP = 30;
@@ -19,18 +23,40 @@ const CAP = 30;
 type Request = {
   brandName: string;
   logo: string | null;
-  shots: string[];
+  colour: string | null;
+  shots: Shot[];
   pin: string | null;
   expired: boolean;
   until: string;
 };
 
-function BrandMark({ name, logo }: { name: string; logo: string | null }) {
+// The brand's colour band with its mark overlapping it, so the owner recognises their business.
+function Masthead({ request }: { request: Request }) {
   return (
-    <Avatar size="lg" shape="square" aria-hidden>
-      {logo && <AvatarImage src={logo} alt="" />}
-      <AvatarFallback>{initials(name)}</AvatarFallback>
-    </Avatar>
+    <div className="flex flex-col">
+      <div
+        className={cn("h-24 ring-1 ring-border ring-inset", !request.colour && "bg-card")}
+        style={request.colour ? { backgroundColor: request.colour } : undefined}
+      />
+      <div className="mx-auto -mt-8 w-full max-w-md px-4">
+        <BrandMark
+          name={request.brandName}
+          logo={request.logo}
+          colour={request.colour}
+          size={64}
+          className="ring-4 ring-background"
+        />
+      </div>
+    </div>
+  );
+}
+
+// Fixed at the bottom on every width, over a blur, clear of the safe area.
+function ActionBar({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background px-4 pt-4 pb-[calc(16px+env(safe-area-inset-bottom))] supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-xl">
+      <div className="mx-auto flex w-full max-w-md gap-2">{children}</div>
+    </div>
   );
 }
 
@@ -52,16 +78,24 @@ export function PhotoPage({
   const uploads = useSimulatedUploads("Couldn't send this photo.", () => {});
   const input = React.useRef<HTMLInputElement>(null);
 
-  const frame = (children: React.ReactNode) => (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-4 py-8">
-      {children}
-    </main>
+  // The pill sits 16 px above the action bar.
+  const frame = (children: React.ReactNode, band = true) => (
+    <div className="flex min-h-dvh flex-col [--bottom-bar:calc(76px+env(safe-area-inset-bottom))]">
+      {band && request && <Masthead request={request} />}
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-8 px-4 pt-6 pb-40">
+        {children}
+      </main>
+    </div>
   );
 
   if (!request || request.expired)
     return frame(
       <div className="flex flex-col items-start gap-4">
-        <Clock className="size-8 text-muted-foreground" aria-hidden />
+        {request ? (
+          <Clock className="size-12 text-muted-foreground" aria-hidden />
+        ) : (
+          <div aria-hidden className="size-16 rounded-lg border-2 border-dashed border-input" />
+        )}
         <h1 className="text-display">
           {request ? "This link has expired" : "This link doesn't work"}
         </h1>
@@ -71,7 +105,7 @@ export function PhotoPage({
             : "Check you opened the whole link, or ask the person who sent it."}
         </p>
         {request && (
-          <Button asChild variant="secondary" size="lg" className="w-full">
+          <Button asChild size="lg" className="w-full">
             <a
               href={`mailto:${sender.email}?subject=New%20photo%20link`}
             >{`Email ${sender.name}`}</a>
@@ -91,7 +125,6 @@ export function PhotoPage({
           else setPinError(true);
         }}
       >
-        <BrandMark name={request.brandName} logo={request.logo} />
         <h1 className="text-display">Enter your PIN</h1>
         <p className="text-body text-muted-foreground">
           {`${request.brandName} gave you a 4-digit PIN with this link.`}
@@ -103,7 +136,7 @@ export function PhotoPage({
             inputMode="numeric"
             maxLength={4}
             autoComplete="one-time-code"
-            className="tabular-nums"
+            className="h-14 max-w-48 text-title tracking-widest tabular-nums"
             value={pin}
             aria-invalid={pinError || undefined}
             aria-describedby={pinError ? "photo-pin-error" : undefined}
@@ -115,9 +148,11 @@ export function PhotoPage({
             </FieldError>
           )}
         </div>
-        <Button type="submit" size="lg" className="w-full">
-          Continue
-        </Button>
+        <ActionBar>
+          <Button type="submit" size="lg" className="flex-1">
+            Continue
+          </Button>
+        </ActionBar>
       </form>,
     );
 
@@ -127,25 +162,43 @@ export function PhotoPage({
 
   if (finished)
     return frame(
-      <div className="flex flex-col items-start gap-4">
-        <CircleCheck className="size-12 text-success" aria-hidden />
-        <h1 className="text-display">{`Thanks, ${request.brandName} has your photos`}</h1>
-        <p className="text-body text-muted-foreground">
-          {`${sent} ${sent === 1 ? "photo" : "photos"} sent. You can close this page.`}
-        </p>
-        <Button
-          variant="secondary"
-          size="lg"
-          className="w-full"
-          onClick={() => {
-            uploads.clear(() => true);
-            setCapped(null);
-            setFinished(false);
-          }}
-        >
-          Send more photos
-        </Button>
-      </div>,
+      <>
+        <div className="flex flex-col items-start gap-4">
+          <CircleCheck className="size-12 text-success" aria-hidden />
+          <h1 className="text-display">{`Thanks, ${request.brandName} has your photos`}</h1>
+          <p className="text-body text-muted-foreground">
+            {`${sent} ${sent === 1 ? "photo" : "photos"} sent. You can close this page.`}
+          </p>
+        </div>
+        <ul className="grid grid-cols-2 gap-2 min-[480px]:grid-cols-3">
+          {items
+            .filter((i) => i.status === "done" && i.thumb)
+            .map((i) => (
+              <li key={i.id}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- a just-picked file */}
+                <img
+                  src={i.thumb!}
+                  alt=""
+                  className="aspect-square w-full rounded-md object-cover"
+                />
+              </li>
+            ))}
+        </ul>
+        <ActionBar>
+          <Button
+            variant="secondary"
+            size="lg"
+            className="flex-1"
+            onClick={() => {
+              uploads.clear(() => true);
+              setCapped(null);
+              setFinished(false);
+            }}
+          >
+            Send more photos
+          </Button>
+        </ActionBar>
+      </>,
     );
 
   const pick = (files: File[]) => {
@@ -161,79 +214,85 @@ export function PhotoPage({
 
   return frame(
     <>
-      <div className="flex flex-col items-start gap-4">
-        <BrandMark name={request.brandName} logo={request.logo} />
+      <div className="flex flex-col gap-3">
         <h1 className="text-display">{`Send photos to ${request.brandName}`}</h1>
         <p className="text-body text-muted-foreground">
           {`${sender.name} is setting up ${request.brandName}'s posts and would love a few real photos.`}
         </p>
       </div>
-      <Card>
+      <section className="flex flex-col gap-2">
         <h2 className="text-headline">What to send</h2>
-        <ul className="flex flex-col gap-2">
-          {request.shots.map((s) => (
-            <li key={s} className="flex items-center gap-2 text-body">
-              <Camera className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              {s}
-            </li>
-          ))}
+        <ul className="flex flex-col">
+          {request.shots.map((s) => {
+            const Icon = shotIcons[s.icon];
+            return (
+              <li key={s.text} className="flex min-h-11 items-center gap-3 text-body">
+                <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+                {s.text}
+              </li>
+            );
+          })}
         </ul>
         <p className="text-caption text-muted-foreground">
           Phone photos are fine. Daylight works best.
         </p>
-      </Card>
-      {capped !== null && (
-        <Banner
-          variant="warning"
-          title={`You can send up to ${CAP} photos`}
-          description={
-            capped ? `We added the first ${capped} you picked.` : "None of these were added."
-          }
-        />
+      </section>
+      {(capped !== null || items.length > 0) && (
+        <section className="flex flex-col gap-4">
+          {capped !== null && (
+            <Banner
+              variant="warning"
+              title={`You can send up to ${CAP} photos`}
+              description={
+                capped ? `We added the first ${capped} you picked.` : "None of these were added."
+              }
+            />
+          )}
+          {items.length > 0 && (
+            <UploadQueue items={items} doneLabel="Sent" layout="grid" onRetry={uploads.retry} />
+          )}
+          <p className="sr-only" aria-live="polite">
+            {items.length ? `${sent} of ${items.length} sent` : ""}
+          </p>
+        </section>
       )}
-      {items.length > 0 && (
-        <UploadQueue items={items} doneLabel="Sent" thumbSize="lg" onRetry={uploads.retry} />
-      )}
-      <p className="sr-only" aria-live="polite">
-        {items.length ? `${sent} of ${items.length} sent` : ""}
-      </p>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
         {items.length > 0 && (
           <p className="text-caption text-muted-foreground tabular-nums">{`${items.length} of ${CAP} photos`}</p>
         )}
+        <p className="text-caption text-muted-foreground">{`This link works until ${request.until}.`}</p>
+        <p className="text-caption text-muted-foreground">Sent with AutoMarketer</p>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          pick(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+      />
+      <ActionBar>
         <Button
           variant={items.length ? "secondary" : "default"}
           size="lg"
-          className="w-full"
+          className={items.length ? "" : "flex-1"}
           disabled={items.length >= CAP}
           onClick={() => input.current?.click()}
         >
           {items.length ? "Add more photos" : "Choose photos"}
         </Button>
-        <input
-          ref={input}
-          type="file"
-          multiple
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            pick(Array.from(e.target.files ?? []));
-            e.target.value = "";
-          }}
-        />
         {sent > 0 && (
-          <Button size="lg" className="w-full" disabled={busy} onClick={() => setFinished(true)}>
+          <Button size="lg" className="flex-1" disabled={busy} onClick={() => setFinished(true)}>
             Done
           </Button>
         )}
-      </div>
-      <p className="text-caption text-muted-foreground">{`This link works until ${request.until}.`}</p>
-      <p className="text-caption text-muted-foreground">Sent with AutoMarketer</p>
-      <PrototypeStates>
+      </ActionBar>
+      <PrototypeStates hint="Make the next photo fail to send, or fill the page close to the 30-photo cap.">
         <PrototypeSwitch label="Fail the next file" checked={fail} onChange={setFail} />
-        <Button
-          variant="outline"
-          size="sm"
+        <PrototypeAction
           disabled={items.length + 29 > CAP}
           onClick={() =>
             uploads.addDone(
@@ -246,7 +305,7 @@ export function PhotoPage({
           }
         >
           Add 29 sample photos
-        </Button>
+        </PrototypeAction>
       </PrototypeStates>
     </>,
   );

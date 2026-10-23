@@ -3,10 +3,12 @@
 import * as React from "react";
 import { formatInTimeZone } from "date-fns-tz";
 import { ArrowLeft } from "lucide-react";
+import { BrandSheet, type SheetPhoto } from "@/components/brand/brand-sheet";
 import { ProfileDiff, type DiffVersion } from "@/components/brand/profile-diff";
 import {
   ProfileForm,
   hasProfileErrors,
+  lowSections,
   profileErrors,
   profileSections,
 } from "@/components/brand/profile-form";
@@ -41,13 +43,15 @@ import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import { useReturnFocus } from "@/app/prototype/return-focus";
-import { BrandHeader } from "../brand-header";
+import { BrandHeader, BrandTitle, type HeaderBrand } from "../brand-header";
 
 type Show = "ready" | "loading" | "error";
 type View = { kind: "form" } | { kind: "compare"; from: string; to: string; draft: boolean };
 
 const RECRAWL_MS = 4000;
+const HEX = /^#[0-9a-f]{6}$/i;
 const shows: { value: Show; label: string }[] = [
   { value: "ready", label: "Ready" },
   { value: "loading", label: "Loading" },
@@ -60,13 +64,15 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 export function ProfileEditor({
   brand,
+  photos,
   versions: initialVersions,
   draft: initialDraft,
   conflict,
   userName,
   now,
 }: {
-  brand: { id: string; name: string; website: string | null };
+  brand: HeaderBrand;
+  photos: SheetPhoto[];
   versions: BrandProfile[];
   draft: BrandProfile | null;
   conflict: BrandProfile | null;
@@ -79,6 +85,7 @@ export function ProfileEditor({
   const [draft, setDraft] = React.useState(initialDraft);
   const current = versions[versions.length - 1];
   const [fields, setFields] = React.useState<ProfileFields>(current.fields);
+  const [open, setOpen] = React.useState<string[]>([]);
   const [showErrors, setShowErrors] = React.useState(false);
   const [view, setView] = React.useState<View>({ kind: "form" });
   const [versionsOpen, setVersionsOpen] = React.useState(false);
@@ -95,6 +102,7 @@ export function ProfileEditor({
   const errors = showErrors ? profileErrors(fields) : {};
   const conflictPending =
     othersSave && conflict && !versions.some((v) => v.version === conflict.version);
+  const barShown = show === "ready" && view.kind === "form" && dirty;
 
   React.useEffect(() => {
     if (recrawl === null) return;
@@ -111,6 +119,7 @@ export function ProfileEditor({
     setVersions(next);
     setFields(next[next.length - 1].fields);
     setShowErrors(false);
+    setOpen([]);
     toast({ title: message, variant: "success" });
   };
   const mine = (version: number): BrandProfile => ({
@@ -123,11 +132,13 @@ export function ProfileEditor({
   });
 
   const save = () => {
-    if (hasProfileErrors(profileErrors(fields))) {
+    const errs = profileErrors(fields);
+    if (hasProfileErrors(errs)) {
       setShowErrors(true);
-      requestAnimationFrame(() =>
-        formRef.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus(),
-      );
+      // Open the sections that hold an error, then focus the first one.
+      const bad = [errs.name && "basics", errs.colours && "look"].filter(Boolean) as string[];
+      setOpen([...new Set([...open, ...bad])]);
+      setTimeout(() => formRef.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
       return;
     }
     setSaving(true);
@@ -150,20 +161,19 @@ export function ProfileEditor({
     ...(dirty ? [{ id: "mine", label: "Your changes", fields }] : []),
   ];
 
-  const caption = `${brand.name} · ${brand.website ?? "No website"} · Version ${current.version}, saved ${day(current.savedAt)} by ${current.savedBy}`;
+  const caption = `Version ${current.version}, saved ${day(current.savedAt)} by ${current.savedBy}`;
 
-  const header = (
-    <BrandHeader
+  const title = (
+    <BrandTitle
       title="Brand profile"
-      brandId={brand.id}
-      current="profile"
+      className="max-w-3xl"
       caption={show === "loading" ? <Skeleton className="h-4 w-72 max-w-full" /> : caption}
       actions={
         show === "ready" && (
           <>
             {brand.website && (
               <Button
-                variant="outline"
+                variant="secondary"
                 loading={recrawl !== null}
                 onClick={() =>
                   draft
@@ -189,17 +199,37 @@ export function ProfileEditor({
     />
   );
 
-  const strip = (
-    <PrototypeStates>
-      <PrototypeShow value={show} options={shows} onChange={setShow} />
-      {conflict && (
-        <PrototypeSwitch
-          label="Someone else saves first"
-          checked={othersSave}
-          onChange={setOthersSave}
-        />
-      )}
-    </PrototypeStates>
+  // The sheet follows edits before they are saved.
+  const sheet = (
+    <BrandSheet
+      name={fields.name.value}
+      tagline={fields.tagline.value}
+      logo={fields.logo.value}
+      colours={fields.colours.value.filter((c) => HEX.test(c))}
+      fonts={fields.fonts.value}
+      photos={photos}
+    />
+  );
+
+  // Sticky above the tab bar on a phone; at the foot of the form column on desktop.
+  const saveBar = barShown && (
+    <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-4 flex items-center justify-between gap-2 border-t bg-background px-4 py-3 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-xl lg:bottom-4 lg:mx-0 lg:rounded-xl lg:border">
+      <span className="text-body font-medium">Unsaved changes</span>
+      <div className="flex gap-2">
+        <Button
+          variant="ghost"
+          onClick={() => {
+            returnFocus.remember();
+            setDiscardOpen(true);
+          }}
+        >
+          Discard
+        </Button>
+        <Button loading={saving} onClick={save}>
+          Save changes
+        </Button>
+      </div>
+    </div>
   );
 
   let body: React.ReactNode;
@@ -207,12 +237,13 @@ export function ProfileEditor({
     body = (
       <div aria-busy="true" className="flex flex-col gap-12">
         <span className="sr-only">Loading</span>
+        <Skeleton className="h-64 rounded-xl" />
         {[0, 1, 2].map((i) => (
-          <div key={i} className="flex flex-col gap-4">
+          <div key={i} className="flex max-w-3xl flex-col gap-4">
             <Skeleton className="h-7 w-48" />
-            <Skeleton className="h-4 w-full max-w-xl" />
-            <Skeleton className="h-4 w-3/4 max-w-xl" />
-            <Skeleton className="h-4 w-1/2 max-w-xl" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-4 w-1/2" />
           </div>
         ))}
       </div>
@@ -232,80 +263,82 @@ export function ProfileEditor({
     );
   else if (view.kind === "compare")
     body = (
-      <div className="flex flex-col gap-6">
-        <Button variant="ghost" className="w-fit" onClick={() => setView({ kind: "form" })}>
-          <ArrowLeft aria-hidden />
-          Back to profile
-        </Button>
-        <h2 className="text-title">Compare versions</h2>
-        <ProfileDiff
-          versions={compareEntries}
-          from={view.from}
-          to={view.to}
-          onFromChange={(from) => setView({ ...view, from })}
-          onToChange={(to) => setView({ ...view, to })}
-        />
-        {view.draft && draft && (
-          <div className="flex flex-col-reverse gap-2 lg:flex-row lg:justify-end">
-            <Button
-              variant="destructive"
-              onClick={() => {
-                returnFocus.remember();
-                setDiscardDraftOpen(true);
-              }}
-            >
-              Discard draft
-            </Button>
-            <Button
-              onClick={() => {
-                const accepted = { ...draft, draft: false, version: current.version + 1 };
-                setDraft(null);
-                setView({ kind: "form" });
-                commit(
-                  [...versions, accepted],
-                  `Draft accepted. It's now version ${accepted.version}.`,
-                );
-              }}
-            >
-              Accept draft
-            </Button>
-          </div>
-        )}
+      <div className="flex flex-col gap-8">
+        {sheet}
+        <div className="flex max-w-3xl flex-col gap-6">
+          <Button variant="ghost" className="w-fit" onClick={() => setView({ kind: "form" })}>
+            <ArrowLeft aria-hidden />
+            Back to profile
+          </Button>
+          <h2 className="text-title">Compare versions</h2>
+          <ProfileDiff
+            versions={compareEntries}
+            from={view.from}
+            to={view.to}
+            onFromChange={(from) => setView({ ...view, from })}
+            onToChange={(to) => setView({ ...view, to })}
+          />
+          {view.draft && draft && (
+            <div className="flex flex-col-reverse gap-2 lg:flex-row lg:justify-end">
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  returnFocus.remember();
+                  setDiscardDraftOpen(true);
+                }}
+              >
+                Discard draft
+              </Button>
+              <Button
+                onClick={() => {
+                  const accepted = { ...draft, draft: false, version: current.version + 1 };
+                  setDraft(null);
+                  setView({ kind: "form" });
+                  commit(
+                    [...versions, accepted],
+                    `Draft accepted. It's now version ${accepted.version}.`,
+                  );
+                }}
+              >
+                Accept draft
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
     );
   else
     body = (
-      <div className="grid gap-8 lg:grid-cols-[200px_1fr]">
-        <nav aria-label="Profile sections" className="hidden lg:block">
-          <ul className="sticky top-20 flex flex-col gap-1">
-            {profileSections.map((s) => (
-              <li key={s.id}>
-                <a
-                  href={`#section-${s.id}`}
-                  className="flex min-h-9 items-center rounded-md px-3 text-body hover:bg-accent"
-                >
-                  {s.title}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <div ref={formRef} className="min-w-0">
-          <ProfileForm
-            fields={fields}
-            saved={current.fields}
-            errors={errors}
-            onChange={setFields}
-          />
+      <div className="flex flex-col gap-12">
+        {sheet}
+        <div className="grid gap-12 xl:grid-cols-[200px_minmax(0,48rem)]">
+          <SectionIndex flagged={lowSections(fields, current.fields)} />
+          <div ref={formRef} className="flex min-w-0 flex-col gap-8">
+            <ProfileForm
+              fields={fields}
+              saved={current.fields}
+              errors={errors}
+              onChange={setFields}
+              open={open}
+              onOpenChange={setOpen}
+            />
+            {saveBar}
+          </div>
         </div>
       </div>
     );
 
   return (
-    <div className="flex flex-col gap-8">
+    <div
+      className={cn(
+        "flex flex-col gap-8",
+        // The pill rises above the save bar.
+        barShown && "[--bottom-bar:calc(124px+env(safe-area-inset-bottom))] lg:[--bottom-bar:84px]",
+      )}
+    >
+      <BrandHeader brand={brand} current="profile" />
       <div className="flex flex-col gap-6">
-        {strip}
-        {header}
+        {title}
         {show === "ready" && draft && view.kind === "form" && (
           <Banner
             title="A re-crawl found changes"
@@ -334,49 +367,33 @@ export function ProfileEditor({
 
       {body}
 
-      {show === "ready" && view.kind === "form" && dirty && (
-        <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-4 flex items-center justify-between gap-2 border-t bg-background px-4 py-3 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-xl lg:bottom-0 lg:mx-0 lg:rounded-lg lg:border">
-          <span className="text-body font-medium">Unsaved changes</span>
-          <div className="flex gap-2">
-            <Button
-              variant="ghost"
-              onClick={() => {
-                returnFocus.remember();
-                setDiscardOpen(true);
-              }}
-            >
-              Discard
-            </Button>
-            <Button loading={saving} onClick={save}>
-              Save changes
-            </Button>
-          </div>
-        </div>
-      )}
-
       <Sheet open={versionsOpen} onOpenChange={setVersionsOpen}>
         <SheetContent aria-describedby={undefined} onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
           <SheetHeader>
             <SheetTitle>Versions</SheetTitle>
           </SheetHeader>
-          <ul className="flex flex-col gap-4">
+          <ul className="flex flex-col">
             {[...(draft ? [draft] : []), ...[...versions].reverse()].map((v) => (
-              <li key={vid(v)} className="flex min-h-12 flex-col gap-2">
+              <li
+                key={vid(v)}
+                className="flex min-h-16 flex-col gap-1 border-b py-3 first:pt-0 last:border-0"
+              >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-body font-medium">{vlabel(v)}</span>
                   {v === current && <Badge>Current</Badge>}
                   {v.draft && <Badge variant="accent">Draft</Badge>}
                 </div>
                 <span className="text-caption text-muted-foreground">
-                  {[day(v.savedAt, "d MMM yyyy"), v.savedBy, v.note]
-                    .filter((x, i, all) => all.indexOf(x) === i)
-                    .join(" · ")}
+                  {`${day(v.savedAt)}, ${v.savedBy}`}
                 </span>
+                {v.note !== v.savedBy && (
+                  <span className="text-caption text-muted-foreground">{v.note}</span>
+                )}
                 {v !== current && (
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="w-fit"
+                    className="mt-2 w-fit"
                     onClick={() => {
                       setVersionsOpen(false);
                       setView(
@@ -410,6 +427,7 @@ export function ProfileEditor({
               onClick={() => {
                 setFields(current.fields);
                 setShowErrors(false);
+                setOpen([]);
               }}
             >
               Discard changes
@@ -477,6 +495,64 @@ export function ProfileEditor({
           </DialogContent>
         </Dialog>
       )}
+
+      <PrototypeStates hint="Pick a state, or make your next save meet a newer version.">
+        <PrototypeShow value={show} options={shows} onChange={setShow} />
+        {conflict && (
+          <PrototypeSwitch
+            label="Someone else saves first"
+            checked={othersSave}
+            onChange={setOthersSave}
+          />
+        )}
+      </PrototypeStates>
     </div>
+  );
+}
+
+// "On this page": a link per section, with a warning dot where a field needs a look. The
+// section in view is marked as you scroll.
+function SectionIndex({ flagged }: { flagged: string[] }) {
+  const [inView, setInView] = React.useState(profileSections[0].id);
+  React.useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const top = entries.find((e) => e.isIntersecting);
+        if (top) setInView(top.target.id.replace("section-", ""));
+      },
+      { rootMargin: "-80px 0px -70% 0px" },
+    );
+    for (const s of profileSections) {
+      const el = document.getElementById(`section-${s.id}`);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <nav aria-label="Profile sections" className="hidden xl:block">
+      <div className="sticky top-20 flex flex-col gap-2">
+        <p className="px-3 text-caption text-muted-foreground">On this page</p>
+        <ul className="flex flex-col">
+          {profileSections.map((s) => (
+            <li key={s.id}>
+              <a
+                href={`#section-${s.id}`}
+                aria-current={s.id === inView ? "location" : undefined}
+                className="flex min-h-9 items-center gap-2 rounded-md px-3 text-body text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=location]:font-medium aria-[current=location]:text-foreground"
+              >
+                {s.title}
+                {flagged.includes(s.id) && (
+                  <>
+                    <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
+                    <span className="sr-only"> needs a look</span>
+                  </>
+                )}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </nav>
   );
 }

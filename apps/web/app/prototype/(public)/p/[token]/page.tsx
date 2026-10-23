@@ -33,6 +33,7 @@ export default async function PhotoRequestPage({ params }: Props) {
           ? {
               brandName: brand.name,
               logo: brand.logo,
+              colour: brand.colour,
               shots: shotLists[brand.vertical],
               pin: request.pin,
               expired: request.status === "expired",

@@ -10,7 +10,7 @@ import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { BrandHeader } from "../brand-header";
+import { BrandHeader, BrandTitle, type HeaderBrand } from "../brand-header";
 
 type Show = "ready" | "loading" | "error";
 const shows: { value: Show; label: string }[] = [
@@ -24,7 +24,7 @@ export function StrategyScreen({
   strategy: initial,
   now,
 }: {
-  brand: { id: string; name: string; website: string | null };
+  brand: HeaderBrand;
   strategy: Strategy;
   now: string;
 }) {
@@ -50,31 +50,22 @@ export function StrategyScreen({
     toast({ title: "Strategy saved", variant: "success" });
   };
 
-  const caption = [
-    brand.name,
-    brand.website ?? "No website",
-    strategy.savedAt && !strategy.proposed
-      ? `Saved ${formatInTimeZone(strategy.savedAt, "Europe/London", "d MMM")}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
   return (
-    <div className="flex flex-col gap-8 pb-20 lg:pb-0">
-      <div className="flex flex-col gap-6">
-        <PrototypeStates>
-          <PrototypeShow value={show} options={shows} onChange={setShow} />
-        </PrototypeStates>
-        <BrandHeader
+    // Phone: the save bar sits above the tab bar, and the pill above both.
+    <div className="flex flex-col gap-8 pb-20 [--bottom-bar:calc(124px+env(safe-area-inset-bottom))] lg:pb-0 lg:[--bottom-bar:0px]">
+      <BrandHeader brand={brand} current="strategy" />
+      <div className="flex max-w-3xl flex-col gap-6">
+        <BrandTitle
           title="Strategy"
           badge={strategy.proposed && <Badge variant="accent">Proposed</Badge>}
-          caption={caption}
-          brandId={brand.id}
-          current="strategy"
+          caption={
+            strategy.savedAt && !strategy.proposed
+              ? `Saved ${formatInTimeZone(strategy.savedAt, "Europe/London", "d MMM")}`
+              : undefined
+          }
           actions={
             show === "ready" && (
-              // Phone: a bar fixed above the tab bar. Desktop: in the header.
+              // Phone: a bar fixed above the tab bar. Desktop: beside the title.
               <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 border-t bg-background px-4 py-3 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-xl lg:static lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
                 <Button className="w-full lg:w-auto" onClick={save}>
                   Save strategy
@@ -96,7 +87,7 @@ export function StrategyScreen({
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="flex flex-col gap-4">
               <Skeleton className="h-7 w-40" />
-              <Skeleton className="h-11 w-full max-w-sm" />
+              <Skeleton className="h-16 w-full rounded-lg" />
               <Skeleton className="h-4 w-2/3" />
             </div>
           ))}
@@ -119,6 +110,9 @@ export function StrategyScreen({
           <StrategyForm value={strategy} errors={errors} onChange={setStrategy} />
         </div>
       )}
+      <PrototypeStates hint="Pick a state to see the strategy while loading or when loading fails.">
+        <PrototypeShow value={show} options={shows} onChange={setShow} />
+      </PrototypeStates>
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { formatInTimeZone } from "date-fns-tz";
-import { ImagePlus, Upload } from "lucide-react";
+import { Upload } from "lucide-react";
 import { AssetSheet, versionName } from "@/components/assets/asset-sheet";
 import { AssetTile } from "@/components/assets/asset-tile";
 import {
@@ -16,6 +16,7 @@ import {
 } from "@/components/assets/types";
 import { UploadQueue } from "@/components/assets/upload-queue";
 import { PhotoRequestForm, type SentRequest } from "@/components/brand/photo-request-form";
+import type { Shot } from "@/components/brand/types";
 import {
   PrototypeShow,
   PrototypeStates,
@@ -40,14 +41,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { cn } from "@/lib/utils";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useReturnFocus } from "@/app/prototype/return-focus";
 import { useSimulatedUploads } from "@/app/prototype/simulated-uploads";
 import type { PhotoRequest } from "@/mocks/types";
-import { BrandHeader } from "../brand-header";
+import { BrandHeader, BrandTitle, type HeaderBrand } from "../brand-header";
 
 type Show = "ready" | "loading" | "error";
 const shows: { value: Show; label: string }[] = [
@@ -114,10 +114,10 @@ export function AssetLibrary({
   userName,
   now,
 }: {
-  brand: { id: string; name: string; website: string | null; ownerEmail: string; timezone: string };
+  brand: HeaderBrand & { ownerEmail: string; timezone: string };
   assets: Asset[];
   requests: PhotoRequest[];
-  shots: string[];
+  shots: Shot[];
   pin: string;
   userName: string;
   now: string;
@@ -132,7 +132,8 @@ export function AssetLibrary({
   const [type, setType] = React.useState("all");
   const [tag, setTag] = React.useState("all");
   const [failNext, setFailNext] = React.useState(false);
-  const [dragging, setDragging] = React.useState(false);
+  // Counts enters minus leaves, since dragging over a child leaves its parent.
+  const [dragDepth, setDragDepth] = React.useState(0);
   const [sheetId, setSheetId] = React.useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = React.useState(false);
   const [requests, setRequests] = React.useState(initialRequests);
@@ -237,6 +238,7 @@ export function AssetLibrary({
   const empty = assets.length === 0;
   const sheetAsset = assets.find((a) => a.id === sheetId) ?? null;
   const uploaded = uploads.items.filter((i) => i.status === "done").length;
+  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
   const openRequest = () => {
     setSent(null);
@@ -245,54 +247,44 @@ export function AssetLibrary({
   };
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-6">
-        <PrototypeStates>
-          <PrototypeShow value={show} options={shows} onChange={setShow} />
-          <PrototypeSwitch label="Fail the next file" checked={failNext} onChange={setFailNext} />
-        </PrototypeStates>
-        <BrandHeader
+    <div
+      className="relative flex flex-col gap-8"
+      onDragEnter={(e) => hasFiles(e) && setDragDepth((d) => d + 1)}
+      onDragOver={(e) => hasFiles(e) && e.preventDefault()}
+      onDragLeave={(e) => hasFiles(e) && setDragDepth((d) => Math.max(0, d - 1))}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragDepth(0);
+        pick(Array.from(e.dataTransfer.files));
+      }}
+    >
+      <BrandHeader brand={brand} current="assets" />
+      <div className="flex flex-col gap-2">
+        <BrandTitle
           title="Assets"
-          caption={`${brand.name} · ${brand.website ?? "No website"}`}
-          brandId={brand.id}
-          current="assets"
           actions={
-            !empty && (
-              <Button variant="secondary" className="w-full lg:w-auto" onClick={openRequest}>
-                Request photos
+            <>
+              {!empty && (
+                <Button variant="secondary" onClick={openRequest}>
+                  Request photos
+                </Button>
+              )}
+              <Button
+                variant={empty ? "secondary" : "default"}
+                className="flex-1 lg:flex-none"
+                onClick={() => input.current?.click()}
+              >
+                Upload files
               </Button>
-            )
+            </>
           }
         />
-      </div>
-
-      <div
-        className={cn(
-          "flex flex-col items-center gap-3 rounded-lg border border-dashed border-input p-6 text-center",
-          dragging && "bg-primary-subtle",
-        )}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          pick(Array.from(e.dataTransfer.files));
-        }}
-      >
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <Upload className="hidden size-5 text-muted-foreground lg:block" aria-hidden />
-          <span className="hidden text-body lg:inline">
-            {dragging ? "Drop to upload" : "Drop files here, or"}
-          </span>
-          <Button variant={empty ? "secondary" : "default"} onClick={() => input.current?.click()}>
-            Choose files
-          </Button>
-        </div>
         <p className="text-caption text-muted-foreground">
-          Images up to 25 MB, videos up to 500 MB. Logos and fonts too.
+          <span className="hidden lg:inline">
+            Drop files anywhere on this page, or use Upload files.{" "}
+          </span>
+          Images up to 25 MB, videos up to 500 MB.
+          <span className="hidden lg:inline"> Logos and fonts too.</span>
         </p>
         <input
           ref={input}
@@ -305,6 +297,13 @@ export function AssetLibrary({
           }}
         />
       </div>
+
+      {dragDepth > 0 && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-primary bg-background/90 duration-(--duration-fast) animate-in fade-in-0">
+          <Upload className="size-8 text-link" aria-hidden />
+          <p className="text-headline">Drop to upload</p>
+        </div>
+      )}
 
       {uploads.items.length > 0 && (
         <section className="flex flex-col gap-4">
@@ -343,26 +342,30 @@ export function AssetLibrary({
         />
       )}
 
-      {show === "ready" && requests.length > 0 && (
+      {show === "ready" && !empty && requests.length > 0 && (
         <section className="flex flex-col gap-4">
           <h2 className="text-title">Photo requests</h2>
-          <Card className="gap-0 py-0 lg:py-0">
-            {requests.map((r, i) => (
-              <React.Fragment key={r.id}>
-                {i > 0 && <Separator />}
-                <div className="flex flex-col gap-2 py-4 lg:flex-row lg:items-center lg:gap-4">
+          <Card className="gap-0 p-0 lg:p-0">
+            <ul className="divide-y">
+              {requests.map((r) => (
+                <li
+                  key={r.id}
+                  className="flex min-h-16 flex-col gap-2 px-4 py-3 lg:flex-row lg:items-center lg:gap-4"
+                >
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-body">{r.sentTo}</span>
-                    <span className="text-caption text-muted-foreground">
-                      {`Sent ${day(r.sentAt)} · ${r.status === "expired" ? "Expired" : "Expires"} ${day(r.expiresAt)}`}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-body font-medium">{r.sentTo}</span>
+                      {r.status === "sent" && <Badge>Sent</Badge>}
+                      {r.status === "received" && (
+                        <Badge variant="success">{`${r.filesReceived} files received`}</Badge>
+                      )}
+                      {r.status === "expired" && <Badge>Expired</Badge>}
+                    </div>
+                    <span className="text-caption text-muted-foreground tabular-nums">
+                      {`Sent ${day(r.sentAt)}, ${r.status === "expired" ? "expired" : "expires"} ${day(r.expiresAt)}`}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {r.status === "sent" && <Badge variant="accent">Sent</Badge>}
-                    {r.status === "received" && (
-                      <Badge variant="success">{`${r.filesReceived} files received`}</Badge>
-                    )}
-                    {r.status === "expired" && <Badge>Expired</Badge>}
                     {r.pin && (
                       <span className="text-caption text-muted-foreground tabular-nums">{`PIN ${r.pin}`}</span>
                     )}
@@ -383,15 +386,18 @@ export function AssetLibrary({
                       </Button>
                     )}
                   </div>
-                </div>
-              </React.Fragment>
-            ))}
+                </li>
+              ))}
+            </ul>
           </Card>
         </section>
       )}
 
       {show === "loading" && (
-        <div aria-busy="true" className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+        <div
+          aria-busy="true"
+          className="grid grid-cols-2 gap-2 md:gap-4 lg:grid-cols-3 xl:grid-cols-4"
+        >
           <span className="sr-only">Loading</span>
           {Array.from({ length: 8 }, (_, i) => (
             <Skeleton key={i} className="aspect-square rounded-lg" />
@@ -399,66 +405,64 @@ export function AssetLibrary({
         </div>
       )}
 
-      {show === "ready" && (
+      {show === "ready" && empty && (
+        <Card className="items-center gap-6 p-12 text-center lg:p-12">
+          <p className="text-body">No photos yet. Ask the owner to send some from their phone.</p>
+          <Button onClick={openRequest}>Request photos</Button>
+        </Card>
+      )}
+
+      {show === "ready" && !empty && (
         <section className="flex flex-col gap-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
-            <h2 className="text-title lg:mr-auto">Library</h2>
-            {!empty && (
-              <>
-                <FilterSelect
-                  label="Source"
-                  value={source}
-                  all="All sources"
-                  options={(Object.keys(sourceLabels) as AssetSource[]).map((s) => ({
-                    value: s,
-                    label: sourceLabels[s],
-                  }))}
-                  onChange={setSource}
-                />
-                <FilterSelect
-                  label="Type"
-                  value={type}
-                  all="All types"
-                  options={typeOptions}
-                  onChange={setType}
-                />
-                <FilterSelect
-                  label="Tag"
-                  value={tag}
-                  all="All tags"
-                  options={tags.map((t) => ({ value: t, label: t }))}
-                  onChange={setTag}
-                />
-                <div className="flex items-center gap-2">
-                  <span className="text-caption text-muted-foreground tabular-nums">
-                    {`${filtered.length} ${filtered.length === 1 ? "asset" : "assets"}`}
-                  </span>
-                  {filtering && (
-                    <Button variant="link" size="sm" onClick={clearFilters}>
-                      Clear filters
-                    </Button>
-                  )}
-                </div>
-              </>
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 className="text-title">Library</h2>
+            <span className="text-caption text-muted-foreground tabular-nums">
+              {`${filtered.length} ${filtered.length === 1 ? "asset" : "assets"}`}
+            </span>
+          </div>
+          <ToggleGroup
+            type="single"
+            aria-label="Source"
+            value={source}
+            onValueChange={(v) => v && setSource(v)}
+          >
+            <ToggleGroupItem value="all">All sources</ToggleGroupItem>
+            {(Object.keys(sourceLabels) as AssetSource[]).map((s) => (
+              <ToggleGroupItem key={s} value={s}>
+                {sourceLabels[s]}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <div className="grid grid-cols-2 gap-2 lg:flex lg:items-center">
+            <FilterSelect
+              label="Type"
+              value={type}
+              all="All types"
+              options={typeOptions}
+              onChange={setType}
+            />
+            <FilterSelect
+              label="Tag"
+              value={tag}
+              all="All tags"
+              options={tags.map((t) => ({ value: t, label: t }))}
+              onChange={setTag}
+            />
+            {filtering && (
+              <Button variant="ghost" size="sm" className="col-span-2 w-fit" onClick={clearFilters}>
+                Clear filters
+              </Button>
             )}
           </div>
-          {empty ? (
-            <div className="flex flex-col items-center gap-4 py-12 text-center">
-              <ImagePlus className="size-8 text-muted-foreground" aria-hidden />
-              <p className="text-body">
-                No photos yet. Ask the owner to send some from their phone.
-              </p>
-              <Button onClick={openRequest}>Request photos</Button>
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="flex flex-col items-start gap-4">
+          {filtered.length === 0 ? (
+            <div className="flex flex-col items-start gap-4 pt-4">
               <p className="text-body">No assets match these filters.</p>
               <Button variant="secondary" onClick={clearFilters}>
                 Clear filters
               </Button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 pt-2 md:gap-4 lg:grid-cols-3 xl:grid-cols-4">
               {filtered.map((a) => (
                 <AssetTile
                   key={a.id}
@@ -549,6 +553,11 @@ export function AssetLibrary({
           )}
         </DialogContent>
       </Dialog>
+
+      <PrototypeStates hint="Pick a state, or make the next file you upload fail.">
+        <PrototypeShow value={show} options={shows} onChange={setShow} />
+        <PrototypeSwitch label="Fail the next file" checked={failNext} onChange={setFailNext} />
+      </PrototypeStates>
     </div>
   );
 }
