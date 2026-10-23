@@ -22,7 +22,7 @@ function lines(key: keyof ProfileFields, fields: ProfileFields): string[] {
   const f = fields;
   switch (key) {
     case "industry":
-      return [`${industryLabel(f.industry.value.vertical)} · ${f.industry.value.speciality}`];
+      return [`${industryLabel(f.industry.value.vertical)}, ${f.industry.value.speciality}`];
     case "tone":
       return [
         f.tone.value.words,
@@ -35,7 +35,7 @@ function lines(key: keyof ProfileFields, fields: ProfileFields): string[] {
       const value = f[key].value as string | (string | Record<string, string>)[];
       if (!Array.isArray(value)) return [value];
       return value.map((item) =>
-        typeof item === "string" ? item : Object.values(item).join(" · "),
+        typeof item === "string" ? item : Object.values(item).join(": "),
       );
     }
   }
@@ -117,10 +117,10 @@ export function ProfileDiff({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end">
+      <div className="grid grid-cols-2 gap-4 lg:flex lg:items-end">
         {picker("From", from, onFromChange)}
         {picker("To", to, onToChange)}
-        <p className="text-caption text-muted-foreground lg:pb-2">
+        <p className="col-span-2 text-caption text-muted-foreground lg:pb-2">
           {from === to
             ? ""
             : `${changes.length} ${changes.length === 1 ? "field" : "fields"} changed`}

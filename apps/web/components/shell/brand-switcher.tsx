@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { ChevronsUpDown } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { BrandMark } from "@/components/brand/brand-mark";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,20 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { initials } from "@/lib/utils";
 import type { ShellBrand, ShellWorkspace } from "./app-shell";
-
-// Initials come from CSS so a menu item's text is exactly the brand name.
-function BrandMark({ name }: { name: string }) {
-  return (
-    <Avatar size="sm" shape="square" aria-hidden>
-      <AvatarFallback
-        data-initials={initials(name)}
-        className="before:content-[attr(data-initials)]"
-      />
-    </Avatar>
-  );
-}
 
 export function BrandSwitcher({
   workspaces,
@@ -51,9 +38,9 @@ export function BrandSwitcher({
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          className="h-11 min-w-0 flex-1 shrink justify-start px-2 lg:h-9 lg:flex-none"
+          className="h-11 min-w-0 flex-1 shrink justify-start px-2 lg:h-9 lg:flex-none lg:pr-3"
         >
-          <BrandMark name={current.name} />
+          <BrandMark name={current.name} logo={current.logo} colour={current.colour} size={24} />
           <span className="sr-only">{"Switch brand, current: "}</span>
           <span className="truncate lg:max-w-56">{current.name}</span>
           <ChevronsUpDown className="text-muted-foreground" aria-hidden />
@@ -66,10 +53,19 @@ export function BrandSwitcher({
             <DropdownMenuLabel>{workspace.name}</DropdownMenuLabel>
             <DropdownMenuRadioGroup value={current.id} onValueChange={onChoose}>
               {group.map((brand) => (
-                <DropdownMenuRadioItem key={brand.id} value={brand.id}>
-                  <BrandMark name={brand.name} />
-                  <span className="truncate">{brand.name}</span>
-                </DropdownMenuRadioItem>
+                // The mark sits beside the item, not in it, so an item's text is exactly the name.
+                <div key={brand.id} className="relative">
+                  <BrandMark
+                    name={brand.name}
+                    logo={brand.logo}
+                    colour={brand.colour}
+                    size={24}
+                    className="pointer-events-none absolute top-1/2 left-2 z-10 -translate-y-1/2"
+                  />
+                  <DropdownMenuRadioItem value={brand.id} className="pl-10">
+                    <span className="truncate">{brand.name}</span>
+                  </DropdownMenuRadioItem>
+                </div>
               ))}
             </DropdownMenuRadioGroup>
           </React.Fragment>

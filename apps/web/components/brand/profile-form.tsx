@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { Plus, X } from "lucide-react";
+import { Check, Plus, TriangleAlert, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,8 +16,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { EvidencePopover, confidenceLevel } from "./evidence-popover";
-import { industries, type ProfileFields } from "./types";
+import { DisabledReason } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { BrandMark } from "./brand-mark";
+import { ConfidenceNote } from "./evidence-popover";
+import { industries, industryLabel, type ProfileFields } from "./types";
 
 type Key = keyof ProfileFields;
 export type ProfileErrors = { name?: string; colours?: (string | undefined)[] };
@@ -70,64 +74,107 @@ export const isLow = (fields: ProfileFields, saved: ProfileFields, key: Key) =>
   fields[key].confidence < 0.5 &&
   same(fields[key].value, saved[key].value);
 
-// One block per BrandProfile field (FR-B4), each with its confidence and evidence. Controlled:
-// `saved` is the version the edits started from, so edited fields read "Edited by you".
+// Which sections hold a low-confidence field still as crawled: they need a look.
+export const lowSections = (fields: ProfileFields, saved: ProfileFields) =>
+  profileSections.filter((s) => s.keys.some((k) => isLow(fields, saved, k))).map((s) => s.id);
+
+const SECTION_OF: Partial<Record<Key, string>> = { name: "basics", colours: "look" };
+const firstControl = (sectionId: string) => {
+  const section = document.getElementById(`section-${sectionId}`);
+  return (
+    section?.querySelector<HTMLElement>("[aria-invalid=true]") ??
+    section?.querySelector<HTMLElement>("input, textarea, button[role=combobox]")
+  );
+};
+
+// One section per group of BrandProfile fields (FR-B4), read as content with an Edit button
+// each; Edit shows that section's inputs. Controlled: `saved` is the version the edits started
+// from, so edited fields read "Edited by you", and `open` lists the sections being edited.
 export function ProfileForm({
   fields,
   saved,
   errors,
   onChange,
+  open,
+  onOpenChange,
 }: {
   fields: ProfileFields;
   saved: ProfileFields;
   errors: ProfileErrors;
   onChange: (fields: ProfileFields) => void;
+  open: string[];
+  onOpenChange: (open: string[]) => void;
 }) {
   const id = React.useId();
+  // Sections whose Done found an error show it until they validate.
+  const [checked, setChecked] = React.useState<string[]>([]);
   const set = <K extends Key>(key: K, value: ProfileFields[K]["value"]) =>
     onChange({ ...fields, [key]: { ...fields[key], value } });
 
-  const block = (key: Key, control: React.ReactNode, labelFor?: string) => {
+  const live = profileErrors(fields);
+  const shown: ProfileErrors = {
+    name: errors.name ?? (checked.includes("basics") ? live.name : undefined),
+    colours: errors.colours ?? (checked.includes("look") ? live.colours : undefined),
+  };
+
+  const edit = (sectionId: string) => {
+    onOpenChange([...open, sectionId]);
+    setTimeout(() => firstControl(sectionId)?.focus());
+  };
+  const done = (sectionId: string) => {
+    const bad = (Object.keys(SECTION_OF) as (keyof ProfileErrors)[]).some(
+      (k) => SECTION_OF[k] === sectionId && live[k],
+    );
+    if (bad) {
+      setChecked([...checked, sectionId]);
+      setTimeout(() => firstControl(sectionId)?.focus());
+      return;
+    }
+    setChecked(checked.filter((c) => c !== sectionId));
+    onOpenChange(open.filter((o) => o !== sectionId));
+    setTimeout(() => document.getElementById(`${id}-edit-${sectionId}`)?.focus());
+  };
+
+  const block = (key: Key, editing: boolean, control: React.ReactNode, labelFor?: string) => {
     const f = fields[key];
-    const edited = !same(f.value, saved[key].value);
     const low = isLow(fields, saved, key);
+    const state = !same(f.value, saved[key].value)
+      ? "edited"
+      : f.source === "manual"
+        ? "manual"
+        : low
+          ? "low"
+          : "crawled";
     return (
       <div
         key={key}
         id={`field-${key}`}
         className="flex flex-col gap-2"
-        // Single controls take the label directly; lists are labelled as a group.
-        role={labelFor ? undefined : "group"}
-        aria-labelledby={labelFor ? undefined : `${id}-${key}`}
+        // In edit mode single controls take the label directly; lists are labelled as a group.
+        role={editing && !labelFor ? "group" : undefined}
+        aria-labelledby={editing && !labelFor ? `${id}-${key}` : undefined}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <Label id={`${id}-${key}`} htmlFor={labelFor}>
-            {fieldLabels[key]}
-          </Label>
-          {edited ? (
-            <span className="text-caption text-muted-foreground">Edited by you</span>
-          ) : f.source === "manual" ? (
-            <span className="text-caption text-muted-foreground">Added by you</span>
-          ) : low ? (
-            <Badge variant="warning">Low confidence</Badge>
+        <div className="flex min-h-8 items-center justify-between gap-2">
+          {editing ? (
+            <Label id={`${id}-${key}`} htmlFor={labelFor}>
+              {fieldLabels[key]}
+            </Label>
           ) : (
-            <span className="text-caption text-muted-foreground">
-              {`${confidenceLevel(f.confidence)} confidence`}
-            </span>
+            <p className="text-caption font-medium text-muted-foreground">{fieldLabels[key]}</p>
           )}
-          {f.source === "crawl" && f.evidence && (
-            <EvidencePopover
-              field={fieldLabels[key]}
-              evidence={f.evidence}
-              confidence={f.confidence}
-            />
-          )}
+          <ConfidenceNote
+            field={fieldLabels[key]}
+            state={state}
+            confidence={f.confidence}
+            evidence={f.evidence}
+          />
         </div>
-        {control}
+        {editing ? control : <ReadValue fieldKey={key} fields={fields} />}
         {low && (
-          <FieldDescription>
+          <p className="flex items-start gap-1.5 text-caption text-muted-foreground">
+            <TriangleAlert className="mt-px size-4 shrink-0 text-warning" aria-hidden />
             We weren&apos;t sure about this. Check it before you rely on it.
-          </FieldDescription>
+          </p>
         )}
       </div>
     );
@@ -144,11 +191,11 @@ export function ProfileForm({
         <Input
           id={inputId("name")}
           value={v.name}
-          aria-invalid={Boolean(errors.name) || undefined}
-          aria-describedby={errors.name ? `${id}-name-error` : undefined}
+          aria-invalid={Boolean(shown.name) || undefined}
+          aria-describedby={shown.name ? `${id}-name-error` : undefined}
           onChange={(e) => set("name", e.target.value)}
         />
-        {errors.name && <FieldError id={`${id}-name-error`}>{errors.name}</FieldError>}
+        {shown.name && <FieldError id={`${id}-name-error`}>{shown.name}</FieldError>}
       </div>
     ),
     tagline: (
@@ -234,6 +281,7 @@ export function ProfileForm({
         removeLabel={(item) => `Remove ${item.who || "this audience"}`}
         min={2}
         max={4}
+        minNote="Keep at least 2 audiences"
         maxNote="Up to 4 audiences"
         render={(item, update) => (
           <>
@@ -300,7 +348,7 @@ export function ProfileForm({
                 aria-label={`Colour ${i + 1}`}
                 className="lg:w-40"
                 value={hex}
-                aria-invalid={Boolean(errors.colours?.[i]) || undefined}
+                aria-invalid={Boolean(shown.colours?.[i]) || undefined}
                 onChange={(e) =>
                   set(
                     "colours",
@@ -323,7 +371,7 @@ export function ProfileForm({
                 <X aria-hidden />
               </Button>
             </div>
-            {errors.colours?.[i] && <FieldError>{errors.colours[i]}</FieldError>}
+            {shown.colours?.[i] && <FieldError>{shown.colours[i]}</FieldError>}
           </div>
         ))}
         <AddButton onClick={() => set("colours", [...v.colours, "#"])}>Add colour</AddButton>
@@ -408,23 +456,181 @@ export function ProfileForm({
 
   return (
     <div className="flex min-w-0 flex-col gap-12">
-      {profileSections.map((s) => (
-        <section
-          key={s.id}
-          id={`section-${s.id}`}
-          aria-labelledby={`${id}-${s.id}`}
-          className="flex scroll-mt-20 flex-col gap-6"
-        >
-          <h2 id={`${id}-${s.id}`} className="text-title">
-            {s.title}
-          </h2>
-          {s.keys.map((key) =>
-            block(key, controls[key], single.includes(key) ? inputId(key) : undefined),
-          )}
-        </section>
-      ))}
+      {profileSections.map((s) => {
+        const editing = open.includes(s.id);
+        const blocks = s.keys.map((key) =>
+          block(key, editing, controls[key], single.includes(key) ? inputId(key) : undefined),
+        );
+        return (
+          <section
+            key={s.id}
+            id={`section-${s.id}`}
+            aria-labelledby={`${id}-${s.id}`}
+            className="flex scroll-mt-20 flex-col gap-4"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <h2 id={`${id}-${s.id}`} className="text-title">
+                {s.title}
+              </h2>
+              {editing ? (
+                <Button type="button" size="sm" onClick={() => done(s.id)}>
+                  Done
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  id={`${id}-edit-${s.id}`}
+                  variant="secondary"
+                  size="sm"
+                  aria-label={`Edit ${s.title}`}
+                  onClick={() => edit(s.id)}
+                >
+                  Edit
+                </Button>
+              )}
+            </div>
+            {editing ? (
+              <Card className="gap-6 lg:p-6">{blocks}</Card>
+            ) : (
+              <div className="flex flex-col gap-6">{blocks}</div>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
+}
+
+const none = <p className="text-body text-muted-foreground">None added yet.</p>;
+
+// A field as content: text, badges, two-line items, do and don't, swatches or the logo.
+function ReadValue({ fieldKey, fields }: { fieldKey: Key; fields: ProfileFields }) {
+  const twoLine = (items: [string, string][]) =>
+    items.length === 0 ? (
+      none
+    ) : (
+      <ul className="flex flex-col gap-3">
+        {items.map(([title, detail], i) => (
+          <li key={i} className="flex flex-col">
+            <span className="text-body font-medium">{title}</span>
+            <span className="text-body text-muted-foreground">{detail}</span>
+          </li>
+        ))}
+      </ul>
+    );
+  const badges = (items: string[]) =>
+    items.length === 0 ? (
+      none
+    ) : (
+      <ul className="flex flex-wrap gap-2">
+        {items.map((it, i) => (
+          <li key={i}>
+            <Badge>{it}</Badge>
+          </li>
+        ))}
+      </ul>
+    );
+  const lines = (items: string[], empty = none) =>
+    items.length === 0 ? (
+      empty
+    ) : (
+      <ul className="flex flex-col gap-1">
+        {items.map((it, i) => (
+          <li key={i} className="text-body">
+            {it}
+          </li>
+        ))}
+      </ul>
+    );
+  const muted = (text: string) => <p className="text-body text-muted-foreground">{text}</p>;
+
+  switch (fieldKey) {
+    case "name":
+    case "tagline":
+    case "description":
+      return <p className="text-body">{fields[fieldKey].value}</p>;
+    case "industry": {
+      const { vertical, speciality } = fields.industry.value;
+      return (
+        <p className="text-body">
+          {[industryLabel(vertical), speciality].filter(Boolean).join(", ")}
+        </p>
+      );
+    }
+    case "products":
+      return twoLine(fields.products.value.map((p) => [p.name, p.description]));
+    case "audiences":
+      return twoLine(fields.audiences.value.map((a) => [a.who, a.wants]));
+    case "offers":
+      return twoLine(fields.offers.value.map((o) => [o.what, o.when]));
+    case "usps":
+      return badges(fields.usps.value);
+    case "languages":
+      return badges(fields.languages.value);
+    case "hashtags":
+      return badges(fields.hashtags.value.split(/\s+/).filter(Boolean));
+    case "locations":
+      return lines(fields.locations.value);
+    case "competitors":
+      return lines(
+        fields.competitors.value,
+        fields.competitors.source === "manual" ? none : muted("None mentioned on the site."),
+      );
+    case "fonts":
+      return lines(fields.fonts.value, muted("No fonts found."));
+    case "tone": {
+      const t = fields.tone.value;
+      const lists = [
+        { title: "Do", items: t.dos, Icon: Check, tint: "text-success" },
+        { title: "Don't", items: t.donts, Icon: X, tint: "text-destructive" },
+      ];
+      return (
+        <div className="flex flex-col gap-4">
+          <p className="text-body">{t.words}</p>
+          <div className="grid gap-4 md:grid-cols-2">
+            {lists.map(({ title, items, Icon, tint }) => (
+              <div key={title} className="flex flex-col gap-2">
+                <p className="text-caption font-medium text-muted-foreground">{title}</p>
+                <ul className="flex flex-col gap-2">
+                  {items.map((it, i) => (
+                    <li key={i} className="flex items-start gap-2 text-body">
+                      <Icon className={cn("mt-1 size-4 shrink-0", tint)} aria-hidden />
+                      {it}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+    case "colours":
+      return (
+        <ul className="flex flex-wrap gap-4">
+          {fields.colours.value.map((hex, i) => (
+            <li key={i} className="flex flex-col items-center gap-1">
+              <span
+                aria-hidden
+                className="size-10 rounded-full ring-1 ring-border ring-inset"
+                style={{ backgroundColor: HEX.test(hex) ? hex : undefined }}
+              />
+              <span className="text-caption tabular-nums">{hex}</span>
+            </li>
+          ))}
+        </ul>
+      );
+    case "logo":
+      return (
+        <BrandMark
+          name={fields.name.value}
+          logo={fields.logo.value}
+          colour={fields.colours.value.find((c) => HEX.test(c))}
+          size={64}
+          alt={`${fields.name.value} logo`}
+        />
+      );
+  }
 }
 
 function AddButton({
@@ -499,6 +705,7 @@ function Rows<T>({
   render,
   min = 0,
   max = Infinity,
+  minNote,
   maxNote,
 }: {
   items: T[];
@@ -509,6 +716,7 @@ function Rows<T>({
   render: (item: T, update: (item: T) => void) => React.ReactNode;
   min?: number;
   max?: number;
+  minNote?: string;
   maxNote?: string;
 }) {
   return (
@@ -518,16 +726,18 @@ function Rows<T>({
           <div className="grid min-w-0 flex-1 gap-2 lg:grid-cols-2">
             {render(item, (next) => onChange(items.map((x, j) => (j === i ? next : x))))}
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={removeLabel(item)}
-            disabled={items.length <= min}
-            onClick={() => onChange(items.filter((_, j) => j !== i))}
-          >
-            <X aria-hidden />
-          </Button>
+          <DisabledReason reason={items.length <= min ? minNote : undefined}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={removeLabel(item)}
+              disabled={items.length <= min}
+              onClick={() => onChange(items.filter((_, j) => j !== i))}
+            >
+              <X aria-hidden />
+            </Button>
+          </DisabledReason>
         </div>
       ))}
       <div className="flex flex-wrap items-center gap-2">

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Camera, CircleCheck } from "lucide-react";
+import { CircleCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -10,6 +10,7 @@ import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/toast";
+import { shotIcons, type Shot } from "./types";
 
 export type SentRequest = { email: string; pin: string | null; token: string };
 
@@ -30,7 +31,7 @@ export function PhotoRequestForm({
 }: {
   brandId: string;
   defaultEmail: string;
-  shots: string[];
+  shots: Shot[];
   pin: string;
   expires: string; // display date, "29 Oct 2026"
   basePath: string;
@@ -129,12 +130,15 @@ export function PhotoRequestForm({
       <Card className="lg:p-4">
         <h3 className="text-headline">What we&apos;ll ask for</h3>
         <ul className="flex flex-col gap-2">
-          {shots.map((s) => (
-            <li key={s} className="flex items-center gap-2 text-body">
-              <Camera className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              {s}
-            </li>
-          ))}
+          {shots.map((s) => {
+            const Icon = shotIcons[s.icon];
+            return (
+              <li key={s.text} className="flex items-center gap-2 text-body">
+                <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                {s.text}
+              </li>
+            );
+          })}
         </ul>
       </Card>
       {footer(

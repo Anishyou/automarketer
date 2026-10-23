@@ -23,7 +23,7 @@ import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { AssetPreview } from "./asset-tile";
+import { AssetPreview, displayName } from "./asset-tile";
 import { formatSize, sourceLabels, typeLabels, type Asset } from "./types";
 
 const day = (iso: string, f = "d MMM") => formatInTimeZone(iso, "Europe/London", f);
@@ -34,7 +34,7 @@ function rightsNote(a: Asset) {
   if (a.source === "uploaded") return `Uploaded by ${a.addedBy} on ${day(a.addedAt)}.`;
   if (a.source === "generated")
     return `Made with AI on ${day(a.addedAt)}. It's labelled as AI where platforms support it.`;
-  return `From ${a.origin} · Rights confirmed by ${a.confirmedBy}`;
+  return `From ${a.origin}. Rights confirmed by ${a.confirmedBy}.`;
 }
 
 // Everything about one asset: alt text, crops, details, versions and rights (FR-C2, FR-C3, FR-C4).
@@ -72,21 +72,28 @@ export function AssetSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
+      <SheetContent
+        aria-describedby={undefined}
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="gap-6 lg:max-w-[480px]"
+      >
         {asset && (
           <>
-            <SheetHeader>
-              <SheetTitle className="break-all">{asset.name}</SheetTitle>
-            </SheetHeader>
             <div className="flex flex-col gap-2">
-              <AssetPreview asset={asset} className="max-h-80 min-h-40 w-full rounded-lg bg-card" />
+              <AssetPreview
+                asset={asset}
+                className="max-h-80 min-h-40 w-full rounded-lg bg-card object-contain"
+              />
               {asset.type === "video" && (
                 <p className="text-caption text-muted-foreground">
                   Video preview isn&apos;t in the prototype.
                 </p>
               )}
             </div>
-            <div className="flex flex-wrap gap-2">
+            <SheetHeader>
+              <SheetTitle className="break-words">{displayName(asset)}</SheetTitle>
+            </SheetHeader>
+            <div className="-mt-3 flex flex-wrap gap-2">
               <Badge>{sourceLabels[asset.source]}</Badge>
               {asset.source === "generated" && (
                 <Badge>
@@ -167,7 +174,7 @@ export function AssetSheet({
                       <img
                         src={asset.src!}
                         alt=""
-                        className="w-full rounded-sm object-cover"
+                        className="w-full rounded-md object-cover"
                         style={{
                           aspectRatio: ratio.replace(":", " / "),
                           objectPosition: `${asset.focal.x}% ${asset.focal.y}%`,
@@ -191,6 +198,8 @@ export function AssetSheet({
                     <dd className="tabular-nums">{`${asset.width} × ${asset.height}`}</dd>
                   </>
                 )}
+                <dt className="text-muted-foreground">Name</dt>
+                <dd className="break-all">{asset.name}</dd>
                 <dt className="text-muted-foreground">File size</dt>
                 <dd className="tabular-nums">{formatSize(asset.size)}</dd>
                 <dt className="text-muted-foreground">Type</dt>
@@ -215,7 +224,7 @@ export function AssetSheet({
                         <span
                           key={c}
                           title={c}
-                          className="size-6 rounded-sm border border-border"
+                          className="size-6 rounded-full ring-1 ring-border ring-inset"
                           style={{ background: c }}
                         />
                       ))}
@@ -233,10 +242,11 @@ export function AssetSheet({
                   .reverse()
                   .map((v) => (
                     <li key={v.i} className="flex min-h-11 items-center justify-between gap-2">
-                      <span className="text-body">
-                        {v.i === 0
-                          ? `Original · ${day(v.at)}`
-                          : `${versionName(v.i)} · ${v.label} · ${day(v.at)}`}
+                      <span className="flex flex-col">
+                        <span className="text-body font-medium">{versionName(v.i)}</span>
+                        <span className="text-caption text-muted-foreground">
+                          {v.i === 0 ? day(v.at) : `${v.label}, ${day(v.at)}`}
+                        </span>
                       </span>
                       {v.i === current ? (
                         <Badge>Current</Badge>

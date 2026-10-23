@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -17,6 +18,9 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { DisabledReason } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import {
   platforms,
   type Cadence,
@@ -34,20 +38,20 @@ const objectives: { value: Objective; label: string; caption: string }[] = [
   { value: "leads", label: "Leads", caption: "Get enquiries you can follow up." },
   { value: "sales", label: "Sales", caption: "Sell products online." },
 ];
-const days: { value: Day; label: string }[] = [
-  { value: "mon", label: "Mon" },
-  { value: "tue", label: "Tue" },
-  { value: "wed", label: "Wed" },
-  { value: "thu", label: "Thu" },
-  { value: "fri", label: "Fri" },
-  { value: "sat", label: "Sat" },
-  { value: "sun", label: "Sun" },
+const days: { value: Day; label: string; name: string }[] = [
+  { value: "mon", label: "Mon", name: "Monday" },
+  { value: "tue", label: "Tue", name: "Tuesday" },
+  { value: "wed", label: "Wed", name: "Wednesday" },
+  { value: "thu", label: "Thu", name: "Thursday" },
+  { value: "fri", label: "Fri", name: "Friday" },
+  { value: "sat", label: "Sat", name: "Saturday" },
+  { value: "sun", label: "Sun", name: "Sunday" },
 ];
 const times = Array.from({ length: 16 }, (_, i) => `${String(i + 7).padStart(2, "0")}:00`);
 const mixes = [
-  { key: "images", label: "Images" },
-  { key: "carousels", label: "Carousels" },
-  { key: "videos", label: "Videos" },
+  { key: "images", label: "Images", fill: "bg-chart-1" },
+  { key: "carousels", label: "Carousels", fill: "bg-chart-2" },
+  { key: "videos", label: "Videos", fill: "bg-chart-4" },
 ] as const;
 const newCadence: Cadence = { perWeek: 2, auto: true, days: [], time: "18:00" };
 
@@ -80,6 +84,17 @@ export function strategyErrors(s: Strategy): StrategyErrors {
 }
 export const hasStrategyErrors = (e: StrategyErrors) => Object.values(e).some(Boolean);
 
+// "16 posts every 4 weeks on Instagram, Facebook and Google Business."
+export function planSummary(s: Strategy) {
+  const chosen = platforms.filter((p) => s.cadence[p.id]);
+  if (chosen.length === 0) return "Pick a platform to see your plan.";
+  const posts = chosen.reduce((n, p) => n + s.cadence[p.id]!.perWeek * 4, 0);
+  const names = chosen.map((p) => p.short);
+  const list =
+    names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return `${posts} posts every 4 weeks on ${list}.`;
+}
+
 function CheckRow({
   id,
   label,
@@ -101,8 +116,9 @@ function CheckRow({
   );
 }
 
-// Goal, platforms with cadence, pillars, language, content mix and autopilot (FR-D1, FR-D2).
-// Controlled; the screen or wizard step owns saving and passes errors after a submit.
+// Goal, platforms with cadence, pillars, language, content mix and autopilot (FR-D1, FR-D2),
+// under a live one-line summary of the plan. Controlled; the screen or wizard step owns saving
+// and passes errors after a submit.
 export function StrategyForm({
   value,
   errors,
@@ -125,121 +141,141 @@ export function StrategyForm({
   };
   const setPillar = (i: number, name: string, angles = value.pillars[i].angles) =>
     set({ pillars: value.pillars.map((p, j) => (j === i ? { name, angles } : p)) });
-  const objective = objectives.find((o) => o.value === value.objective)!;
   const total = mixTotal(value);
 
   return (
     <div className="flex min-w-0 flex-col gap-12">
+      <p aria-live="polite" className="text-headline font-normal">
+        {planSummary(value)}
+      </p>
+
       <section className="flex flex-col gap-4">
         <h2 className="text-title">Goal</h2>
-        <div className="flex max-w-sm flex-col gap-2">
-          <Label htmlFor={`${id}-goal`}>Main goal</Label>
-          <Select value={value.objective} onValueChange={(v) => set({ objective: v as Objective })}>
-            <SelectTrigger id={`${id}-goal`} aria-describedby={`${id}-goal-caption`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {objectives.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldDescription id={`${id}-goal-caption`}>{objective.caption}</FieldDescription>
-        </div>
+        <RadioGroup
+          aria-label="Main goal"
+          value={value.objective}
+          onValueChange={(v) => set({ objective: v as Objective })}
+          className="md:grid-cols-2 lg:grid-cols-3"
+        >
+          {objectives.map((o) => (
+            <RadioGroupItem key={o.value} value={o.value} title={o.label} description={o.caption} />
+          ))}
+        </RadioGroup>
       </section>
 
       <section className="flex flex-col gap-4">
         <h2 className="text-title">Platforms</h2>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-3">
           {platforms.map((p) => {
             const cadence = value.cadence[p.id];
-            return (
-              <div key={p.id} className="flex flex-col gap-2">
-                <CheckRow
-                  id={`${id}-${p.id}`}
-                  label={p.name}
-                  checked={Boolean(cadence)}
-                  onChange={(on) => togglePlatform(p.id, on)}
-                />
+            const row = (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="flex min-h-11 flex-1 items-center gap-3">
+                  <Checkbox
+                    id={`${id}-${p.id}`}
+                    checked={Boolean(cadence)}
+                    onCheckedChange={(c) => togglePlatform(p.id, c === true)}
+                  />
+                  <span
+                    aria-hidden
+                    className="flex size-10 shrink-0 items-center justify-center rounded-md bg-secondary"
+                  >
+                    <p.Icon className="size-5" />
+                  </span>
+                  <Label htmlFor={`${id}-${p.id}`} className="text-body font-medium">
+                    {p.name}
+                  </Label>
+                </div>
                 {cadence && (
-                  <Card className="gap-3 bg-background p-4 lg:p-4">
-                    <div className="flex max-w-sm flex-col gap-2">
-                      <Label htmlFor={`${id}-${p.id}-per-week`}>Posts per week</Label>
-                      <Select
-                        value={String(cadence.perWeek)}
-                        onValueChange={(v) => setCadence(p.id, { perWeek: Number(v) })}
+                  <div className="flex items-center gap-2">
+                    <Label htmlFor={`${id}-${p.id}-per-week`} className="text-body font-normal">
+                      Posts per week
+                    </Label>
+                    <Select
+                      value={String(cadence.perWeek)}
+                      onValueChange={(v) => setCadence(p.id, { perWeek: Number(v) })}
+                    >
+                      <SelectTrigger
+                        id={`${id}-${p.id}-per-week`}
+                        aria-describedby={`${id}-${p.id}-name`}
+                        className="w-20"
                       >
-                        <SelectTrigger
-                          id={`${id}-${p.id}-per-week`}
-                          aria-describedby={`${id}-${p.id}-name`}
-                        >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                          <SelectItem key={n} value={String(n)}>
+                            {n}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <span id={`${id}-${p.id}-name`} className="sr-only">
+                      {p.name}
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+            if (!cadence) return <div key={p.id}>{row}</div>;
+            return (
+              <Card key={p.id} className="gap-3 p-4 lg:p-4">
+                {row}
+                <div className="flex min-h-11 items-center gap-3">
+                  <Switch
+                    id={`${id}-${p.id}-auto`}
+                    checked={cadence.auto}
+                    onCheckedChange={(auto) => setCadence(p.id, { auto })}
+                  />
+                  <Label htmlFor={`${id}-${p.id}-auto`} className="text-body font-normal">
+                    Let AutoMarketer pick days and times
+                  </Label>
+                </div>
+                {!cadence.auto && (
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-end">
+                    <div className="flex min-w-0 flex-col gap-2">
+                      <span id={`${id}-${p.id}-days`} className="text-caption font-medium">
+                        Days
+                      </span>
+                      <ToggleGroup
+                        type="multiple"
+                        aria-labelledby={`${id}-${p.id}-days`}
+                        value={cadence.days}
+                        onValueChange={(v) =>
+                          setCadence(p.id, {
+                            days: days.map((d) => d.value).filter((d) => v.includes(d)),
+                          })
+                        }
+                      >
+                        {days.map((d) => (
+                          <ToggleGroupItem key={d.value} value={d.value} aria-label={d.name}>
+                            {d.label}
+                          </ToggleGroupItem>
+                        ))}
+                      </ToggleGroup>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor={`${id}-${p.id}-time`}>Time</Label>
+                      <Select
+                        value={cadence.time}
+                        onValueChange={(time) => setCadence(p.id, { time })}
+                      >
+                        <SelectTrigger id={`${id}-${p.id}-time`} className="w-28 tabular-nums">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-                            <SelectItem key={n} value={String(n)}>
-                              {n}
+                          {times.map((t) => (
+                            <SelectItem key={t} value={t}>
+                              {t}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
-                      <span id={`${id}-${p.id}-name`} className="sr-only">
-                        {p.name}
-                      </span>
                     </div>
-                    <CheckRow
-                      id={`${id}-${p.id}-auto`}
-                      label="Let AutoMarketer pick days and times"
-                      checked={cadence.auto}
-                      onChange={(auto) => setCadence(p.id, { auto })}
-                    />
-                    {!cadence.auto && (
-                      <>
-                        <div className="grid grid-cols-2 gap-x-4 lg:grid-cols-4">
-                          {days.map((d) => (
-                            <CheckRow
-                              key={d.value}
-                              id={`${id}-${p.id}-${d.value}`}
-                              label={d.label}
-                              checked={cadence.days.includes(d.value)}
-                              onChange={(on) =>
-                                setCadence(p.id, {
-                                  days: on
-                                    ? days
-                                        .map((x) => x.value)
-                                        .filter((x) => x === d.value || cadence.days.includes(x))
-                                    : cadence.days.filter((x) => x !== d.value),
-                                })
-                              }
-                            />
-                          ))}
-                        </div>
-                        {errors.days?.[p.id] && <FieldError>{errors.days[p.id]}</FieldError>}
-                        <div className="flex max-w-sm flex-col gap-2">
-                          <Label htmlFor={`${id}-${p.id}-time`}>Time</Label>
-                          <Select
-                            value={cadence.time}
-                            onValueChange={(time) => setCadence(p.id, { time })}
-                          >
-                            <SelectTrigger id={`${id}-${p.id}-time`}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {times.map((t) => (
-                                <SelectItem key={t} value={t}>
-                                  {t}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </>
-                    )}
-                  </Card>
+                  </div>
                 )}
-              </div>
+                {errors.days?.[p.id] && <FieldError>{errors.days[p.id]}</FieldError>}
+              </Card>
             );
           })}
         </div>
@@ -247,76 +283,84 @@ export function StrategyForm({
       </section>
 
       <section className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-title">Content pillars</h2>
-          <p className="text-caption text-muted-foreground">
-            4 to 6 themes your posts rotate through.
-          </p>
-        </div>
-        {value.pillars.map((pillar, i) => (
-          <Card key={i} className="gap-3 lg:p-4">
-            <div className="flex items-end gap-2">
-              <div className="flex min-w-0 flex-1 flex-col gap-2">
-                <Label htmlFor={`${id}-pillar-${i}`}>Pillar name</Label>
-                <Input
-                  id={`${id}-pillar-${i}`}
-                  value={pillar.name}
-                  aria-invalid={Boolean(errors.pillars?.[i]) || undefined}
-                  onChange={(e) => setPillar(i, e.target.value)}
-                />
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={`Remove ${pillar.name || "this pillar"}`}
-                disabled={value.pillars.length <= 4}
-                onClick={() => set({ pillars: value.pillars.filter((_, j) => j !== i) })}
-              >
-                <X aria-hidden />
-              </Button>
-            </div>
-            {errors.pillars?.[i] && <FieldError>{errors.pillars[i]}</FieldError>}
-            {pillar.angles.map((angle, k) => (
-              <div key={k} className="flex flex-col gap-2">
-                <Label htmlFor={`${id}-pillar-${i}-angle-${k}`} className="text-muted-foreground">
-                  Example angle
-                </Label>
-                <Input
-                  id={`${id}-pillar-${i}-angle-${k}`}
-                  value={angle}
-                  onChange={(e) =>
-                    setPillar(
-                      i,
-                      pillar.name,
-                      pillar.angles.map((a, j) => (j === k ? e.target.value : a)),
-                    )
-                  }
-                />
-              </div>
-            ))}
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-baseline gap-3">
+            <h2 className="text-title">Content pillars</h2>
+            <span className="text-caption text-muted-foreground">4 to 6</span>
+          </div>
+          <DisabledReason reason={value.pillars.length >= 6 ? "Up to 6 pillars" : undefined}>
             <Button
               type="button"
               variant="secondary"
               size="sm"
-              className="w-fit"
-              onClick={() => setPillar(i, pillar.name, [...pillar.angles, ""])}
+              disabled={value.pillars.length >= 6}
+              onClick={() => set({ pillars: [...value.pillars, { name: "", angles: [""] }] })}
             >
               <Plus aria-hidden />
-              Add angle
+              Add pillar
             </Button>
-          </Card>
-        ))}
-        <Button
-          type="button"
-          variant="secondary"
-          className="w-fit"
-          disabled={value.pillars.length >= 6}
-          onClick={() => set({ pillars: [...value.pillars, { name: "", angles: [""] }] })}
-        >
-          <Plus aria-hidden />
-          Add pillar
-        </Button>
+          </DisabledReason>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          {value.pillars.map((pillar, i) => (
+            <Card key={i} className="gap-3 p-4 lg:p-4">
+              <div className="flex items-end gap-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <Label htmlFor={`${id}-pillar-${i}`}>Pillar name</Label>
+                  <Input
+                    id={`${id}-pillar-${i}`}
+                    value={pillar.name}
+                    aria-invalid={Boolean(errors.pillars?.[i]) || undefined}
+                    onChange={(e) => setPillar(i, e.target.value)}
+                  />
+                </div>
+                <DisabledReason
+                  reason={value.pillars.length <= 4 ? "Keep at least 4 pillars" : undefined}
+                >
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Remove ${pillar.name || "this pillar"}`}
+                    disabled={value.pillars.length <= 4}
+                    onClick={() => set({ pillars: value.pillars.filter((_, j) => j !== i) })}
+                  >
+                    <X aria-hidden />
+                  </Button>
+                </DisabledReason>
+              </div>
+              {errors.pillars?.[i] && <FieldError>{errors.pillars[i]}</FieldError>}
+              {pillar.angles.map((angle, k) => (
+                <div key={k} className="flex flex-col gap-2">
+                  <Label htmlFor={`${id}-pillar-${i}-angle-${k}`} className="text-muted-foreground">
+                    Example angle
+                  </Label>
+                  <Input
+                    id={`${id}-pillar-${i}-angle-${k}`}
+                    value={angle}
+                    onChange={(e) =>
+                      setPillar(
+                        i,
+                        pillar.name,
+                        pillar.angles.map((a, j) => (j === k ? e.target.value : a)),
+                      )
+                    }
+                  />
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="w-fit"
+                onClick={() => setPillar(i, pillar.name, [...pillar.angles, ""])}
+              >
+                <Plus aria-hidden />
+                Add angle
+              </Button>
+            </Card>
+          ))}
+        </div>
       </section>
 
       <section className="flex flex-col gap-4">
@@ -339,7 +383,25 @@ export function StrategyForm({
 
       <section className="flex flex-col gap-4">
         <h2 className="text-title">Content mix</h2>
-        <div className="grid max-w-md grid-cols-3 gap-4">
+        {/* Each segment is named in the legend, so colour is never the only cue. */}
+        <div aria-hidden className="flex h-6 gap-0.5 overflow-hidden rounded-full bg-secondary">
+          {mixes.map((m) => (
+            <div
+              key={m.key}
+              className={cn(m.fill, "transition-[width] duration-(--duration-base)")}
+              style={{ width: `${(value.mix[m.key] / Math.max(total, 100)) * 100}%` }}
+            />
+          ))}
+        </div>
+        <ul className="flex flex-wrap gap-x-6 gap-y-1 text-caption">
+          {mixes.map((m) => (
+            <li key={m.key} className="flex items-center gap-2 tabular-nums">
+              <span aria-hidden className={cn("size-2.5 rounded-full", m.fill)} />
+              {`${m.label} ${value.mix[m.key]} %`}
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap items-end gap-4">
           {mixes.map((m) => (
             <div key={m.key} className="flex flex-col gap-2">
               <Label htmlFor={`${id}-mix-${m.key}`}>{m.label}</Label>
@@ -350,7 +412,7 @@ export function StrategyForm({
                   inputMode="numeric"
                   min={0}
                   max={100}
-                  className="tabular-nums"
+                  className="w-20 tabular-nums"
                   aria-invalid={Boolean(errors.mix) || undefined}
                   value={value.mix[m.key]}
                   onChange={(e) =>
@@ -363,31 +425,32 @@ export function StrategyForm({
               </div>
             </div>
           ))}
+          <p className="pb-2.5 text-caption text-muted-foreground tabular-nums">{`Total ${total} %`}</p>
         </div>
-        <p className="text-caption text-muted-foreground tabular-nums">{`Total ${total} %`}</p>
         {errors.mix && <FieldError>{errors.mix}</FieldError>}
       </section>
 
       <section className="flex flex-col gap-4">
         <h2 className="text-title">Autopilot</h2>
-        <div className="flex max-w-xl items-start gap-3">
-          <Switch
-            id={`${id}-autopilot`}
-            className="mt-0.5"
-            checked={value.autopilot}
-            aria-describedby={`${id}-autopilot-help`}
-            onCheckedChange={(autopilot) => {
-              set({ autopilot });
-              show({ title: autopilot ? "Autopilot on" : "Autopilot off" });
-            }}
-          />
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-autopilot`}>Autopilot</Label>
-            <FieldDescription id={`${id}-autopilot-help`}>
-              Plan new posts every Monday so there are always 2 weeks ahead. You still approve every
-              post.
-            </FieldDescription>
+        <div className="flex max-w-xl flex-col gap-2">
+          <div className="flex min-h-11 items-center gap-3">
+            <Switch
+              id={`${id}-autopilot`}
+              checked={value.autopilot}
+              aria-describedby={`${id}-autopilot-help`}
+              onCheckedChange={(autopilot) => {
+                set({ autopilot });
+                show({ title: autopilot ? "Autopilot on" : "Autopilot off" });
+              }}
+            />
+            <Label htmlFor={`${id}-autopilot`} className="text-body font-normal">
+              Post without asking me
+            </Label>
           </div>
+          <FieldDescription id={`${id}-autopilot-help`}>
+            When this is on, planned posts go out without waiting for your approval. It stays off
+            until you turn it on.
+          </FieldDescription>
         </div>
       </section>
     </div>
