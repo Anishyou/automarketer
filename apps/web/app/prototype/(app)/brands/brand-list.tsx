@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
-import { BrandCard, BrandRow, type BrandCardBrand } from "@/components/brand/brand-card";
+import { BrandRow, FeedRow, type BrandCardBrand } from "@/components/brand/brand-card";
 import { PrototypeShow, PrototypeStates } from "@/components/prototype/prototype-states";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
@@ -140,7 +140,7 @@ export function BrandList({
                 {count(matches.length)}
               </p>
               <TabsList aria-label="View">
-                <TabsTrigger value="grid">Grid</TabsTrigger>
+                <TabsTrigger value="grid">Wall</TabsTrigger>
                 <TabsTrigger value="list">List</TabsTrigger>
               </TabsList>
             </div>
@@ -154,15 +154,17 @@ export function BrandList({
             </div>
           ) : (
             <>
-              <TabsContent value="grid" className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {matches.map((b) => (
-                  <BrandCard
-                    key={b.id}
-                    brand={b}
-                    workspaceName={workspaces[b.workspaceId]}
-                    basePath="/prototype"
-                  />
-                ))}
+              <TabsContent value="grid">
+                <ul>
+                  {matches.map((b) => (
+                    <FeedRow
+                      key={b.id}
+                      brand={b}
+                      workspaceName={workspaces[b.workspaceId]}
+                      basePath="/prototype"
+                    />
+                  ))}
+                </ul>
               </TabsContent>
               <TabsContent value="list" className="flex flex-col gap-8">
                 {groups.map((g) => (

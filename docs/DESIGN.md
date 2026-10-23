@@ -1,5 +1,7 @@
 # AutoMarketer design system
 
+> Direction: **Feed wall** (chosen 23 Oct 2026). Photo-first: brands show as rows of their upcoming posts; quiet white chrome with an 88 px icon rail; one cobalt action colour (`--primary`); type is Schibsted Grotesk (self-hosted, `public/fonts/`). Mock photos are real (`public/mock/assets/CREDITS.md`).
+
 Binding for every web change (see `CLAUDE.md` and `docs/PRODUCT.md` §12). The living version is
 the styleguide at `/prototype/styleguide`; this file and `apps/web/app/globals.css` must agree.
 Design jobs (D2–D4) append their screens under [Screens](#screens).
@@ -44,45 +46,45 @@ Naming trap: shadcn's `--accent` is the neutral hover/selected surface. The bran
 
 | Token | Light | Dark | Used for |
 |---|---|---|---|
-| `--background` | `#FFFFFF` | `#000000` | page, top bar, tab bar, input fill |
-| `--foreground` | `#1D1D1F` | `#F5F5F7` | body text, headings, icons; selected chip fill |
-| `--card` | `#F5F5F7` | `#1C1C1E` | content panels (Card, brand sheet, tiles), sidebar |
-| `--card-foreground` | `#1D1D1F` | `#F5F5F7` | text on card |
-| `--popover` | `#FFFFFF` | `#2C2C2E` | Popover, DropdownMenu, Select, Dialog, Sheet, Toast, badges on photos |
-| `--popover-foreground` | `#1D1D1F` | `#F5F5F7` | text on popover |
-| `--primary` | `#0066CC` | `#0071E3` | accent fill: primary Button, Progress, Switch on, Checkbox on, selected choice card border, current step disc, BrandNav bar |
+| `--background` | `#FFFFFF` | `#0F1115` | page, top bar, tab bar, input fill |
+| `--foreground` | `#14161A` | `#ECEEF2` | body text, headings, icons; selected chip fill |
+| `--card` | `#F6F7F9` | `#171A20` | content panels (Card, brand sheet, tiles), sidebar |
+| `--card-foreground` | `#14161A` | `#ECEEF2` | text on card |
+| `--popover` | `#FFFFFF` | `#1D2027` | Popover, DropdownMenu, Select, Dialog, Sheet, Toast, badges on photos |
+| `--popover-foreground` | `#14161A` | `#ECEEF2` | text on popover |
+| `--primary` | `#2448FF` | `#3D5CFF` | accent fill: primary Button, Progress, Switch on, Checkbox on, selected choice card border, current step disc, BrandNav bar |
 | `--primary-foreground` | `#FFFFFF` | `#FFFFFF` | text and icons on `--primary` |
-| `--primary-subtle` | `#E8F1FB` | `#0A2540` | accent Badge, info Banner, current sidebar item |
-| `--link` | `#0066CC` | `#409CFF` | accent text: links, problem links on brand cards, current sidebar and tab-bar item |
-| `--secondary` | `#E8E8ED` | `#3A3A3C` | secondary Button, Tabs track, chips off, Skeleton, Progress track, neutral Badge, monogram without a colour |
-| `--secondary-foreground` | `#1D1D1F` | `#F5F5F7` | text on secondary |
-| `--muted` | `#F5F5F7` | `#1C1C1E` | quiet fills (same as card) |
-| `--muted-foreground` | `#636366` | `#AEAEB2` | secondary text, helper text, placeholders, inactive tab-bar items |
-| `--accent` | `#E8E8ED` | `#3A3A3C` | hover/selected surface: menu item highlight, ghost hover, row hover |
-| `--accent-foreground` | `#1D1D1F` | `#F5F5F7` | text on accent |
+| `--primary-subtle` | `#EEF1FF` | `#1A2350` | accent Badge, info Banner, current sidebar item |
+| `--link` | `#2448FF` | `#8EA2FF` | accent text: links, problem links on brand cards, current sidebar and tab-bar item |
+| `--secondary` | `#F2F3F5` | `#232730` | secondary Button, Tabs track, chips off, Skeleton, Progress track, neutral Badge, monogram without a colour |
+| `--secondary-foreground` | `#14161A` | `#ECEEF2` | text on secondary |
+| `--muted` | `#F6F7F9` | `#171A20` | quiet fills (same as card) |
+| `--muted-foreground` | `#5F6571` | `#9AA0AB` | secondary text, helper text, placeholders, inactive tab-bar items |
+| `--accent` | `#F2F3F5` | `#232730` | hover/selected surface: menu item highlight, ghost hover, row hover |
+| `--accent-foreground` | `#14161A` | `#ECEEF2` | text on accent |
 | `--destructive` | `#D70015` | `#FF6961` | danger text and icons, invalid borders, error text |
 | `--destructive-subtle` | `#FCE8EA` | `#3A1214` | destructive Button fill, danger Badge and Banner, removed diff lines |
-| `--success` | `#1E7B34` | `#30D158` | success text and icons |
-| `--success-subtle` | `#E8F5EC` | `#0F2E19` | success Badge, added diff lines |
-| `--warning` | `#B25000` | `#FF9F0A` | warning text and icons, the "needs a look" dot |
-| `--warning-subtle` | `#FDF0E3` | `#33240A` | warning Badge, warning Banner |
-| `--border` | `#E8E8ED` | `#38383A` | separators, bar hairlines, popover edges, the inset ring on brand colours |
-| `--input` | `#86868B` | `#7C7C80` | control borders: Input, Textarea, Select, Checkbox off, Switch off, choice card off, upcoming step disc |
-| `--ring` | `#0066CC` | `#0A84FF` | focus ring |
+| `--success` | `#0E7A57` | `#30D158` | success text and icons |
+| `--success-subtle` | `#E7F6EF` | `#0F2E19` | success Badge, added diff lines |
+| `--warning` | `#B4400F` | `#FF9F0A` | warning text and icons, the "needs a look" dot |
+| `--warning-subtle` | `#FFF1EA` | `#33240A` | warning Badge, warning Banner |
+| `--border` | `#ECEEF1` | `#262A33` | separators, bar hairlines, popover edges, the inset ring on brand colours |
+| `--input` | `#858B96` | `#6B717D` | control borders: Input, Textarea, Select, Checkbox off, Switch off, choice card off, upcoming step disc |
+| `--ring` | `#2448FF` | `#6D86FF` | focus ring |
 | `--scrim` | `#0000004D` | `#00000099` | backdrop behind Dialog, AlertDialog, Sheet |
-| `--chart-1` | `#0066CC` | `#0A84FF` | content mix bar: images (first use; D4 owns data-viz) |
-| `--chart-2` | `#636366` | `#AEAEB2` | content mix bar: carousels |
+| `--chart-1` | `#2448FF` | `#6D86FF` | content mix bar: images (first use; D4 owns data-viz) |
+| `--chart-2` | `#5F6571` | `#9AA0AB` | content mix bar: carousels |
 | `--chart-3` | `#86868B` | `#7C7C80` | reserved for D4 |
 | `--chart-4` | `#AEAEB2` | `#636366` | content mix bar: videos |
 | `--chart-5` | `#D2D2D7` | `#48484A` | reserved for D4 |
-| `--sidebar` | `#F5F5F7` | `#1C1C1E` | sidebar surface (= card) |
-| `--sidebar-foreground` | `#1D1D1F` | `#F5F5F7` | sidebar text |
-| `--sidebar-primary` | `#0066CC` | `#0071E3` | (= primary) |
+| `--sidebar` | `#FFFFFF` | `#0F1115` | sidebar surface (= card) |
+| `--sidebar-foreground` | `#14161A` | `#ECEEF2` | sidebar text |
+| `--sidebar-primary` | `#2448FF` | `#3D5CFF` | (= primary) |
 | `--sidebar-primary-foreground` | `#FFFFFF` | `#FFFFFF` | (= primary-foreground) |
-| `--sidebar-accent` | `#E8E8ED` | `#3A3A3C` | (= accent) |
-| `--sidebar-accent-foreground` | `#1D1D1F` | `#F5F5F7` | (= accent-foreground) |
-| `--sidebar-border` | `#E8E8ED` | `#38383A` | (= border) |
-| `--sidebar-ring` | `#0066CC` | `#0A84FF` | (= ring) |
+| `--sidebar-accent` | `#EEF1FF` | `#1A2350` | (= accent) |
+| `--sidebar-accent-foreground` | `#2448FF` | `#8EA2FF` | (= accent-foreground) |
+| `--sidebar-border` | `#ECEEF1` | `#262A33` | (= border) |
+| `--sidebar-ring` | `#2448FF` | `#6D86FF` | (= ring) |
 | `--on-brand-light` | `#FFFFFF` | `#FFFFFF` | initials on a dark brand colour (BrandMark monogram) |
 | `--on-brand-dark` | `#000000` | `#000000` | initials on a light brand colour |
 

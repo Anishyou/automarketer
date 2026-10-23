@@ -104,8 +104,9 @@ describe("FR-M1 ac3 brand list renders inside the shell", () => {
     const side = document.querySelector<HTMLElement>('[data-slot="sidebar-nav"]')!;
     const current = within(side).getByRole("link", { name: "Brands" });
     expect(current).toHaveAttribute("aria-current", "page");
-    expect(current.className).toMatch(/bg-primary-subtle/);
-    expect(current.className).toMatch(/text-link/);
+    // The rail tints the current item's icon tile and its label.
+    expect(current.className).toMatch(/text-sidebar-accent-foreground/);
+    expect(current.innerHTML).toMatch(/bg-sidebar-accent/);
 
     const switcher = screen.getByRole("button", { name: /Switch brand, current:/ });
     // Nori Kitchen has a logo file; the menu shows Fresh Start as a monogram.
@@ -133,7 +134,7 @@ describe("FR-M1 ac12 brand list cards", () => {
     ]);
     expect(main().getAllByText("3 brands").length).toBeGreaterThanOrEqual(1);
     expect(main().getByRole("textbox", { name: "Search brands" })).toBeInTheDocument();
-    expect(main().getByRole("tab", { name: "Grid" })).toHaveAttribute("aria-selected", "true");
+    expect(main().getByRole("tab", { name: "Wall" })).toHaveAttribute("aria-selected", "true");
     expect(main().getByRole("tab", { name: "List" })).toBeInTheDocument();
   });
 
@@ -147,7 +148,10 @@ describe("FR-M1 ac12 brand list cards", () => {
     expect(photosIn(cardOf("Pulse Club"))).toHaveLength(2);
     const fresh = cardOf("Fresh Start");
     expect(photosIn(fresh)).toHaveLength(0);
-    expect(within(fresh).getByText("No photos yet")).toBeInTheDocument();
+    expect(within(fresh).getByRole("link", { name: "Add photos" })).toHaveAttribute(
+      "href",
+      "/prototype/brands/fresh-start/assets",
+    );
   });
 
   test("ac12_cards_show_next_post_needs_review_and_health_as_three_plain_rows", async () => {
@@ -173,12 +177,12 @@ describe("FR-M1 ac12 brand list cards", () => {
     expect(screen.getByRole("main").textContent).not.toContain("·");
   });
 
-  test("ac12_only_a_problem_is_blue_on_a_card", async () => {
+  test("ac12_only_what_needs_you_is_blue_on_a_row", async () => {
     await mount();
-    for (const name of ["Reconnect LinkedIn", "Plan posts", "Connect accounts"]) {
+    for (const name of ["Reconnect LinkedIn", "Plan posts", "Connect accounts", "2 to review"]) {
       expect(main().getByRole("link", { name }).className, name).toMatch(/text-link/);
     }
-    for (const name of [/Next post Sat 24 Oct/, "2 to review", "1 to review", "Nori Kitchen"]) {
+    for (const name of [/Next post Sat 24 Oct/, "Nori Kitchen"]) {
       expect(main().getByRole("link", { name }).className, String(name)).not.toMatch(/text-link/);
     }
   });
@@ -268,7 +272,7 @@ describe("FR-M1 ac12 brand list states", () => {
       await main().findByRole("heading", { level: 2, name: "Sato Hospitality" }),
     ).toBeVisible();
     expect(cardLinks()).toHaveLength(3);
-    fireEvent.mouseDown(main().getByRole("tab", { name: "Grid" }));
+    fireEvent.mouseDown(main().getByRole("tab", { name: "Wall" }));
     await waitFor(() =>
       expect(main().queryByRole("heading", { level: 2, name: "Sato Hospitality" })).toBeNull(),
     );

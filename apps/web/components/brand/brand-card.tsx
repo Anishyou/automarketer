@@ -204,6 +204,125 @@ export function BrandCard({
   );
 }
 
+const WALL_TILES = 6;
+
+// The feed wall's row: who the brand is and what needs you, then its upcoming posts as photos.
+export function FeedRow({
+  brand,
+  workspaceName,
+  basePath,
+}: {
+  brand: BrandCardBrand;
+  workspaceName: string;
+  basePath: string;
+}) {
+  const href = (section: string) => `${basePath}/brands/${brand.id}/${section}`;
+  const photos = brand.covers.slice(0, WALL_TILES);
+  const firstAt =
+    brand.nextPost && formatInTimeZone(brand.nextPost.at, brand.timezone, "EEE HH:mm");
+  return (
+    <li
+      data-slot="card"
+      className="grid gap-4 border-t py-5 first:border-t-0 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-6"
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="relative mb-1 w-max">
+          <BrandMark
+            name={brand.name}
+            logo={brand.logo}
+            colour={brand.colour}
+            size={40}
+            className="size-11 rounded-full"
+          />
+          {brand.nextPost && (
+            <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full border-2 border-background bg-foreground text-background">
+              {(() => {
+                const P = platform(brand.nextPost.platform).Icon;
+                return <P className="size-2.5" aria-hidden />;
+              })()}
+            </span>
+          )}
+        </div>
+        <Link
+          href={href("profile")}
+          className="truncate rounded-sm text-headline font-bold underline-offset-4 hover:underline"
+        >
+          {brand.name}
+        </Link>
+        <span className="truncate text-caption text-muted-foreground">
+          {`${industryLabel(brand.vertical)}, ${workspaceName}`}
+        </span>
+        <div className="mt-1 flex flex-col gap-1 text-caption">
+          {brand.needsReview > 0 ? (
+            <Link href={`${basePath}/review`} className={cn(problemLink, "font-semibold")}>
+              {`${brand.needsReview} to review`}
+            </Link>
+          ) : (
+            <span className="text-muted-foreground">Nothing to review</span>
+          )}
+          {brand.nextPost ? (
+            <Link
+              href={href("calendar")}
+              className="rounded-sm text-muted-foreground underline-offset-4 hover:underline"
+            >
+              {nextPostText(brand)}
+              <PlatformIcon id={brand.nextPost.platform} />
+            </Link>
+          ) : (
+            <span>
+              <span className="text-muted-foreground">Nothing planned yet </span>
+              <Link href={href("strategy")} className={problemLink}>
+                Plan posts
+              </Link>
+            </span>
+          )}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Health brand={brand} basePath={basePath} />
+          </div>
+        </div>
+      </div>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+        {Array.from({ length: Math.min(photos.length + 1, WALL_TILES) }, (_, i) => {
+          const p = photos[i];
+          if (!p)
+            return (
+              <Link
+                key={i}
+                href={href("assets")}
+                className="grid aspect-[4/5] place-items-center rounded-lg border border-dashed border-input/50 text-caption text-muted-foreground transition-colors hover:bg-accent"
+              >
+                Add photos
+              </Link>
+            );
+          const review = i < brand.needsReview;
+          return (
+            <div
+              key={p.src}
+              className={cn(
+                "relative aspect-[4/5] overflow-hidden rounded-lg bg-muted",
+                review && "ring-2 ring-primary ring-inset",
+              )}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- a local fixture image */}
+              <img src={p.src} alt="" className="size-full object-cover" />
+              {review && (
+                <span className="absolute top-1.5 left-1.5 rounded-md bg-primary px-1.5 py-0.5 text-[11px] font-bold text-primary-foreground">
+                  Review
+                </span>
+              )}
+              {i === 0 && firstAt && (
+                <span className="absolute bottom-1.5 left-1.5 rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-semibold">
+                  {firstAt}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </li>
+  );
+}
+
 // The List view's row (agency scale): mark, name and industry, next post, review count, health.
 export function BrandRow({ brand, basePath }: { brand: BrandCardBrand; basePath: string }) {
   const href = (section: string) => `${basePath}/brands/${brand.id}/${section}`;

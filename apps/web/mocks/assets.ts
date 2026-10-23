@@ -4,7 +4,8 @@ import type { Asset } from "./types";
 // Defaults for a photo; each entry overrides what differs.
 const asset = (a: Partial<Asset> & Pick<Asset, "id" | "brandId" | "name" | "source">): Asset => ({
   type: "image",
-  src: `/mock/assets/${a.name.replace(/\.\w+$/, "")}.svg`,
+  // Photos are real JPEGs (Unsplash License); videos, posters and fonts keep an SVG thumbnail.
+  src: `/mock/assets/${a.name.replace(/\.\w+$/, "")}.${a.name.endsWith(".jpg") ? "jpg" : "svg"}`,
   alt: "",
   tags: [],
   width: 3024,

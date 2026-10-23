@@ -136,19 +136,18 @@ export function AppShell({
             <nav
               aria-label="Main"
               data-slot="sidebar-nav"
-              className="sticky top-14 hidden h-[calc(100dvh-56px)] w-60 shrink-0 flex-col gap-1 bg-sidebar px-3 py-4 text-sidebar-foreground lg:flex"
+              className="sticky top-14 hidden h-[calc(100dvh-56px)] w-[88px] shrink-0 flex-col items-center gap-1 border-r bg-sidebar py-4 text-sidebar-foreground lg:flex"
             >
               {destinations.map((d) => (
                 <React.Fragment key={d.key}>
                   {d.key === "settings" && <div className="flex-1" />}
                   <Link
                     {...link(d)}
-                    className="group flex h-10 items-center gap-3 rounded-md px-3 text-body font-medium transition-colors duration-(--duration-fast) ease-standard hover:bg-accent aria-[current=page]:bg-primary-subtle aria-[current=page]:font-semibold aria-[current=page]:text-link"
+                    className="group flex w-[72px] flex-col items-center gap-1 rounded-lg py-2 text-[11px] leading-none font-medium text-muted-foreground transition-colors duration-(--duration-fast) ease-standard hover:bg-accent hover:text-foreground aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground"
                   >
-                    <d.Icon
-                      className="size-5 text-muted-foreground group-aria-[current=page]:text-link"
-                      aria-hidden
-                    />
+                    <span className="grid size-10 place-items-center rounded-[12px] group-aria-[current=page]:bg-sidebar-accent">
+                      <d.Icon className="size-5" aria-hidden />
+                    </span>
                     {d.label}
                   </Link>
                 </React.Fragment>
