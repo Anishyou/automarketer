@@ -53,6 +53,17 @@ const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+const pill = () => screen.getByRole("button", { name: "Prototype states" });
+const openStates = () => {
+  if (!screen.queryByRole("button", { name: "Open sample invite" })) fireEvent.click(pill());
+};
+// Every focusable element on the page, in DOM order (jsdom has no layout, so DOM order is Tab order).
+const focusables = () =>
+  Array.from(
+    document.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])',
+    ),
+  );
 
 describe("FR-M1 ac3 auth renders its screen without the shell", () => {
   test("ac3_auth_has_an_h1_with_the_value_proposition_and_no_shell", async () => {
@@ -62,7 +73,62 @@ describe("FR-M1 ac3 auth renders its screen without the shell", () => {
     expect(h1).not.toHaveTextContent(/designed yet/);
     expect(document.querySelector('[data-slot="sidebar-nav"]')).toBeNull();
     expect(document.querySelector('[data-slot="tab-bar"]')).toBeNull();
-    expect(screen.getByText("Paste your website. We learn your brand in minutes.")).toBeVisible();
+  });
+
+  test("ac3_the_three_icon_bullets_are_one_lead_line", async () => {
+    await mount();
+    expect(
+      screen.getByText(
+        "Paste your address. We learn your brand, plan four weeks of posts and wait for your OK.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("Paste your website. We learn your brand in minutes.")).toBeNull();
+  });
+
+  test("ac3_the_nori_kitchen_demo_panel_is_one_labelled_image_with_three_dated_posts", async () => {
+    await mount();
+    const demo = screen.getByRole("img", {
+      name: "Example: Nori Kitchen's website turned into a week of posts",
+    });
+    expect(demo).toBeInTheDocument();
+    for (const day of ["Tue 27 Oct", "Thu 29 Oct", "Sat 31 Oct"]) {
+      expect(within(demo).getByText(day)).toBeInTheDocument();
+    }
+    expect(demo.querySelectorAll("img").length).toBeGreaterThanOrEqual(3);
+    // The panel is described once; its children are hidden from assistive tech.
+    expect(demo.querySelector("[aria-hidden='true']")).not.toBeNull();
+  });
+});
+
+describe("FR-M5 ac3 the Prototype states pill replaces the strip", () => {
+  test("ac3_there_is_no_inline_prototype_strip_and_the_pill_is_the_last_tab_stop", async () => {
+    await mount();
+    expect(screen.queryByRole("complementary", { name: "Prototype states" })).toBeNull();
+    expect(screen.queryByText("Prototype", { exact: true })).toBeNull();
+    const all = focusables();
+    const last = all[all.length - 1];
+    expect(last).toBe(pill());
+  });
+
+  test("ac3_the_pill_opens_the_hint_and_the_sample_invite_and_escape_returns_focus_to_it", async () => {
+    await mount();
+    expect(screen.queryByText(/Any password signs in/)).toBeNull();
+    fireEvent.click(pill());
+    expect(await screen.findByText(/Any password signs in/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open sample invite" })).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Open sample invite" })).toBeNull(),
+    );
+    await waitFor(() => expect(pill()).toHaveFocus());
+  });
+
+  test("ac3_pressing_a_state_button_closes_the_layer_and_moves_focus_to_the_h1", async () => {
+    await mount();
+    fireEvent.click(pill());
+    fireEvent.click(await screen.findByRole("button", { name: "Open sample invite" }));
+    await screen.findByRole("heading", { name: "Join Night Owl Group" });
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
   });
 });
 
@@ -136,10 +202,13 @@ describe("FR-A2 ac6 error and rate-limited states", () => {
 describe("FR-A5 ac6 invite accept", () => {
   test("ac6_open_sample_invite_shows_the_workspace_inviter_and_role_with_accept_and_decline", async () => {
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Open sample invite" }));
+    openStates();
+    fireEvent.click(await screen.findByRole("button", { name: "Open sample invite" }));
     expect(
-      await screen.findByRole("heading", { name: "Join Night Owl Group" }),
+      await screen.findByRole("heading", { level: 2, name: "Join Night Owl Group" }),
     ).toBeInTheDocument();
+    // The invite replaces the Sign in / Sign up tabs in the form column.
+    expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByText(/Ken Ito invited you as an editor/)).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toHaveValue("maya@example.com");
     expect(screen.getByLabelText("Email")).toHaveAttribute("readonly");
@@ -151,7 +220,8 @@ describe("FR-A5 ac6 invite accept", () => {
 
   test("ac6_a_wrong_password_on_the_invite_shows_the_same_error_banner", async () => {
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Open sample invite" }));
+    openStates();
+    fireEvent.click(await screen.findByRole("button", { name: "Open sample invite" }));
     await screen.findByRole("heading", { name: "Join Night Owl Group" });
     type("Password", "wrong");
     click("Accept and join");
@@ -163,6 +233,12 @@ describe("NFR-U3 ac18 auth copy", () => {
   test("ac18_copy_is_sentence_case_with_no_exclamation_marks", async () => {
     await mount();
     expect(document.body.textContent).not.toContain("!");
-    expect(within(document.body).getByText(/Any password signs in/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("·");
+    fireEvent.click(pill());
+    const hint = await screen.findByText(/Any password signs in/);
+    expect(hint).toHaveTextContent(
+      'Any password signs in. Use "wrong" to see the error; five in a row show the limit.',
+    );
+    expect(document.body.textContent).not.toContain("!");
   });
 });

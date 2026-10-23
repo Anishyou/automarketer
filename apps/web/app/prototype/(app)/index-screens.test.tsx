@@ -64,4 +64,33 @@ describe("FR-M5 ac21 prototype index lists the screens", () => {
       expect(screen.getByText(text), text).toBeInTheDocument();
     }
   });
+
+  test("ac21_cards_are_grouped_under_system_onboarding_and_brands_and_journeys", async () => {
+    render(createElement(Page as ComponentType));
+    const h2 = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(h2).toEqual(["System", "Onboarding and brands", "Journeys"]);
+  });
+
+  test("ac21_journeys_j1_to_j7_are_an_ordered_list_of_links_to_their_start_routes", async () => {
+    render(createElement(Page as ComponentType));
+    expect(screen.getByRole("heading", { level: 2, name: "Journeys" })).toBeInTheDocument();
+    const list = document.querySelector("ol")!;
+    expect(list).not.toBeNull();
+    const items = Array.from(list.querySelectorAll(":scope > li"));
+    expect(items).toHaveLength(7);
+    [
+      /sign up/i,
+      /no website/i,
+      /fail/i,
+      /return/i,
+      /add a brand/i,
+      /photo request/i,
+      /invite/i,
+    ].forEach((name, i) => {
+      expect(items[i].textContent, `J${i + 1}`).toMatch(name);
+      const link = within(items[i] as HTMLElement).getByRole("link");
+      expect(link.getAttribute("href"), `J${i + 1}`).toMatch(/^\/prototype\//);
+    });
+    expect(document.body.textContent).not.toContain("·");
+  });
 });

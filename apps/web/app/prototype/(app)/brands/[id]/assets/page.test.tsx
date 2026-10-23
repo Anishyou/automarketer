@@ -57,8 +57,18 @@ afterEach(cleanup);
 
 const main = () => within(screen.getByRole("main"));
 const SLOW = { timeout: 9000 };
-const TILE = /, (From the website|Uploaded|From the owner|AI generated)$/;
+// Tiles are buttons named "{name}, {source}"; badges may follow in the name.
+const TILE = /, (From the website|Uploaded|From the owner|AI generated)/;
 const tiles = () => main().queryAllByRole("button", { name: TILE });
+
+// The source filter is a row of chips (a single-select toggle group); Type and Tag stay Selects.
+const chip = (name: string) =>
+  (main().queryByRole("radio", { name }) ?? main().getByRole("button", { name })) as HTMLElement;
+const isOn = (el: HTMLElement) =>
+  el.getAttribute("data-state") === "on" ||
+  el.getAttribute("aria-checked") === "true" ||
+  el.getAttribute("aria-pressed") === "true";
+const pickSource = (name: string) => fireEvent.click(chip(name));
 
 function choose(name: RegExp | string, option: RegExp | string) {
   const trigger = main().getByRole("combobox", { name });
@@ -71,6 +81,29 @@ function choose(name: RegExp | string, option: RegExp | string) {
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("option", { name: option }));
   }
+}
+
+// The Prototype states pill holds the Show select and the fail switch, outside main.
+function show(option: string) {
+  if (!screen.queryByRole("combobox", { name: /Show/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Prototype states" }));
+  const trigger = screen.getByRole("combobox", { name: /Show/ });
+  if (trigger instanceof HTMLSelectElement) {
+    const match = Array.from(trigger.options).find((o) => o.text === option)!;
+    fireEvent.change(trigger, { target: { value: match.value } });
+  } else {
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("option", { name: option }));
+  }
+}
+async function failNextFile() {
+  if (!screen.queryByRole("switch", { name: "Fail the next file" }))
+    fireEvent.click(screen.getByRole("button", { name: "Prototype states" }));
+  fireEvent.click(await screen.findByRole("switch", { name: "Fail the next file" }));
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  await waitFor(() =>
+    expect(screen.queryByRole("switch", { name: "Fail the next file" })).toBeNull(),
+  );
 }
 
 // Opens the tile whose sheet is titled `title`; the tile's own name may be alt text.
@@ -113,25 +146,53 @@ describe("FR-C2 ac14 grid and filters", () => {
   test("ac14_nori_shows_14_assets_with_the_ai_image_badge_and_the_stated_limits", async () => {
     await mount("nori-kitchen");
     expect(tiles()).toHaveLength(14);
+    expect(main().getByRole("heading", { level: 2, name: "Library" })).toBeInTheDocument();
     expect(main().getByText(/14 assets/)).toBeInTheDocument();
     expect(main().getAllByText("AI image").length).toBeGreaterThanOrEqual(1);
     expect(main().getAllByText("Rights unconfirmed").length).toBeGreaterThanOrEqual(2);
-    expect(
-      main().getByText("Images up to 25 MB, videos up to 500 MB. Logos and fonts too."),
-    ).toBeInTheDocument();
+    expect(main().getByText("0:15")).toBeInTheDocument();
+    expect(screen.getByRole("main").textContent).toMatch(
+      /Drop files anywhere on this page, or use Upload files\./,
+    );
+    expect(screen.getByRole("main").textContent).toMatch(
+      /Images up to 25 MB, videos up to 500 MB\./,
+    );
+    expect(screen.getByRole("main").textContent).not.toContain("·");
   });
 
-  test("ac14_source_filter_changes_the_grid", async () => {
+  test("ac14_the_header_offers_upload_files_and_request_photos", async () => {
     await mount("nori-kitchen");
-    choose(/Source/, "AI generated");
+    expect(main().getByRole("button", { name: "Upload files" })).toBeInTheDocument();
+    expect(main().getByRole("button", { name: "Request photos" })).toBeInTheDocument();
+    expect(main().queryByRole("button", { name: "Choose files" })).toBeNull();
+  });
+
+  test("ac14_source_filter_is_a_row_of_chips_that_changes_the_grid", async () => {
+    await mount("nori-kitchen");
+    for (const name of [
+      "All sources",
+      "From the website",
+      "Uploaded",
+      "From the owner",
+      "AI generated",
+    ]) {
+      expect(chip(name), name).toBeInTheDocument();
+    }
+    expect(isOn(chip("All sources"))).toBe(true);
+    expect(main().queryByRole("combobox", { name: /Source/ })).toBeNull();
+    pickSource("AI generated");
     await waitFor(() => expect(tiles()).toHaveLength(1));
+    expect(isOn(chip("AI generated"))).toBe(true);
+    expect(isOn(chip("All sources"))).toBe(false);
     expect(main().getAllByText("AI image").length).toBeGreaterThanOrEqual(1);
-    choose(/Source/, "From the owner");
+    pickSource("From the owner");
     await waitFor(() => expect(tiles()).toHaveLength(5));
-    choose(/Source/, "From the website");
+    pickSource("From the website");
     await waitFor(() => expect(tiles()).toHaveLength(4));
-    choose(/Source/, "Uploaded");
+    pickSource("Uploaded");
     await waitFor(() => expect(tiles()).toHaveLength(4));
+    pickSource("All sources");
+    await waitFor(() => expect(tiles()).toHaveLength(14));
   });
 
   test("ac14_type_and_tag_filters_change_the_grid_and_filters_combine", async () => {
@@ -147,11 +208,12 @@ describe("FR-C2 ac14 grid and filters", () => {
       expect(tiles().length).toBeGreaterThanOrEqual(1);
       expect(tiles().length).toBeLessThan(14);
     });
-    choose(/Source/, "AI generated");
+    pickSource("AI generated");
     await waitFor(() => expect(tiles()).toHaveLength(0));
     expect(main().getByText("No assets match these filters.")).toBeInTheDocument();
     fireEvent.click(main().getAllByRole("button", { name: "Clear filters" })[0]);
     await waitFor(() => expect(tiles()).toHaveLength(14));
+    expect(isOn(chip("All sources"))).toBe(true);
   });
 });
 
@@ -166,6 +228,8 @@ describe("FR-C3 ac14 asset detail sheet", () => {
     }
     expect(within(sheet).getByRole("heading", { name: "Crops" })).toBeInTheDocument();
     expect(within(sheet).getByRole("heading", { name: "Versions" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("heading", { name: "Details" })).toBeInTheDocument();
+    expect(sheet.querySelector("dl")).not.toBeNull();
     expect(within(sheet).getByText("Current")).toBeInTheDocument();
     expect(within(sheet).getByText(/Uploaded by Maya Sato on 12 Oct/)).toBeInTheDocument();
     const restore = within(sheet).getAllByRole("button", { name: "Restore" });
@@ -229,6 +293,21 @@ describe("FR-C1 ac14 upload", () => {
     expect(main().getAllByText("Uploaded").length).toBeGreaterThanOrEqual(before + 3);
   }, 20000);
 
+  test("ac14_dragging_files_over_the_page_shows_the_drop_overlay_and_dropping_starts_the_upload", async () => {
+    await mount("nori-kitchen");
+    const target = main().getByRole("heading", { level: 1 });
+    const dataTransfer = { types: ["Files"], files: [file("dropped.jpg", "image/jpeg")] };
+    expect(main().queryByText("Drop to upload")).toBeNull();
+    fireEvent.dragEnter(target, { dataTransfer });
+    fireEvent.dragOver(target, { dataTransfer });
+    expect(await main().findByText("Drop to upload")).toBeInTheDocument();
+    fireEvent.drop(target, { dataTransfer });
+    expect(await main().findByText("dropped.jpg")).toBeInTheDocument();
+    expect(main().getAllByRole("progressbar").length).toBeGreaterThanOrEqual(1);
+    await waitFor(() => expect(main().queryByText("Drop to upload")).toBeNull());
+    await waitFor(() => expect(tiles()).toHaveLength(15), SLOW);
+  }, 20000);
+
   test("ac14_too_large_and_wrong_type_files_say_what_to_do", async () => {
     await mount("nori-kitchen");
     upload(
@@ -245,7 +324,7 @@ describe("FR-C1 ac14 upload", () => {
 
   test("ac14_upload_error_can_be_reached_and_retried", async () => {
     await mount("nori-kitchen");
-    fireEvent.click(main().getByRole("switch", { name: "Fail the next file" }));
+    await failNextFile();
     upload(file("flaky.jpg", "image/jpeg"));
     const before = tiles().length;
     expect(
@@ -263,16 +342,22 @@ describe("FR-C4 ac14 empty and load states", () => {
       main().getByText("No photos yet. Ask the owner to send some from their phone."),
     ).toBeInTheDocument();
     expect(tiles()).toHaveLength(0);
-    expect(main().getAllByRole("button", { name: "Request photos" })).toHaveLength(1);
-    expect(main().queryByRole("combobox", { name: /Source/ })).toBeNull();
+    expect(main().getAllByRole("button", { name: "Request photos" }).length).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(main().getByRole("button", { name: "Upload files" })).toBeInTheDocument();
+    // No filters, requests or library heading when there is nothing to filter.
+    expect(main().queryByText("All sources")).toBeNull();
+    expect(main().queryByRole("combobox", { name: /Type/ })).toBeNull();
+    expect(main().queryByRole("heading", { name: "Library" })).toBeNull();
     expect(main().queryByText("Photo requests")).toBeNull();
   });
 
   test("ac14_loading_and_load_error_states_are_reachable", async () => {
     await mount("nori-kitchen");
-    choose(/Show/, "Loading");
+    show("Loading");
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
-    choose(/Show/, "Load error");
+    show("Load error");
     expect(await main().findByText("Couldn't load your assets")).toBeInTheDocument();
     fireEvent.click(main().getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(tiles()).toHaveLength(14));
@@ -287,6 +372,10 @@ describe("FR-N1 ac17 photo requests in the asset library", () => {
     expect(main().getByText("12 files received")).toBeInTheDocument();
     expect(main().getByText("Expired")).toBeInTheDocument();
     expect(main().getByText(/PIN 4821/)).toBeInTheDocument();
+    // Dates read as prose, and an expired request can be sent again.
+    expect(main().getByText("Sent 20 Oct, expires 27 Oct")).toBeInTheDocument();
+    expect(main().getByText("Sent 1 Sep, expired 8 Sep")).toBeInTheDocument();
+    expect(main().getByRole("button", { name: "Send again" })).toBeInTheDocument();
     const hrefs = main()
       .getAllByRole("link", { name: /Open link/ })
       .map((a) => a.getAttribute("href"));
@@ -340,6 +429,22 @@ describe("FR-N1 ac17 photo requests in the asset library", () => {
     expect(
       await within(dialog).findByText("Enter an email like name@example.com."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("FR-M5 ac3 the pill replaces the strip", () => {
+  test("ac3_prototype_states_is_the_last_tab_stop_in_main_and_holds_the_fail_switch", async () => {
+    await mount("nori-kitchen");
+    expect(screen.queryByRole("complementary", { name: "Prototype states" })).toBeNull();
+    expect(main().queryByRole("switch", { name: "Fail the next file" })).toBeNull();
+    const els = Array.from(
+      screen
+        .getByRole("main")
+        .querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input, select, textarea"),
+    );
+    expect(els[els.length - 1]).toBe(screen.getByRole("button", { name: "Prototype states" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prototype states" }));
+    expect(await screen.findByRole("switch", { name: "Fail the next file" })).toBeInTheDocument();
   });
 });
 

@@ -56,20 +56,38 @@ afterEach(cleanup);
 
 const main = () => within(screen.getByRole("main"));
 const btn = (name: string | RegExp) => main().getByRole("button", { name });
-const edit = (label: string | RegExp, value: string) =>
+// Sections read like content; a section's fields are inputs only after Edit.
+const openSection = (section: string) => fireEvent.click(btn(`Edit ${section}`));
+const change = (label: string | RegExp, value: string) =>
   fireEvent.change(main().getAllByLabelText(label)[0], { target: { value } });
+const editTagline = (value: string) => {
+  openSection("Basics");
+  change("Tagline", value);
+};
 
-function choose(name: RegExp | string, option: RegExp | string) {
-  const trigger = main().getByRole("combobox", { name });
+// The Prototype states pill holds the Show select and the conflict switch, outside main.
+function openStates() {
+  if (!screen.queryByRole("combobox", { name: /Show/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Prototype states" }));
+}
+function show(option: string) {
+  openStates();
+  const trigger = screen.getByRole("combobox", { name: /Show/ });
   if (trigger instanceof HTMLSelectElement) {
-    const match = Array.from(trigger.options).find((o) =>
-      typeof option === "string" ? o.text === option : option.test(o.text),
-    )!;
+    const match = Array.from(trigger.options).find((o) => o.text === option)!;
     fireEvent.change(trigger, { target: { value: match.value } });
   } else {
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("option", { name: option }));
   }
+}
+async function flip(name: string) {
+  if (!screen.queryByRole("switch", { name }))
+    fireEvent.click(screen.getByRole("button", { name: "Prototype states" }));
+  fireEvent.click(await screen.findByRole("switch", { name }));
+  // Switches leave the layer open; Escape closes it.
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("switch", { name })).toBeNull());
 }
 
 describe("FR-M1 ac3 profile editor renders for every fixture brand", () => {
@@ -89,6 +107,64 @@ describe("FR-M1 ac3 profile editor renders for every fixture brand", () => {
   });
 });
 
+describe("FR-M5 ac3 the brand screen header", () => {
+  test("ac3_the_masthead_names_the_brand_and_its_website_as_plain_text_and_the_caption_has_no_dots", async () => {
+    await mount("nori-kitchen");
+    expect(main().getAllByText("Nori Kitchen").length).toBeGreaterThanOrEqual(1);
+    expect(main().getAllByText("norikitchen.example").length).toBeGreaterThanOrEqual(1);
+    // Plain text, not a link, so it is not a second route out.
+    expect(main().queryByRole("link", { name: "norikitchen.example" })).toBeNull();
+    expect(main().getByText("Version 3, saved 14 Oct by Ken Ito")).toBeInTheDocument();
+    expect(screen.getByRole("main").textContent).not.toContain("·");
+    // The actions sit beside the title, in the same column as the form.
+    expect(btn("Re-crawl website")).toBeInTheDocument();
+    expect(btn("Versions")).toBeInTheDocument();
+  });
+
+  test("ac3_a_brand_without_a_website_says_so_in_the_masthead", async () => {
+    await mount("fresh-start");
+    expect(main().getByText("No website")).toBeInTheDocument();
+    expect(main().queryByRole("link", { name: "No website" })).toBeNull();
+    expect(main().getByText("Version 1, saved 20 Oct by Maya Sato")).toBeInTheDocument();
+  });
+
+  test("ac3_the_prototype_states_pill_replaces_the_strip_and_is_the_last_tab_stop_in_main", async () => {
+    await mount("nori-kitchen");
+    expect(screen.queryByRole("complementary", { name: "Prototype states" })).toBeNull();
+    const els = Array.from(
+      screen
+        .getByRole("main")
+        .querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input, select, textarea"),
+    );
+    expect(els[els.length - 1]).toBe(screen.getByRole("button", { name: "Prototype states" }));
+  });
+});
+
+describe("FR-M5 ac3 the brand sheet heads the profile", () => {
+  test("ac3_the_sheet_shows_the_brands_colours_with_a_hidden_label_and_updates_live", async () => {
+    await mount("nori-kitchen");
+    const swatches = main().getAllByRole("list", { name: "Brand colours" })[0];
+    const items = within(swatches).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent(/Colour\s*#1F3A2E/);
+    expect(
+      main().getAllByText("Slow broth, small plates, good sake").length,
+    ).toBeGreaterThanOrEqual(1);
+
+    editTagline("Broth worth the walk");
+    expect(main().getAllByText("Broth worth the walk").length).toBeGreaterThanOrEqual(1);
+    // Edits show on the sheet before they are saved.
+    expect(main().queryByText("Slow broth, small plates, good sake")).toBeNull();
+  });
+
+  test("ac3_a_brand_without_a_logo_or_photos_still_has_a_sheet", async () => {
+    await mount("fresh-start");
+    const swatches = main().getAllByRole("list", { name: "Brand colours" })[0];
+    expect(within(swatches).getAllByRole("listitem")).toHaveLength(2);
+    expect(main().getAllByText("Good hair, close to home").length).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe("FR-B4 ac9 one section per field with confidence and evidence", () => {
   test("ac9_all_eight_sections_and_every_fr_b4_field_are_present", async () => {
     await mount("nori-kitchen");
@@ -103,6 +179,7 @@ describe("FR-B4 ac9 one section per field with confidence and evidence", () => {
       "Social",
     ]) {
       expect(main().getByRole("heading", { level: 2, name: h }), h).toBeInTheDocument();
+      expect(btn(`Edit ${h}`), h).toBeInTheDocument();
     }
     for (const label of [
       /^Name$/, /^Tagline$/, /^Description$/, /^Industry$/, /^Products and services$/,
@@ -111,32 +188,173 @@ describe("FR-B4 ac9 one section per field with confidence and evidence", () => {
     ]) {
       expect(main().getAllByText(label).length, String(label)).toBeGreaterThanOrEqual(1);
     } // prettier-ignore
-    expect(screen.getByRole("main").textContent).toMatch(
-      /Nori Kitchen · norikitchen\.example · Version 3, saved 14 Oct by Ken Ito/,
-    );
+    // Read mode shows content, not inputs.
+    expect(main().queryByRole("textbox")).toBeNull();
+    expect(main().getByText("Office workers nearby")).toBeInTheDocument();
+    expect(main().getByText("A quick, warm lunch under 45 minutes")).toBeInTheDocument();
   });
 
-  test("ac9_low_confidence_fields_are_marked_and_explained", async () => {
+  test("ac9_low_confidence_is_a_badge_and_a_note_while_high_confidence_stays_plain_text", async () => {
     await mount("nori-kitchen");
     expect(main().getAllByText("Low confidence").length).toBeGreaterThanOrEqual(3);
     expect(
       main().getAllByText("We weren't sure about this. Check it before you rely on it.").length,
     ).toBeGreaterThanOrEqual(3);
-    expect(main().getAllByText("High confidence").length).toBeGreaterThanOrEqual(1);
+    const high = main().getAllByText("High confidence");
+    expect(high.length).toBeGreaterThanOrEqual(1);
+    // Quiet when high: plain text, not a coloured badge.
+    expect(high[0].closest('[data-slot="badge"]')).toBeNull();
+    expect(main().getAllByText("Low confidence")[0].closest('[data-slot="badge"]')).not.toBeNull();
   });
 
-  test("ac9_each_field_has_an_evidence_popover_with_a_page_url_and_a_snippet", async () => {
+  test("ac9_the_section_index_flags_where_to_look", async () => {
+    await mount("nori-kitchen");
+    const index = main().getByRole("navigation", { name: "Profile sections" });
+    for (const name of [
+      "Basics",
+      "Products and services",
+      "Audiences",
+      "Tone of voice",
+      "Look and feel",
+      "Places and languages",
+      "Offers and events",
+      "Social",
+    ]) {
+      expect(
+        within(index).getByRole("link", { name: new RegExp(`^${name}`) }),
+        name,
+      ).toHaveAttribute("href", expect.stringMatching(/^#/));
+    }
+    for (const flagged of ["Audiences", "Look and feel", "Social"]) {
+      const link = within(index).getByRole("link", { name: new RegExp(`^${flagged}`) });
+      expect(link, flagged).toHaveTextContent("needs a look");
+    }
+    for (const calm of ["Places and languages", "Offers and events"]) {
+      const link = within(index).getByRole("link", { name: new RegExp(`^${calm}`) });
+      expect(link, calm).not.toHaveTextContent("needs a look");
+    }
+  });
+
+  test("ac9_each_field_has_an_evidence_popover_with_a_page_url_and_a_quoted_snippet", async () => {
     await mount("nori-kitchen");
     const triggers = main().getAllByRole("button", { name: /^Evidence for / });
     expect(triggers.length).toBeGreaterThanOrEqual(16);
     fireEvent.click(triggers[0]);
     const pop = await screen.findByRole("dialog");
     expect(within(pop).getByText(/https:\/\/norikitchen\.example\//)).toBeInTheDocument();
-    const quote = pop.querySelector("blockquote");
-    expect(quote?.textContent?.length ?? 0).toBeGreaterThan(10);
+    expect(within(pop).getByText(/Ramen, small plates and sake in Shoreditch/)).toBeInTheDocument();
     expect(within(pop).getByText(/confidence \(0\.\d+\)/)).toBeInTheDocument();
     fireEvent.keyDown(pop, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("FR-B4 ac9 editing one section at a time", () => {
+  test("ac9_edit_opens_a_section_with_its_inputs_focuses_the_first_and_done_returns_to_edit", async () => {
+    await mount("nori-kitchen");
+    openSection("Basics");
+    const name = main().getAllByLabelText(/^Name$/)[0];
+    expect(name).toHaveValue("Nori Kitchen");
+    await waitFor(() => expect(name).toHaveFocus());
+    // Several sections can be open at once; the others stay as content.
+    expect(btn("Edit Audiences")).toBeInTheDocument();
+    expect(main().queryByRole("button", { name: "Edit Basics" })).toBeNull();
+    fireEvent.click(btn(/^Done/));
+    await waitFor(() => expect(btn("Edit Basics")).toHaveFocus());
+    expect(main().queryAllByLabelText(/^Tagline$/)).toHaveLength(0);
+  });
+
+  test("ac9_editing_shows_the_save_bar_and_saving_makes_version_4", async () => {
+    await mount("nori-kitchen");
+    expect(main().queryByRole("button", { name: "Save changes" })).toBeNull();
+    editTagline("Slow broth, small plates");
+    expect(main().getByText("Unsaved changes")).toBeInTheDocument();
+    expect(main().getAllByText("Edited by you").length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(btn(/^Done/));
+    expect(main().getAllByText("Slow broth, small plates").length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(btn("Save changes"));
+    expect(await screen.findByText("Saved as version 4")).toBeInTheDocument();
+    await waitFor(() => expect(main().queryByRole("button", { name: "Save changes" })).toBeNull());
+  });
+
+  test("ac9_discard_asks_before_throwing_edits_away", async () => {
+    await mount("nori-kitchen");
+    editTagline("Something else");
+    fireEvent.click(btn("Discard"));
+    const confirm = await screen.findByRole("alertdialog");
+    expect(within(confirm).getByText("Discard your changes?")).toBeInTheDocument();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Keep editing" }));
+    expect(main().getByText("Unsaved changes")).toBeInTheDocument();
+    fireEvent.click(btn("Discard"));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Discard changes",
+      }),
+    );
+    await waitFor(() => expect(main().queryByText("Unsaved changes")).toBeNull());
+  });
+
+  test("ac9_done_validates_the_section_and_keeps_it_open_with_the_error_and_focus", async () => {
+    await mount("nori-kitchen");
+    openSection("Basics");
+    change(/^Name$/, "");
+    fireEvent.click(btn(/^Done/));
+    expect(await main().findByText("Enter the brand name.")).toBeInTheDocument();
+    expect(btn(/^Done/)).toBeInTheDocument();
+    await waitFor(() => expect(main().getAllByLabelText(/^Name$/)[0]).toHaveFocus());
+    expect(main().getAllByLabelText(/^Name$/)[0]).toHaveAttribute("aria-invalid", "true");
+  });
+
+  test("ac9_an_empty_name_blocks_the_save_and_says_what_to_enter", async () => {
+    await mount("nori-kitchen");
+    openSection("Basics");
+    change(/^Name$/, "");
+    fireEvent.click(btn("Save changes"));
+    expect(await main().findByText("Enter the brand name.")).toBeInTheDocument();
+    expect(screen.queryByText(/Saved as version/)).toBeNull();
+  });
+
+  test("ac9_a_list_at_its_minimum_explains_why_remove_is_disabled", async () => {
+    await mount("nori-kitchen");
+    openSection("Audiences");
+    const disabled = main()
+      .getAllByRole("button", { name: /^Remove/ })
+      .filter((b) => (b as HTMLButtonElement).disabled);
+    expect(disabled.length).toBeGreaterThanOrEqual(1);
+    // The tooltip sits on a wrapping span, since a disabled button can't be focused.
+    const wrapper = disabled[0].parentElement!;
+    fireEvent.focus(wrapper);
+    fireEvent.pointerMove(wrapper);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Keep at least 2 audiences");
+  });
+
+  test("ac9_re_crawl_runs_on_nori_and_is_refused_while_a_draft_waits_on_pulse", async () => {
+    await mount("nori-kitchen");
+    fireEvent.click(btn("Re-crawl website"));
+    expect(await main().findByText("Re-crawling norikitchen.example")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "No changes found. Your profile is up to date.",
+        {},
+        { timeout: 8000 },
+      ),
+    ).toBeInTheDocument();
+    cleanup();
+    await mount("pulse-club");
+    fireEvent.click(btn("Re-crawl website"));
+    expect(
+      await screen.findByText("A draft is already waiting. Accept or discard it first."),
+    ).toBeInTheDocument();
+  }, 20000);
+
+  test("ac9_loading_and_load_error_states_are_reachable_from_the_pill", async () => {
+    await mount("nori-kitchen");
+    show("Loading");
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
+    show("Load error");
+    expect(await main().findByText("Couldn't load the profile")).toBeInTheDocument();
+    fireEvent.click(btn("Try again"));
+    expect(await main().findByRole("heading", { name: "Basics" })).toBeInTheDocument();
   });
 });
 
@@ -147,9 +365,9 @@ describe("FR-B7 ac10 a brand made without a website", () => {
     expect(main().queryByRole("button", { name: "Re-crawl website" })).toBeNull();
     expect(main().getAllByText("Added by you").length).toBeGreaterThanOrEqual(1);
     expect(main().queryByText("Low confidence")).toBeNull();
-    expect(screen.getByRole("main").textContent).toMatch(
-      /Fresh Start · No website · Version 1, saved 20 Oct by Maya Sato/,
-    );
+    expect(main().queryByText("High confidence")).toBeNull();
+    const index = main().getByRole("navigation", { name: "Profile sections" });
+    expect(index).not.toHaveTextContent("needs a look");
   });
 });
 
@@ -161,13 +379,20 @@ describe("FR-B5 ac13 versions, diff, draft and conflict", () => {
     expect(within(sheet).getByText("Version 3")).toBeInTheDocument();
     expect(within(sheet).getByText("Current")).toBeInTheDocument();
     expect(within(sheet).getByText("Version 1")).toBeInTheDocument();
+    // Rows read "14 Oct, Ken Ito", not a dotted line.
+    expect(within(sheet).getByText("14 Oct, Ken Ito")).toBeInTheDocument();
+    expect(sheet.textContent).not.toContain("·");
     const compare = within(sheet).getAllByRole("button", { name: "Compare with current" });
     fireEvent.click(compare[compare.length - 1]);
     expect(await main().findByRole("heading", { name: "Compare versions" })).toBeInTheDocument();
     expect(main().getByText(/3 fields changed/)).toBeInTheDocument();
-    expect(main().getByRole("heading", { name: "Tagline" })).toBeInTheDocument();
+    expect(main().getAllByText("Tagline").length).toBeGreaterThanOrEqual(1);
     expect(main().getAllByText("Removed").length).toBeGreaterThanOrEqual(1);
     expect(main().getAllByText("Added").length).toBeGreaterThanOrEqual(1);
+    // The compare view replaces the sections but not the brand sheet.
+    expect(main().queryByRole("heading", { level: 2, name: "Basics" })).toBeNull();
+    expect(main().getAllByRole("list", { name: "Brand colours" }).length).toBeGreaterThanOrEqual(1);
+    expect(main().getAllByRole("combobox").length).toBeGreaterThanOrEqual(2); // From and To
     fireEvent.click(btn("Back to profile"));
     expect(await main().findByRole("heading", { name: "Basics" })).toBeInTheDocument();
   });
@@ -198,10 +423,10 @@ describe("FR-B5 ac13 versions, diff, draft and conflict", () => {
     expect(main().queryByText("A re-crawl found changes")).toBeNull();
   });
 
-  test("ac13_conflicting_edit_is_reachable_and_says_what_to_do", async () => {
+  test("ac13_conflicting_edit_is_reachable_from_the_pill_and_says_what_to_do", async () => {
     await mount("nori-kitchen");
-    fireEvent.click(main().getByRole("switch", { name: "Someone else saves first" }));
-    edit("Tagline", "Slow broth, small plates");
+    await flip("Someone else saves first");
+    editTagline("Slow broth, small plates");
     fireEvent.click(btn("Save changes"));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Ken Ito saved a newer version")).toBeInTheDocument();
@@ -211,73 +436,6 @@ describe("FR-B5 ac13 versions, diff, draft and conflict", () => {
     expect(within(dialog).getByRole("button", { name: "Compare versions" })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save my changes as version 5" }));
     expect(await screen.findByText("Saved as version 5")).toBeInTheDocument();
-  });
-});
-
-describe("FR-B4 ac9 editing and saving", () => {
-  test("ac9_editing_shows_the_save_bar_and_saving_makes_version_4", async () => {
-    await mount("nori-kitchen");
-    expect(main().queryByRole("button", { name: "Save changes" })).toBeNull();
-    edit("Tagline", "Slow broth, small plates");
-    expect(main().getByText("Unsaved changes")).toBeInTheDocument();
-    expect(main().getAllByText("Edited by you").length).toBeGreaterThanOrEqual(1);
-    fireEvent.click(btn("Save changes"));
-    expect(await screen.findByText("Saved as version 4")).toBeInTheDocument();
-    await waitFor(() => expect(main().queryByRole("button", { name: "Save changes" })).toBeNull());
-  });
-
-  test("ac9_discard_asks_before_throwing_edits_away", async () => {
-    await mount("nori-kitchen");
-    edit("Tagline", "Something else");
-    fireEvent.click(btn("Discard"));
-    const confirm = await screen.findByRole("alertdialog");
-    expect(within(confirm).getByText("Discard your changes?")).toBeInTheDocument();
-    fireEvent.click(within(confirm).getByRole("button", { name: "Keep editing" }));
-    expect(main().getByText("Unsaved changes")).toBeInTheDocument();
-    fireEvent.click(btn("Discard"));
-    fireEvent.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", {
-        name: "Discard changes",
-      }),
-    );
-    await waitFor(() => expect(main().queryByText("Unsaved changes")).toBeNull());
-  });
-
-  test("ac9_an_empty_name_blocks_the_save_and_says_what_to_enter", async () => {
-    await mount("nori-kitchen");
-    edit(/^Name$/, "");
-    fireEvent.click(btn("Save changes"));
-    expect(await main().findByText("Enter the brand name.")).toBeInTheDocument();
-    expect(screen.queryByText(/Saved as version/)).toBeNull();
-  });
-
-  test("ac9_re_crawl_runs_on_nori_and_is_refused_while_a_draft_waits_on_pulse", async () => {
-    await mount("nori-kitchen");
-    fireEvent.click(btn("Re-crawl website"));
-    expect(await main().findByText("Re-crawling norikitchen.example")).toBeInTheDocument();
-    expect(
-      await screen.findByText(
-        "No changes found. Your profile is up to date.",
-        {},
-        { timeout: 8000 },
-      ),
-    ).toBeInTheDocument();
-    cleanup();
-    await mount("pulse-club");
-    fireEvent.click(btn("Re-crawl website"));
-    expect(
-      await screen.findByText("A draft is already waiting. Accept or discard it first."),
-    ).toBeInTheDocument();
-  }, 20000);
-
-  test("ac9_loading_and_load_error_states_are_reachable", async () => {
-    await mount("nori-kitchen");
-    choose(/Show/, "Loading");
-    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
-    choose(/Show/, "Load error");
-    expect(await main().findByText("Couldn't load the profile")).toBeInTheDocument();
-    fireEvent.click(btn("Try again"));
-    expect(await main().findByRole("heading", { name: "Basics" })).toBeInTheDocument();
   });
 });
 

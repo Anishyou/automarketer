@@ -44,9 +44,18 @@ describe("FR-M5 ac20 components take data as props", () => {
       "assets/upload-queue",
       "assets/asset-tile",
       "assets/asset-sheet",
+      // The redesign (rework 2): the brand sheet, the new base components, the segmented chips.
+      "brand/brand-mark",
+      "brand/brand-sheet",
+      "ui/toggle-group",
+      "ui/radio-group",
     ]) {
       expect(existsSync(join(web, "components", `${f}.tsx`)), f).toBe(true);
     }
+  });
+
+  test("ac20_the_brand_ink_helper_lives_in_lib", () => {
+    expect(existsSync(join(web, "lib", "brand-ink.ts"))).toBe(true);
   });
 });
 
@@ -93,6 +102,29 @@ describe("FR-M5 ac22 DESIGN.md documents the screens", () => {
         route,
       ).toBe(true);
     }
+  });
+
+  test("ac22_design_md_describes_the_redesigned_system", () => {
+    const lower = doc.toLowerCase();
+    for (const word of [
+      "segoe ui variable",
+      "--font-display",
+      "--on-brand-light",
+      "--on-brand-dark",
+      "ink rule",
+      "togglegroup",
+      "radiogroup",
+      "brandmark",
+      "brandsheet",
+      "prototype states",
+      "step rail",
+      "rounded-full",
+      "rounded-xl",
+    ]) {
+      expect(lower, word).toContain(word);
+    }
+    // The old inline strip is gone from the conventions.
+    expect(doc).not.toContain("one labelled `PrototypeStates` strip per screen");
   });
 
   test("ac22_screens_documents_the_journeys_j1_to_j7", () => {

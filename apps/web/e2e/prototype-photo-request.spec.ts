@@ -10,12 +10,30 @@ const photos = (...names: string[]) =>
 
 test.use({ viewport: PHONE });
 
+// The photo page's hidden states live in the Prototype states pill (a sheet on a phone).
+const pill = (page: Page) => page.getByRole("button", { name: "Prototype states" });
+async function failNextFile(page: Page) {
+  await pill(page).click();
+  await page.getByRole("switch", { name: "Fail the next file" }).click();
+  await page.keyboard.press("Escape");
+}
+const box = async (loc: ReturnType<Page["locator"]>) => (await loc.boundingBox())!;
+
 test.describe("FR-N1 ac16 photo request page at 375 px", () => {
   test("ac16_shot_list_multi_select_progress_and_the_done_screen", async ({ page }) => {
     await page.goto("/prototype/p/nori-kitchen-photos");
     await expect(h1(page, "Send photos to Nori Kitchen")).toBeVisible();
     await expect(page.getByText("3 dishes you're proud of")).toBeVisible();
     expect(await noHorizontalScroll(page)).toBe(true);
+    await expect(page.getByRole("heading", { level: 2, name: "What to send" })).toBeVisible();
+
+    // One primary action in a fixed bottom bar, and the pill floats above it, not over it.
+    const choose = page.getByRole("button", { name: "Choose photos" });
+    const bar = await box(choose);
+    expect(bar.width).toBeGreaterThan(300); // full width of the phone
+    expect(bar.y + bar.height).toBeGreaterThan(PHONE.height - 40);
+    const floating = await box(pill(page));
+    expect(floating.y + floating.height).toBeLessThanOrEqual(bar.y);
 
     const input = page.locator('input[type="file"]');
     await expect(input).toHaveAttribute("multiple", "");
@@ -24,6 +42,19 @@ test.describe("FR-N1 ac16 photo request page at 375 px", () => {
     await expect(page.getByRole("progressbar").first()).toBeVisible();
     await expect(page.getByText("Sent", { exact: true })).toHaveCount(3, { timeout: 15000 });
     expect(await noHorizontalScroll(page)).toBe(true);
+    await expect(page.getByRole("button", { name: "Add more photos" })).toBeVisible();
+
+    // Thumbnails sit two to a row at 375 px.
+    const thumbs = page.locator('img[src^="blob:"]');
+    await expect(thumbs).toHaveCount(3);
+    const [t1, t2, t3] = [
+      await box(thumbs.nth(0)),
+      await box(thumbs.nth(1)),
+      await box(thumbs.nth(2)),
+    ];
+    expect(Math.abs(t1.y - t2.y)).toBeLessThan(2);
+    expect(t2.x).toBeGreaterThan(t1.x);
+    expect(t3.y).toBeGreaterThan(t1.y);
 
     await page.getByRole("button", { name: "Done" }).click();
     await expect(h1(page, "Thanks, Nori Kitchen has your photos")).toBeVisible();
@@ -32,12 +63,13 @@ test.describe("FR-N1 ac16 photo request page at 375 px", () => {
 
   test("ac16_upload_error_and_the_30_file_cap", async ({ page }) => {
     await page.goto("/prototype/p/nori-kitchen-photos");
-    await page.getByRole("switch", { name: "Fail the next file" }).click();
+    await failNextFile(page);
     await page.locator('input[type="file"]').setInputFiles(photos("bad.jpg"));
     await expect(page.getByText("Couldn't send this photo.")).toBeVisible({ timeout: 10000 });
-    await page.getByRole("button", { name: "Retry" }).click();
+    await page.getByRole("button", { name: "Retry bad.jpg" }).click();
     await expect(page.getByText("Sent", { exact: true })).toBeVisible({ timeout: 10000 });
 
+    await pill(page).click();
     await page.getByRole("button", { name: "Add 29 sample photos" }).click();
     await page.locator('input[type="file"]').setInputFiles(photos("x1.jpg", "x2.jpg"));
     await expect(page.getByText("You can send up to 30 photos")).toBeVisible();
@@ -71,7 +103,8 @@ test.describe("FR-N1 ac17 J6 request photos leads to the photo page", () => {
     context,
   }) => {
     await page.goto("/prototype/onboarding");
-    await page.getByRole("button", { name: "Works" }).click();
+    await pill(page).click();
+    await page.getByRole("button", { name: "Works", exact: true }).click();
     await page.getByRole("button", { name: "Read my website" }).click();
     await page.getByRole("button", { name: "Review profile" }).click({ timeout: 20000 });
     await page.getByRole("button", { name: "Continue" }).click();

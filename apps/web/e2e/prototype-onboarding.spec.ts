@@ -25,6 +25,12 @@ const ALL_ROUTES = [
   ...BRAND_ROUTES("fresh-start"),
 ];
 
+// Hidden states live in the floating "Prototype states" pill: a popover on desktop, a sheet on a phone.
+async function scenario(page: Page, name: string) {
+  await page.getByRole("button", { name: "Prototype states" }).click();
+  await page.getByRole("button", { name, exact: true }).click();
+}
+
 test.describe("FR-M1 ac3 every route of this job renders its screen", () => {
   for (const path of ALL_ROUTES) {
     test(`ac3_${path.replaceAll("/", "_")}_has_an_h1_that_is_not_the_placeholder`, async ({
@@ -78,6 +84,93 @@ test.describe("FR-M3 ac4 layout at both widths", () => {
       }
     });
   }
+
+  test("ac4_the_step_rail_shows_at_1280_and_the_step_count_and_progress_at_375", async ({
+    page,
+  }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.goto("/prototype/onboarding");
+    const rail = page.getByRole("navigation", { name: "Setup steps" });
+    await expect(rail).toBeVisible();
+    await expect(rail.locator("li")).toHaveCount(6);
+    await expect(rail.locator('[aria-current="step"]')).toContainText("Website");
+    await page.setViewportSize(PHONE);
+    await page.goto("/prototype/onboarding");
+    await expect(rail).toBeHidden();
+    await expect(page.getByText(/Step 1 of 6/)).toBeVisible();
+    await expect(page.getByRole("progressbar").first()).toBeVisible();
+  });
+
+  test("ac4_the_prototype_states_pill_never_covers_the_primary_action", async ({ page }) => {
+    const overlap = async (a: string, b: string) => {
+      const [x, y] = await Promise.all([
+        page.getByRole("button", { name: a }).boundingBox(),
+        page.getByRole("button", { name: b }).boundingBox(),
+      ]);
+      expect(x && y).toBeTruthy();
+      return !(
+        x!.x + x!.width <= y!.x ||
+        y!.x + y!.width <= x!.x ||
+        x!.y + x!.height <= y!.y ||
+        y!.y + y!.height <= x!.y
+      );
+    };
+    for (const size of [DESKTOP, PHONE]) {
+      await page.setViewportSize(size);
+      await page.goto("/prototype/onboarding");
+      expect(await overlap("Prototype states", "Read my website"), `website at ${size.width}`).toBe(
+        false,
+      );
+      await scenario(page, "Works");
+      await page.getByRole("button", { name: "Read my website" }).click();
+      await expect(page.getByRole("button", { name: "Review profile" })).toBeEnabled({
+        timeout: 20000,
+      });
+      expect(await overlap("Prototype states", "Review profile"), `review at ${size.width}`).toBe(
+        false,
+      );
+      await page.getByRole("button", { name: "Review profile" }).click();
+      expect(await overlap("Prototype states", "Continue"), `continue at ${size.width}`).toBe(
+        false,
+      );
+    }
+  });
+});
+
+test.describe("FR-M5 redesign tokens reach the screen", () => {
+  test("ac4_buttons_are_capsules_fields_have_10px_corners_and_headings_use_the_display_font", async ({
+    page,
+  }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.goto("/prototype/onboarding");
+    const radius = (name: RegExp | string, role: "button" | "textbox") =>
+      page
+        .getByRole(role, { name })
+        .first()
+        .evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius));
+    expect(await radius("Read my website", "button")).toBeGreaterThan(100);
+    expect(await radius("Website", "textbox")).toBeCloseTo(10, 0);
+    const fonts = await page.evaluate(() => ({
+      h1: getComputedStyle(document.querySelector("h1")!).fontFamily,
+      body: getComputedStyle(document.body).fontFamily,
+    }));
+    expect(fonts.h1).toMatch(/Segoe UI Variable Display/);
+    expect(fonts.body).toMatch(/Segoe UI Variable Text/);
+    expect(fonts.body).not.toMatch(/Segoe UI Variable Display/);
+  });
+
+  test("ac4_panels_have_20px_corners_and_the_current_sidebar_item_is_tinted", async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.goto("/prototype/brands");
+    const card = page.locator('[data-slot="card"]').first();
+    expect(await card.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius))).toBe(
+      20,
+    );
+    const current = page.locator('[data-slot="sidebar-nav"]').getByRole("link", { name: "Brands" });
+    await expect(current).toHaveAttribute("aria-current", "page");
+    const bg = await current.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(bg).not.toBe("rgba(0, 0, 0, 0)");
+  });
 });
 
 test.describe("FR-M6 ac5 routes owned by later jobs still show not designed yet", () => {
@@ -114,18 +207,26 @@ test.describe("FR-B1 ac7 J1 sign up to the first calendar by mouse", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "What's your website?" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Works" }).click();
+    await scenario(page, "Works");
+    await expect(page.getByLabel("Website")).toHaveValue("norikitchen.example");
     await page.getByRole("button", { name: "Read my website" }).click();
     await expect(
       page.getByRole("heading", { level: 1, name: /Reading norikitchen\.example/ }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Review profile" })).toBeDisabled();
+    // The brand sheet assembles while pages are read: the colours land before the end.
+    await expect(page.getByRole("list", { name: "Brand colours" })).toBeVisible({ timeout: 15000 });
+    await expect(
+      page.getByRole("heading", { level: 1, name: /We've read norikitchen\.example/ }),
+    ).toBeVisible({ timeout: 20000 });
     await finishCrawl(page);
 
     await expect(
       page.getByRole("heading", { level: 1, name: "Check your brand profile" }),
     ).toBeVisible();
-    await expect(page.getByText("Low confidence").first()).toBeVisible();
+    await expect(page.getByText("3 fields need a look")).toBeVisible();
+    await page.getByRole("button", { name: "Show me" }).click();
+    await expect(page.getByRole("button", { name: "Edit Audiences" })).toHaveCount(0);
     await page
       .getByRole("button", { name: /^Evidence for / })
       .first()
@@ -134,12 +235,14 @@ test.describe("FR-B1 ac7 J1 sign up to the first calendar by mouse", () => {
       page.getByRole("dialog").getByText(/https:\/\/norikitchen\.example\//),
     ).toBeVisible();
     await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Edit Basics" }).click();
     await page.getByLabel("Tagline").fill("Broth worth the walk");
     await page.getByRole("button", { name: "Continue" }).click();
 
     await expect(
-      page.getByRole("heading", { level: 1, name: "Choose how you'll post" }),
+      page.getByRole("heading", { level: 1, name: /Choose how you'll post/ }),
     ).toBeVisible();
+    await expect(page.getByText(/^16 posts every 4 weeks on /)).toBeVisible();
     await page.getByRole("button", { name: "Continue" }).click();
 
     await expect(
@@ -153,9 +256,9 @@ test.describe("FR-B1 ac7 J1 sign up to the first calendar by mouse", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Allow" }).click();
     await expect(page.getByText("Instagram connected")).toBeVisible();
 
-    await page.getByRole("button", { name: "Back" }).click();
-    await page.getByRole("button", { name: "Back" }).click();
-    await expect(page.getByLabel("Tagline")).toHaveValue("Broth worth the walk");
+    // The rail goes back with every value kept.
+    await page.getByRole("button", { name: "Profile, done, go back" }).click();
+    await expect(page.getByText("Broth worth the walk").first()).toBeVisible();
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByText("Connected", { exact: true })).toBeVisible();
@@ -167,10 +270,11 @@ test.describe("FR-B1 ac7 J1 sign up to the first calendar by mouse", () => {
     await expect(page.getByRole("button", { name: "Skip for now" })).toBeVisible();
     await page.getByRole("button", { name: "Send link" }).click();
     await expect(page.getByText("Link sent to owner@norikitchen.example")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Skip for now" })).toHaveCount(0);
     await page.getByRole("button", { name: "Continue" }).click();
 
     await expect(page.getByRole("heading", { level: 1, name: "Your first 4 weeks" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: /^Week 1 ·/ })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Week of 26 Oct" })).toBeVisible();
     await page.getByRole("link", { name: "Go to calendar" }).click();
     await expect(page).toHaveURL(/\/prototype\/brands\/nori-kitchen\/calendar$/);
     await expect(page.getByRole("heading", { name: NOT_DESIGNED })).toBeVisible();
@@ -178,7 +282,7 @@ test.describe("FR-B1 ac7 J1 sign up to the first calendar by mouse", () => {
 
   test("ac7_accounts_and_photos_can_each_be_skipped", async ({ page }) => {
     await page.goto("/prototype/onboarding");
-    await page.getByRole("button", { name: "Works" }).click();
+    await scenario(page, "Works");
     await page.getByRole("button", { name: "Read my website" }).click();
     await finishCrawl(page);
     await page.getByRole("button", { name: "Continue" }).click();
@@ -202,7 +306,8 @@ test.describe("FR-B1 ac8 crawl failures", () => {
       page,
     }) => {
       await page.goto("/prototype/onboarding");
-      await page.getByRole("button", { name: chip }).click();
+      await scenario(page, chip);
+      await expect(page.getByLabel("Website")).toBeFocused();
       await page.getByRole("button", { name: "Read my website" }).click();
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible({
         timeout: 20000,
@@ -217,7 +322,7 @@ test.describe("FR-B1 ac8 crawl failures", () => {
 
   test("ac8_try_again_on_the_slow_site_succeeds_the_second_time", async ({ page }) => {
     await page.goto("/prototype/onboarding");
-    await page.getByRole("button", { name: "Site too slow" }).click();
+    await scenario(page, "Site too slow");
     await page.getByRole("button", { name: "Read my website" }).click();
     await page.getByRole("button", { name: "Try again" }).click({ timeout: 20000 });
     await expect(page.getByRole("button", { name: "Review profile" })).toBeEnabled({
@@ -230,6 +335,7 @@ test.describe("FR-B7 ac10 no-website path", () => {
   test("ac10_j2_lands_on_the_fresh_start_calendar_and_fresh_start_has_no_evidence_or_re_crawl", async ({
     page,
   }) => {
+    await page.setViewportSize(DESKTOP);
     await page.goto("/prototype/onboarding");
     await page.getByRole("button", { name: "I don't have a website" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
@@ -239,7 +345,9 @@ test.describe("FR-B7 ac10 no-website path", () => {
     await page.getByRole("combobox", { name: /Industry/ }).click();
     await page.getByRole("option", { name: "Salon or spa" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
-    await expect(page.getByText(/Step 2 of 5/)).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Setup steps" }).locator("li")).toHaveCount(
+      5,
+    );
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Skip for now" }).click();
     await page.getByRole("button", { name: "Skip for now" }).click();
@@ -268,7 +376,7 @@ const focused = (page: Page) =>
     return { name: name.trim(), ring: outline || s.boxShadow !== "none" };
   });
 
-async function tabTo(page: Page, name: RegExp, max = 250) {
+async function tabTo(page: Page, name: RegExp, max = 300) {
   for (let i = 0; i < max; i++) {
     await page.keyboard.press("Tab");
     const f = await focused(page);
@@ -300,7 +408,7 @@ test.describe("FR-M3 ac11 keyboard only", () => {
     await tabTo(page, /^Continue$/);
     await page.keyboard.press("Enter");
     await expect(
-      page.getByRole("heading", { level: 1, name: "Choose how you'll post" }),
+      page.getByRole("heading", { level: 1, name: /Choose how you'll post/ }),
     ).toBeFocused();
     await tabTo(page, /^Continue$/);
     await page.keyboard.press("Enter");
@@ -346,5 +454,47 @@ test.describe("FR-M3 ac11 keyboard only", () => {
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await expect(page.getByRole("combobox", { name: /Industry/ })).not.toHaveText(/Choose|Select/i);
+  });
+
+  test("ac11_goal_cards_and_day_chips_move_with_the_arrow_keys_and_show_a_focus_ring", async ({
+    page,
+  }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.goto("/prototype/brands/pulse-club/strategy");
+    await tabTo(page, /^Awareness/);
+    const awareness = page.getByRole("radio", { name: /^Awareness/ });
+    await expect(awareness).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    const traffic = page.getByRole("radio", { name: /^Traffic/ });
+    await expect(traffic).toBeFocused();
+    await expect(traffic).toBeChecked();
+
+    // Day chips: arrows move, Space toggles, and the focus ring shows on the chip.
+    await tabTo(page, /^Thursday$/);
+    const thursday = page
+      .getByRole("button", { name: "Thursday" })
+      .or(page.getByRole("radio", { name: "Thursday" }));
+    await expect(thursday.first()).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(
+      page
+        .getByRole("button", { name: "Friday" })
+        .or(page.getByRole("radio", { name: "Friday" }))
+        .first(),
+    ).toBeFocused();
+    await page.keyboard.press("Space");
+    expect((await focused(page)).ring).toBe(true);
+  });
+
+  test("ac11_the_prototype_states_pill_is_the_last_tab_stop_and_escape_returns_to_it", async ({
+    page,
+  }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.goto("/prototype/auth");
+    await tabTo(page, /^Prototype states$/);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "Open sample invite" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Prototype states" })).toBeFocused();
   });
 });

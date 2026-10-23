@@ -59,19 +59,40 @@ const checkbox = (name: RegExp | string) => main().getByRole("checkbox", { name 
 const mix = (label: RegExp, value: string) =>
   fireEvent.change(main().getByLabelText(label), { target: { value } });
 const save = () => fireEvent.click(main().getByRole("button", { name: "Save strategy" }));
-const comboText = (el: HTMLElement) => `${el.textContent} ${(el as HTMLSelectElement).value ?? ""}`;
+// The goal is a radio group of cards; the days are toggle chips. Radix may expose either as a
+// radio or a pressed button, so read the state from whichever attribute it sets.
+const isOn = (el: HTMLElement) =>
+  el.getAttribute("data-state") === "on" ||
+  el.getAttribute("data-state") === "checked" ||
+  el.getAttribute("aria-checked") === "true" ||
+  el.getAttribute("aria-pressed") === "true";
+const goal = (name: RegExp) => main().getByRole("radio", { name });
+const days = (name: string) => [
+  ...main().queryAllByRole("button", { name }),
+  ...main().queryAllByRole("radio", { name }),
+];
+const summary = () => main().getByText(/ every 4 weeks on |Pick a platform to see your plan\./);
 
-function choose(name: RegExp | string, option: RegExp | string) {
-  const trigger = main().getByRole("combobox", { name });
+// The Show select lives in the Prototype states pill, outside main.
+function show(option: string) {
+  if (!screen.queryByRole("combobox", { name: /Show/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Prototype states" }));
+  const trigger = screen.getByRole("combobox", { name: /Show/ });
   if (trigger instanceof HTMLSelectElement) {
-    const match = Array.from(trigger.options).find((o) =>
-      typeof option === "string" ? o.text === option : option.test(o.text),
-    )!;
+    const match = Array.from(trigger.options).find((o) => o.text === option)!;
     fireEvent.change(trigger, { target: { value: match.value } });
   } else {
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("option", { name: option }));
   }
+}
+
+// A disabled button cannot be focused, so its tooltip sits on a wrapping span.
+async function tooltipOn(button: HTMLElement) {
+  const wrapper = button.parentElement!;
+  fireEvent.focus(wrapper);
+  fireEvent.pointerMove(wrapper);
+  return (await screen.findByRole("tooltip")).textContent;
 }
 
 describe("FR-M1 ac3 strategy renders for every fixture brand", () => {
@@ -103,8 +124,16 @@ describe("FR-D1 ac15 strategy shows goal, platforms, cadence, pillars, language 
     ]) {
       expect(main().getByRole("heading", { level: 2, name: h }), h).toBeInTheDocument();
     }
-    expect(comboText(main().getByRole("combobox", { name: /Main goal/ }))).toMatch(/Conversions/);
+    expect(main().getByRole("radiogroup", { name: "Main goal" })).toBeInTheDocument();
+    expect(main().getAllByRole("radio")).toHaveLength(6);
+    expect(isOn(goal(/^Conversions/))).toBe(true);
+    expect(isOn(goal(/^Awareness/))).toBe(false);
     expect(main().getByText("Get bookings or orders.")).toBeInTheDocument();
+    // The plan in one live line.
+    expect(summary()).toHaveTextContent(
+      /^16 posts every 4 weeks on Instagram, Facebook and Google Business\.?$/,
+    );
+    expect(summary()).toHaveAttribute("aria-live", "polite");
     expect(checkbox(/^Instagram/)).toBeChecked();
     expect(checkbox(/^Facebook Page/)).toBeChecked();
     expect(checkbox(/^Google Business Profile/)).toBeChecked();
@@ -124,6 +153,10 @@ describe("FR-D1 ac15 strategy shows goal, platforms, cadence, pillars, language 
     expect(main().getByLabelText(/^Carousels$/)).toHaveValue(20);
     expect(main().getByLabelText(/^Videos$/)).toHaveValue(20);
     expect(main().getByText(/Total 100 %/)).toBeInTheDocument();
+    // The mix bar is labelled in text, so colour is never the only cue.
+    expect(screen.getByRole("main").textContent).toMatch(/Images\s*60\s*%/);
+    expect(screen.getByRole("main").textContent).toMatch(/Carousels\s*20\s*%/);
+    expect(screen.getByRole("main").textContent).not.toContain("·");
   });
 
   test("ac15_saved_strategies_are_not_marked_proposed", async () => {
@@ -133,16 +166,35 @@ describe("FR-D1 ac15 strategy shows goal, platforms, cadence, pillars, language 
     expect(screen.getByRole("main").textContent).toMatch(/Saved 14 Oct/);
   });
 
-  test("ac15_pulse_club_fixed_days_show_when_automatic_times_are_off", async () => {
+  test("ac15_pulse_club_fixed_days_show_as_chips_when_automatic_times_are_off", async () => {
     await mount("pulse-club");
     expect(pillars()).toHaveLength(4);
-    expect(comboText(main().getByRole("combobox", { name: /Main goal/ }))).toMatch(/Awareness/);
+    expect(isOn(goal(/^Awareness/))).toBe(true);
     expect(checkbox(/^LinkedIn/)).toBeChecked();
     expect(checkbox(/^Instagram/)).toBeChecked();
-    for (const day of [/^Thu/, /^Fri/, /^Sat/]) {
-      for (const box of main().getAllByRole("checkbox", { name: day })) expect(box).toBeChecked();
+    expect(summary()).toHaveTextContent(/^20 posts every 4 weeks on Instagram and LinkedIn\.?$/);
+    for (const day of ["Thursday", "Friday", "Saturday"]) {
+      expect(days(day), day).toHaveLength(2); // one row per platform
+      for (const chip of days(day)) expect(isOn(chip), day).toBe(true);
     }
-    expect(main().getAllByRole("checkbox", { name: /^Mon/ })[0]).not.toBeChecked();
+    for (const chip of days("Monday")) expect(isOn(chip)).toBe(false);
+    // The chip shows Thu, Fri and so on; its accessible name is the whole day.
+    expect(main().getAllByText("Thu").length).toBeGreaterThanOrEqual(2);
+    expect(
+      main().getAllByRole("switch", { name: "Let AutoMarketer pick days and times" }),
+    ).toHaveLength(2);
+  });
+
+  test("ac15_automatic_times_hide_the_days_and_fixed_times_need_at_least_one_day", async () => {
+    await mount("pulse-club");
+    for (const day of ["Thursday", "Friday", "Saturday"])
+      for (const chip of days(day)) fireEvent.click(chip);
+    save();
+    expect((await main().findAllByText("Pick at least one day.")).length).toBeGreaterThanOrEqual(1);
+    const auto = main().getAllByRole("switch", { name: "Let AutoMarketer pick days and times" });
+    fireEvent.click(auto[0]);
+    fireEvent.click(auto[1]);
+    await waitFor(() => expect(days("Thursday")).toHaveLength(0));
   });
 });
 
@@ -154,10 +206,16 @@ describe("FR-D2 ac15 defaults are proposed until saved", () => {
     expect(
       main().getByText("Change anything, then save. Nothing is planned until you do."),
     ).toBeInTheDocument();
-    expect(main().getByRole("switch", { name: /Autopilot/ })).toHaveAttribute(
+    expect(main().getByRole("switch", { name: "Post without asking me" })).toHaveAttribute(
       "aria-checked",
       "false",
     );
+    expect(
+      main().getByText(
+        "When this is on, planned posts go out without waiting for your approval. It stays off until you turn it on.",
+      ),
+    ).toBeInTheDocument();
+    expect(isOn(goal(/^Leads/))).toBe(true);
     expect(pillars().map((p) => p.value)).toEqual([
       "Before and after",
       "Meet the team",
@@ -178,6 +236,16 @@ describe("FR-D2 ac15 defaults are proposed until saved", () => {
     expect(pillars()).toHaveLength(6);
     expect(main().getByRole("button", { name: "Add pillar" })).toBeDisabled();
     expect(main().getByRole("button", { name: "Remove Before and after" })).toBeEnabled();
+    expect(await tooltipOn(main().getByRole("button", { name: "Add pillar" }))).toContain(
+      "Up to 6 pillars",
+    );
+  });
+
+  test("ac15_a_disabled_remove_explains_the_minimum", async () => {
+    await mount("fresh-start");
+    const remove = main().getByRole("button", { name: "Remove Before and after" });
+    expect(remove).toBeDisabled();
+    expect(await tooltipOn(remove)).toContain("Keep at least 4 pillars");
   });
 
   test("ac15_pillars_are_editable", async () => {
@@ -219,30 +287,56 @@ describe("FR-D2 ac15 defaults are proposed until saved", () => {
 
   test("ac15_autopilot_applies_at_once_with_a_toast", async () => {
     await mount("fresh-start");
-    fireEvent.click(main().getByRole("switch", { name: /Autopilot/ }));
+    fireEvent.click(main().getByRole("switch", { name: "Post without asking me" }));
     expect(await screen.findByText("Autopilot on")).toBeInTheDocument();
-    expect(main().getByRole("switch", { name: /Autopilot/ })).toHaveAttribute(
+    expect(main().getByRole("switch", { name: "Post without asking me" })).toHaveAttribute(
       "aria-checked",
       "true",
     );
-    fireEvent.click(main().getByRole("switch", { name: /Autopilot/ }));
+    fireEvent.click(main().getByRole("switch", { name: "Post without asking me" }));
     expect(await screen.findByText("Autopilot off")).toBeInTheDocument();
   });
 
-  test("ac15_changing_the_goal_updates_its_description", async () => {
+  test("ac15_the_goal_is_chosen_from_cards_that_each_say_what_they_mean", async () => {
     await mount("fresh-start");
-    choose(/Main goal/, "Awareness");
-    expect(await main().findByText("Get known by more people nearby.")).toBeInTheDocument();
+    expect(main().getByText("Get known by more people nearby.")).toBeInTheDocument();
+    fireEvent.click(goal(/^Awareness/));
+    expect(isOn(goal(/^Awareness/))).toBe(true);
+    expect(isOn(goal(/^Leads/))).toBe(false);
+  });
+
+  test("ac15_the_summary_line_follows_the_platforms_and_the_mix_bar_follows_the_numbers", async () => {
+    await mount("fresh-start");
+    expect(summary()).toHaveTextContent(/^12 posts every 4 weeks on /);
+    mix(/^Videos$/, "10");
+    expect(screen.getByRole("main").textContent).toMatch(/Videos\s*10\s*%/);
+    fireEvent.click(checkbox(/^Instagram/));
+    expect(summary()).toHaveTextContent(/^4 posts every 4 weeks on Google/);
+    fireEvent.click(checkbox(/^Google Business Profile/));
+    expect(summary()).toHaveTextContent("Pick a platform to see your plan.");
   });
 
   test("ac15_loading_and_load_error_states_are_reachable", async () => {
     await mount("nori-kitchen");
-    choose(/Show/, "Loading");
+    show("Loading");
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
-    choose(/Show/, "Load error");
+    show("Load error");
     expect(await main().findByText("Couldn't load the strategy")).toBeInTheDocument();
     fireEvent.click(main().getByRole("button", { name: "Try again" }));
     expect(await main().findByRole("heading", { name: "Goal" })).toBeInTheDocument();
+  });
+});
+
+describe("FR-M5 ac3 the pill replaces the strip", () => {
+  test("ac3_there_is_no_inline_strip_and_the_pill_is_the_last_tab_stop_in_main", async () => {
+    await mount("nori-kitchen");
+    expect(screen.queryByRole("complementary", { name: "Prototype states" })).toBeNull();
+    const els = Array.from(
+      screen
+        .getByRole("main")
+        .querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input, select, textarea"),
+    );
+    expect(els[els.length - 1]).toBe(screen.getByRole("button", { name: "Prototype states" }));
   });
 });
 

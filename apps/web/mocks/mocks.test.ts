@@ -314,4 +314,73 @@ describe("FR-M6 mock data", () => {
     expect((usersMod.user as Rec).name).toBe("Maya Sato");
     expect(json(usersMod)).toContain("Ken Ito");
   });
+
+  // Rework 2: brand colour is fixture data, covers feed the brand cards, shots carry an icon.
+  test("rework2_brands_have_a_colour_the_first_profile_colour", () => {
+    const [nori, pulse, fresh] = brandsMod.brands as unknown as Rec[];
+    expect(nori.colour).toBe("#1F3A2E");
+    expect(pulse.colour).toBe("#111111");
+    expect(fresh.colour).toBe("#2F5D50");
+  });
+
+  test("rework2_agency_brands_cycle_eight_colours_and_have_no_logo_files", () => {
+    const list = arraysOfLength(agencyMod, 40)[0] as Rec[];
+    const cycle = [
+      "#8A3B12", "#1E4D6B", "#5B3A8C", "#2E6B3A", "#B8862B", "#9C2E4B", "#2F5D50", "#4A4A6A",
+    ]; // prettier-ignore
+    const extras = list.filter((b) => !BRAND_IDS.includes(String(b.id)));
+    expect(extras).toHaveLength(37);
+    for (const b of extras) {
+      expect(cycle, String(b.name)).toContain(b.colour);
+      expect(b.logo ?? null, String(b.name)).toBeNull();
+    }
+    expect(new Set(extras.map((b) => b.colour)).size).toBe(8);
+    // Neighbours differ, so a list of monograms looks varied.
+    for (let i = 1; i < extras.length; i++) expect(extras[i].colour).not.toBe(extras[i - 1].colour);
+  });
+
+  test("rework2_brand_covers_are_the_first_three_confirmed_images_owner_photos_first", () => {
+    const covers = (assetsMod as unknown as Rec).brandCovers as (id: string) => unknown[];
+    expect(typeof covers).toBe("function");
+    expect(covers("nori-kitchen")).toHaveLength(3);
+    expect(covers("pulse-club")).toHaveLength(2);
+    expect(covers("fresh-start")).toHaveLength(0);
+    const all = hits(assetsMod).filter(
+      (h) => typeof h.o.source === "string" && typeof h.o.type === "string",
+    );
+    const srcOf = (c: unknown) => (typeof c === "string" ? c : String((c as Rec).src));
+    const asset = (src: string) => all.find((h) => h.o.src === src)?.o;
+    const nori = covers("nori-kitchen").map(srcOf);
+    for (const src of nori) {
+      const a = asset(src);
+      expect(a, src).toBeDefined();
+      expect(a!.type).toBe("image");
+      expect(a!.brandId).toBe("nori-kitchen");
+      expect(a!.rights, src).toBe("confirmed");
+      expect(src).toMatch(/^\/mock\//);
+    }
+    // Owner photos come first.
+    expect(asset(nori[0])!.source).toBe("owner");
+    expect(nori.some((src) => /sake-shelf/.test(src))).toBe(false);
+  });
+
+  test("rework2_crawl_steps_say_how_many_photos_are_found_so_far", () => {
+    const steps = crawlMod.crawlSteps as Rec[];
+    expect(steps.map((st) => st.photosFound)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 3]);
+    expect(steps.map((st) => st.groupsReady).slice(1, 3)).toEqual([1, 2]);
+  });
+
+  test("rework2_every_shot_in_a_shot_list_has_text_and_an_icon_key", () => {
+    const lists = photoMod.shotLists as Record<string, unknown[]>;
+    for (const [vertical, shots] of Object.entries(lists)) {
+      for (const shot of shots) {
+        expect(isRec(shot), vertical).toBe(true);
+        const sh = shot as Rec;
+        expect(typeof sh.icon, `${vertical} icon`).toBe("string");
+        expect(String(sh.icon).length).toBeGreaterThan(0);
+        expect(JSON.stringify(sh)).toMatch(/[a-z]/i);
+      }
+    }
+    expect(JSON.stringify(lists.restaurant)).toContain("3 dishes you're proud of");
+  });
 });

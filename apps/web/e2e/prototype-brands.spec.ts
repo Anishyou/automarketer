@@ -38,6 +38,7 @@ test.describe("FR-A2 ac6 auth states by clicking", () => {
 test.describe("FR-A5 ac6 J7 invite", () => {
   test("ac6_open_sample_invite_accept_and_join_lands_on_the_brand_list", async ({ page }) => {
     await page.goto("/prototype/auth");
+    await page.getByRole("button", { name: "Prototype states" }).click();
     await page.getByRole("button", { name: "Open sample invite" }).click();
     await expect(page.getByRole("heading", { name: "Join Night Owl Group" })).toBeVisible();
     await page.getByLabel("Password", { exact: true }).fill("a-long-password");
@@ -58,7 +59,7 @@ test.describe("FR-M1 ac12 J4 returning user and the brand list", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/prototype\/brands$/);
     await expect(page.getByText("Token expiring")).toBeVisible();
-    await expect(page.getByText(/Next post Sat 24 Oct, 18:30/)).toBeVisible();
+    await expect(page.getByText(/Next post Sat 24 Oct, 18:30/).first()).toBeVisible();
 
     await page.getByRole("link", { name: "Nori Kitchen", exact: true }).first().click();
     await expect(page).toHaveURL(/\/brands\/nori-kitchen\/profile$/);
@@ -94,6 +95,7 @@ test.describe("FR-M1 ac12 J4 returning user and the brand list", () => {
     await expect(page).toHaveURL(/\/prototype\/onboarding$/);
 
     await page.goto("/prototype/brands");
+    await page.getByRole("button", { name: "Prototype states" }).click();
     await page.getByRole("combobox", { name: /Show/ }).click();
     await page.getByRole("option", { name: "No brands" }).click();
     await expect(page.getByText("Add a brand to start planning posts.")).toBeVisible();
@@ -101,19 +103,44 @@ test.describe("FR-M1 ac12 J4 returning user and the brand list", () => {
     await expect(page).toHaveURL(/\/prototype\/onboarding$/);
   });
 
-  test("ac12_forty_brands_stay_scannable_with_no_horizontal_scroll_at_both_widths", async ({
+  test("ac12_forty_brands_are_a_grouped_list_with_no_horizontal_scroll_at_both_widths", async ({
     page,
   }) => {
     for (const size of [DESKTOP, { width: 375, height: 812 }]) {
       await page.setViewportSize(size);
       await page.goto("/prototype/brands");
+      await page.getByRole("button", { name: "Prototype states" }).click();
       await page.getByRole("combobox", { name: /Show/ }).click();
       await page.getByRole("option", { name: "40 brands" }).click();
-      await expect(page.getByText(/1.24 of 40/)).toBeVisible();
+      await expect(page.getByRole("tab", { name: "List" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(page.getByRole("heading", { level: 2, name: "Sato Hospitality" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2, name: "Night Owl Group" })).toBeVisible();
+      await expect(page.getByText("HC", { exact: true }).first()).toBeVisible();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       ).toBe(true);
     }
+  });
+
+  test("ac12_cards_lead_with_photos_and_only_the_problem_is_blue", async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.goto("/prototype/brands");
+    const nori = page.locator('[data-slot="card"]').filter({ hasText: "Nori Kitchen" }).first();
+    await expect(nori.locator('img[src*="mock"]').first()).toBeVisible();
+    await expect(
+      page.locator('[data-slot="card"]').filter({ hasText: "Fresh Start" }).first(),
+    ).toContainText("No photos yet");
+    const colour = (name: RegExp | string) =>
+      page
+        .getByRole("link", { name })
+        .first()
+        .evaluate((el) => getComputedStyle(el).color);
+    const reconnect = await colour("Reconnect LinkedIn");
+    const review = await colour("2 to review");
+    expect(reconnect).not.toBe(review);
   });
 });
 
@@ -132,13 +159,53 @@ test.describe("FR-B5 ac13 profile versions", () => {
   });
 });
 
+test.describe("FR-B4 ac9 profile editing in place", () => {
+  test("ac9_edit_a_section_the_sheet_follows_done_then_save_makes_version_4", async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.goto("/prototype/brands/nori-kitchen/profile");
+    await expect(page.getByRole("navigation", { name: "Profile sections" })).toBeVisible();
+    await page.getByRole("button", { name: "Edit Basics" }).click();
+    await page.getByLabel("Name", { exact: true }).first().fill("Nori Kitchen Soho");
+    await expect(page.getByText("Nori Kitchen Soho").first()).toBeVisible(); // the sheet follows live
+    await page.getByRole("button", { name: /^Done/ }).click();
+    await expect(page.getByRole("button", { name: "Edit Basics" })).toBeFocused();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Saved as version 4")).toBeVisible();
+  });
+
+  test("ac9_the_conflict_state_is_reached_from_the_pill", async ({ page }) => {
+    await page.goto("/prototype/brands/nori-kitchen/profile");
+    await page.getByRole("button", { name: "Prototype states" }).click();
+    await page.getByRole("switch", { name: "Someone else saves first" }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Edit Basics" }).click();
+    await page.getByLabel("Tagline").fill("Slow broth, small plates");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Ken Ito saved a newer version")).toBeVisible();
+  });
+});
+
 test.describe("FR-C2 ac14 assets", () => {
+  test("ac14_dragging_a_file_over_the_page_shows_the_drop_overlay", async ({ page }) => {
+    await page.goto("/prototype/brands/nori-kitchen/assets");
+    const dataTransfer = await page.evaluateHandle(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(["x"], "drop.jpg", { type: "image/jpeg" }));
+      return dt;
+    });
+    await page.locator("main h1").dispatchEvent("dragenter", { dataTransfer });
+    await expect(page.getByText("Drop to upload")).toBeVisible();
+  });
+
   test("ac14_source_filter_changes_the_grid_and_the_detail_sheet_opens", async ({ page }) => {
     await page.goto("/prototype/brands/nori-kitchen/assets");
-    await page.getByRole("combobox", { name: /Source/ }).click();
-    await page.getByRole("option", { name: "AI generated" }).click();
+    await page
+      .getByRole("radio", { name: "AI generated" })
+      .or(page.getByRole("button", { name: "AI generated", exact: true }))
+      .first()
+      .click();
     await expect(page.getByText("AI image").first()).toBeVisible();
-    await page.getByRole("button", { name: /, AI generated$/ }).click();
+    await page.getByRole("button", { name: /, AI generated/ }).click();
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByRole("heading", { name: "Crops" })).toBeVisible();
     await expect(sheet.getByRole("heading", { name: "Versions" })).toBeVisible();
@@ -149,7 +216,7 @@ test.describe("FR-D1 ac15 strategy", () => {
   test("ac15_fresh_start_strategy_is_proposed_until_saved", async ({ page }) => {
     await page.goto("/prototype/brands/fresh-start/strategy");
     await expect(page.getByText("We proposed this from your brand profile")).toBeVisible();
-    await expect(page.getByRole("switch", { name: /Autopilot/ })).not.toBeChecked();
+    await expect(page.getByRole("switch", { name: "Post without asking me" })).not.toBeChecked();
     await page.getByRole("button", { name: "Save strategy" }).click();
     await expect(page.getByText("Strategy saved")).toBeVisible();
     await expect(page.getByText("We proposed this from your brand profile")).toHaveCount(0);
