@@ -77,6 +77,19 @@ export function PhotoPage({
   const [finished, setFinished] = React.useState(false);
   const uploads = useSimulatedUploads("Couldn't send this photo.", () => {});
   const input = React.useRef<HTMLInputElement>(null);
+  const heading = React.useRef<HTMLHeadingElement>(null);
+  const queue = React.useRef<HTMLElement>(null);
+
+  // Done and Send more photos swap the whole page: start it at the top, focus on its h1.
+  const swapped = React.useRef(false);
+  React.useEffect(() => {
+    if (!swapped.current) {
+      swapped.current = true;
+      return;
+    }
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+    heading.current?.focus({ preventScroll: true });
+  }, [finished]);
 
   // The pill sits 16 px above the action bar.
   const frame = (children: React.ReactNode, band = true) => (
@@ -165,7 +178,9 @@ export function PhotoPage({
       <>
         <div className="flex flex-col items-start gap-4">
           <CircleCheck className="size-12 text-success" aria-hidden />
-          <h1 className="text-display">{`Thanks, ${request.brandName} has your photos`}</h1>
+          <h1 ref={heading} tabIndex={-1} className="text-display focus:outline-none">
+            {`Thanks, ${request.brandName} has your photos`}
+          </h1>
           <p className="text-body text-muted-foreground">
             {`${sent} ${sent === 1 ? "photo" : "photos"} sent. You can close this page.`}
           </p>
@@ -210,12 +225,16 @@ export function PhotoPage({
       fail,
     );
     if (fail && fits.length) setFail(false);
+    // The picked photos sit below the shot list; show them.
+    setTimeout(() => queue.current?.scrollIntoView({ block: "start" }));
   };
 
   return frame(
     <>
       <div className="flex flex-col gap-3">
-        <h1 className="text-display">{`Send photos to ${request.brandName}`}</h1>
+        <h1 ref={heading} tabIndex={-1} className="text-display focus:outline-none">
+          {`Send photos to ${request.brandName}`}
+        </h1>
         <p className="text-body text-muted-foreground">
           {`${sender.name} is setting up ${request.brandName}'s posts and would love a few real photos.`}
         </p>
@@ -238,7 +257,7 @@ export function PhotoPage({
         </p>
       </section>
       {(capped !== null || items.length > 0) && (
-        <section className="flex flex-col gap-4">
+        <section ref={queue} className="flex scroll-mt-6 flex-col gap-4">
           {capped !== null && (
             <Banner
               variant="warning"
