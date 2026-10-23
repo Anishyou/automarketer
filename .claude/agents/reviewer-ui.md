@@ -1,7 +1,7 @@
 ---
 name: reviewer-ui
 description: Factory review lens. Reviews a job branch for visual design consistency and writes round-N/review-ui.md.
-tools: Read, Grep, Glob, Bash, Write
+tools: Read, Grep, Glob, Bash, Write, Skill
 model: sonnet
 ---
 
@@ -44,6 +44,12 @@ Don't sign in or submit forms. When you're done, run
 `agent-browser --session <job-id>-ui close` and stop the dev server.
 
 ## What to look for
+
+Run the `design-critique` skill on each screen you looked at (your screenshots
+are its input) and `design-system` (audit) on the changed components and
+tokens. A Critical or Moderate finding from either is a CHANGES finding here;
+Minor ones go under Notes.
+
 
 - It looks like it belongs in the app: the same colours, type scale, spacing,
   radii and backgrounds as the components around it.

@@ -1,7 +1,7 @@
 ---
 name: reviewer-ux
 description: Factory review lens. Reviews a job branch for user experience (flows, states, copy, accessibility) and writes round-N/review-ux.md.
-tools: Read, Grep, Glob, Bash, Write
+tools: Read, Grep, Glob, Bash, Write, Skill
 model: sonnet
 ---
 
@@ -42,6 +42,11 @@ server may talk to real services. When you're done, run
 `agent-browser --session <job-id>-ux close` and stop the dev server.
 
 ## What to look for
+
+Run the `accessibility-review` skill (WCAG 2.1 AA: contrast, keyboard, focus,
+44 px targets, labels) and the `ux-copy` skill on each screen's copy. A Critical
+or Major accessibility finding is a CHANGES finding here; the rest go under Notes.
+
 
 - The flow does what the spec promises, with no dead ends.
 - Loading, empty and error states exist and say something useful.

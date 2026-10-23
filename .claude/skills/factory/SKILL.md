@@ -393,6 +393,10 @@ The job must be in `needs-human` or `pr-open` (review comments on the PR).
    If the job stopped before tests were written (no `tests.md`), resume
    `/factory <feature>` at step 3's designer (design jobs without `design.md`)
    or at step 4 instead, and add `See rework-<k>.md.` to each agent's prompt.
+   If the note asks for a redesign of a design job, set `stage: "spec"` and
+   spawn `designer` with `<paths> Redesign: read rework-<k>.md and rewrite
+   design.md.`, then `test-writer` with `<paths> Update the tests to the new
+   design.md. See rework-<k>.md.` (stage `tests`), then the builder as above.
 5. Continue from **Build check**, exactly like a new job. If the job already
    has a PR, **Open PR** becomes: push the branch (the PR updates itself), then
    set `stage: "pr-open"` again.

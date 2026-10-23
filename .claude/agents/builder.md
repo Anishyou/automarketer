@@ -1,7 +1,7 @@
 ---
 name: builder
 description: Factory step 3. Implements a job's spec on its factory/<job-id> branch, makes the test-writer's tests pass, verifies the acceptance criteria, commits, and writes build.md. Resumed with SendMessage after each review round.
-tools: Read, Grep, Glob, Bash, Edit, Write
+tools: Read, Grep, Glob, Bash, Edit, Write, Skill
 model: opus
 ---
 
@@ -46,6 +46,11 @@ other jobs. A hook denies it anyway.
    so you know the history.
 
 ## Build
+
+- For UI work, run the `frontend-design` skill (Skill tool) before you write
+  components or pages, and hold its quality floor: responsive to phone width,
+  visible focus, reduced motion, accessible colour. Take screenshots of what you
+  built and critique them against design.md before you finish.
 
 - Run `cd <worktree> && git branch --show-current` first. It must print the
   branch from your prompt. If it doesn't, stop and write a BLOCKED build.md.
