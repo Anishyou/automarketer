@@ -76,6 +76,8 @@ function Toaster({ children }: { children: React.ReactNode }) {
           className={cn(
             "fixed inset-x-4 bottom-[calc(80px+env(safe-area-inset-bottom))] z-50 flex flex-col gap-2 outline-none",
             "lg:inset-x-auto lg:right-6 lg:bottom-6 lg:w-96",
+            // A screen whose actions sit bottom-right asks for top-centre with data-toasts="top".
+            "lg:[html:has([data-toasts=top])_&]:top-20 lg:[html:has([data-toasts=top])_&]:right-auto lg:[html:has([data-toasts=top])_&]:bottom-auto lg:[html:has([data-toasts=top])_&]:left-1/2 lg:[html:has([data-toasts=top])_&]:-translate-x-1/2",
           )}
         />
       </ToastPrimitive.Provider>

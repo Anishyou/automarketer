@@ -5,7 +5,7 @@ import { LoaderCircle } from "lucide-react";
 import { Slot } from "radix-ui";
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-transparent bg-clip-padding text-body font-medium whitespace-nowrap transition-[color,background-color,translate] duration-(--duration-fast) ease-standard select-none active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-transparent bg-clip-padding text-body font-medium whitespace-nowrap transition-[color,background-color,translate] duration-(--duration-fast) ease-standard select-none active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -22,7 +22,7 @@ const buttonVariants = cva(
       size: {
         default: "h-11 px-4 lg:h-9",
         sm: "h-11 px-3 text-caption lg:h-8",
-        lg: "h-12 px-5 lg:h-11",
+        lg: "h-12 px-6 lg:h-11",
         icon: "size-11 lg:size-9",
       },
     },

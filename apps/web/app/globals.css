@@ -7,8 +7,11 @@
 /* Design tokens: docs/DESIGN.md "Tokens". New code uses only the five text-* sizes below. */
 @theme {
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Inter, "Helvetica Neue",
-    Arial, sans-serif;
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto,
+    Inter, "Helvetica Neue", Arial, sans-serif;
+  --font-display:
+    -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI",
+    Roboto, Inter, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
 
   --text-display: 34px;
@@ -43,6 +46,8 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
+  --color-on-brand-light: var(--on-brand-light);
+  --color-on-brand-dark: var(--on-brand-dark);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -126,6 +131,8 @@
   --sidebar-accent-foreground: #1d1d1f;
   --sidebar-border: #e8e8ed;
   --sidebar-ring: #0066cc;
+  --on-brand-light: #ffffff;
+  --on-brand-dark: #000000;
   --elevation-popover: 0 1px 3px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.1);
   --elevation-overlay: 0 2px 8px rgb(0 0 0 / 0.08), 0 24px 64px rgb(0 0 0 / 0.18);
   --duration-fast: 150ms;
@@ -174,6 +181,8 @@
   --sidebar-accent-foreground: #f5f5f7;
   --sidebar-border: #38383a;
   --sidebar-ring: #0a84ff;
+  --on-brand-light: #ffffff;
+  --on-brand-dark: #000000;
   --elevation-popover: 0 1px 3px rgb(0 0 0 / 0.5), 0 8px 24px rgb(0 0 0 / 0.5);
   --elevation-overlay: 0 24px 64px rgb(0 0 0 / 0.7);
 }
@@ -191,6 +200,15 @@
   }
   html {
     @apply font-sans;
+  }
+  /* the display cut for headings and the three heading sizes wherever they are used */
+  h1,
+  h2,
+  h3,
+  .text-display,
+  .text-title,
+  .text-headline {
+    font-family: var(--font-display);
   }
 }
 
