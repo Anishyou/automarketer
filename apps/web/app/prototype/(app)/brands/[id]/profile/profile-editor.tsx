@@ -96,6 +96,11 @@ export function ProfileEditor({
   const [saving, setSaving] = React.useState(false);
   const [recrawl, setRecrawl] = React.useState<number | null>(null); // percent while running
   const formRef = React.useRef<HTMLDivElement>(null);
+  const compareHeading = React.useRef<HTMLHeadingElement>(null);
+  const versionsButton = React.useRef<HTMLButtonElement>(null);
+  const reviewDraftButton = React.useRef<HTMLButtonElement>(null);
+  // The button that opened the compare view, so Back to profile returns to it.
+  const openedFrom = React.useRef<React.RefObject<HTMLButtonElement | null> | null>(null);
   const returnFocus = useReturnFocus();
 
   const dirty = !same(fields, current.fields);
@@ -103,6 +108,25 @@ export function ProfileEditor({
   const conflictPending =
     othersSave && conflict && !versions.some((v) => v.version === conflict.version);
   const barShown = show === "ready" && view.kind === "form" && dirty;
+  const comparing = view.kind === "compare";
+
+  // The compare view opens below the sheet: bring its heading into view and focus it. Leaving it
+  // returns focus to what opened it (or the h1 when that is gone, as after accepting a draft).
+  const wasComparing = React.useRef(false);
+  React.useEffect(() => {
+    if (comparing) {
+      compareHeading.current?.scrollIntoView({ block: "start" });
+      compareHeading.current?.focus({ preventScroll: true });
+    } else if (wasComparing.current) {
+      const back = openedFrom.current?.current;
+      (back ?? document.querySelector<HTMLElement>("main h1"))?.focus();
+      openedFrom.current = null;
+    }
+    wasComparing.current = comparing;
+  }, [comparing]);
+  // An overlay that opened the compare view leaves focus on its heading.
+  const closeAutoFocus = (e: Event) =>
+    comparing ? e.preventDefault() : returnFocus.onCloseAutoFocus(e);
 
   React.useEffect(() => {
     if (recrawl === null) return;
@@ -185,6 +209,7 @@ export function ProfileEditor({
               </Button>
             )}
             <Button
+              ref={versionsButton}
               variant="secondary"
               onClick={() => {
                 returnFocus.remember();
@@ -270,7 +295,13 @@ export function ProfileEditor({
             <ArrowLeft aria-hidden />
             Back to profile
           </Button>
-          <h2 className="text-title">Compare versions</h2>
+          <h2
+            ref={compareHeading}
+            tabIndex={-1}
+            className="scroll-mt-20 text-title focus:outline-none"
+          >
+            Compare versions
+          </h2>
           <ProfileDiff
             versions={compareEntries}
             from={view.from}
@@ -345,11 +376,13 @@ export function ProfileEditor({
             description={`We read ${brand.website} again on ${day(draft.savedAt)}. Review the draft before it replaces your profile.`}
             action={
               <Button
+                ref={reviewDraftButton}
                 variant="secondary"
                 size="sm"
-                onClick={() =>
-                  setView({ kind: "compare", from: vid(current), to: "draft", draft: true })
-                }
+                onClick={() => {
+                  openedFrom.current = reviewDraftButton;
+                  setView({ kind: "compare", from: vid(current), to: "draft", draft: true });
+                }}
               >
                 Review draft
               </Button>
@@ -368,7 +401,7 @@ export function ProfileEditor({
       {body}
 
       <Sheet open={versionsOpen} onOpenChange={setVersionsOpen}>
-        <SheetContent aria-describedby={undefined} onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
+        <SheetContent aria-describedby={undefined} onCloseAutoFocus={closeAutoFocus}>
           <SheetHeader>
             <SheetTitle>Versions</SheetTitle>
           </SheetHeader>
@@ -395,6 +428,7 @@ export function ProfileEditor({
                     size="sm"
                     className="mt-2 w-fit"
                     onClick={() => {
+                      openedFrom.current = versionsButton;
                       setVersionsOpen(false);
                       setView(
                         v.draft
@@ -462,7 +496,7 @@ export function ProfileEditor({
 
       {conflict && (
         <Dialog open={conflictOpen} onOpenChange={setConflictOpen}>
-          <DialogContent onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
+          <DialogContent onCloseAutoFocus={closeAutoFocus}>
             <DialogHeader>
               <DialogTitle>{`${conflict.savedBy} saved a newer version`}</DialogTitle>
               <DialogDescription>
