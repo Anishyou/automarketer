@@ -5,6 +5,9 @@ const sections = [
   { key: "strategy", label: "Strategy" },
   { key: "assets", label: "Assets" },
   { key: "calendar", label: "Calendar" },
+  { key: "analytics", label: "Analytics" },
+  { key: "learnings", label: "Learnings" },
+  { key: "campaigns", label: "Campaigns" },
 ] as const;
 
 // Navigation, not a view switch: text links on a hairline, the current one underlined in blue.
