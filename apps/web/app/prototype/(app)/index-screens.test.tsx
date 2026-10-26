@@ -22,21 +22,21 @@ const CARDS: [RegExp, string][] = [
   [/Auth/, "/prototype/auth"],
   [/Onboarding/, "/prototype/onboarding"],
   [/^Brands/, "/prototype/brands"],
-  [/^Review/, "/prototype/review"],
   [/Brand profile/, "/prototype/brands/nori-kitchen/profile"],
   [/Assets/, "/prototype/brands/nori-kitchen/assets"],
   [/Strategy/, "/prototype/brands/nori-kitchen/strategy"],
   [/Photo request page/, "/prototype/p/nori-kitchen-photos"],
+  [/^Review/, "/prototype/review"],
   [/^Calendar/, "/prototype/brands/nori-kitchen/calendar"],
   [/^Post detail/, "/prototype/posts/post-nori-lunch"],
   [/^Failed post/, "/prototype/posts/post-nori-gyoza"],
   [/^Video preview/, "/prototype/posts/post-nori-lanterns/video"],
+  [/^Approval email/, "/prototype/email/digest"],
+  [/^Approval landing/, "/prototype/a/nori-fri-approve"],
   [/^Analytics/, "/prototype/brands/nori-kitchen/analytics"],
   [/^Learnings/, "/prototype/brands/nori-kitchen/learnings"],
   [/^Campaign plan/, "/prototype/brands/nori-kitchen/campaigns"],
   [/^Settings/, "/prototype/settings"],
-  [/^Approval email/, "/prototype/email/digest"],
-  [/^Approval landing/, "/prototype/a/nori-fri-approve"],
 ];
 
 describe("FR-M5 ac21 prototype index lists the screens", () => {
@@ -79,7 +79,14 @@ describe("FR-M5 ac21 prototype index lists the screens", () => {
   test("ac21_cards_are_grouped_under_system_onboarding_and_brands_and_journeys", async () => {
     render(createElement(Page as ComponentType));
     const h2 = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(h2).toEqual(["System", "Onboarding and brands", "Journeys"]);
+    expect(h2).toEqual([
+      "System",
+      "Onboarding and brands",
+      "Plan and approve",
+      "Results",
+      "Settings",
+      "Journeys",
+    ]);
   });
 
   test("ac21_journeys_j1_to_j7_are_an_ordered_list_of_links_to_their_start_routes", async () => {

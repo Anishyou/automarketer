@@ -33,11 +33,6 @@ const screens: Screen[] = [
     href: "/prototype/brands",
   },
   {
-    title: "Review",
-    description: "Posts waiting for approval: Approve, Edit or Reject each one.",
-    href: "/prototype/review",
-  },
-  {
     title: "Brand profile",
     description: "Nori Kitchen's profile, evidence and versions.",
     href: "/prototype/brands/nori-kitchen/profile",
@@ -56,6 +51,13 @@ const screens: Screen[] = [
     title: "Photo request page",
     description: "What the owner sees on their phone.",
     href: "/prototype/p/nori-kitchen-photos",
+  },
+];
+const plan: Screen[] = [
+  {
+    title: "Review",
+    description: "Posts waiting for approval: Approve, Edit or Reject each one.",
+    href: "/prototype/review",
   },
   {
     title: "Calendar",
@@ -78,6 +80,18 @@ const screens: Screen[] = [
     href: "/prototype/posts/post-nori-lanterns/video",
   },
   {
+    title: "Approval email",
+    description: "The weekly email with Approve and Skip on each post.",
+    href: "/prototype/email/digest",
+  },
+  {
+    title: "Approval landing",
+    description: "What opens after tapping Approve in the email.",
+    href: "/prototype/a/nori-fri-approve",
+  },
+];
+const results: Screen[] = [
+  {
     title: "Analytics",
     description: "Reach, engagement and what works best.",
     href: "/prototype/brands/nori-kitchen/analytics",
@@ -92,20 +106,12 @@ const screens: Screen[] = [
     description: "A paid campaign built from the brand's numbers.",
     href: "/prototype/brands/nori-kitchen/campaigns",
   },
+];
+const settings: Screen[] = [
   {
     title: "Settings",
     description: "Workspace, members, API keys, accounts, usage and alerts.",
     href: "/prototype/settings",
-  },
-  {
-    title: "Approval email",
-    description: "The weekly email with Approve and Skip on each post.",
-    href: "/prototype/email/digest",
-  },
-  {
-    title: "Approval landing",
-    description: "What opens after tapping Approve in the email.",
-    href: "/prototype/a/nori-fri-approve",
   },
 ];
 
@@ -175,6 +181,9 @@ export default function PrototypeIndex() {
         [
           ["System", system],
           ["Onboarding and brands", screens],
+          ["Plan and approve", plan],
+          ["Results", results],
+          ["Settings", settings],
         ] as const
       ).map(([title, list]) => (
         <section key={title} className="flex flex-col gap-4">
