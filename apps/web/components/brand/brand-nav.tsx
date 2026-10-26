@@ -1,3 +1,6 @@
+"use client";
+
+import * as React from "react";
 import Link from "next/link";
 
 const sections = [
@@ -21,8 +24,14 @@ export function BrandNav({
   brandId: string;
   current: (typeof sections)[number]["key"];
 }) {
+  const strip = React.useRef<HTMLElement>(null);
+  // On a phone the later tabs start off-screen: scroll the strip (never the page) to the current one.
+  React.useEffect(() => {
+    const el = strip.current?.querySelector<HTMLElement>("[aria-current=page]");
+    if (strip.current && el) strip.current.scrollLeft = Math.max(0, el.offsetLeft - 16);
+  }, [current]);
   return (
-    <nav aria-label="Brand" className="max-w-full overflow-x-auto border-b">
+    <nav ref={strip} aria-label="Brand" className="max-w-full overflow-x-auto border-b">
       <div className="flex w-fit gap-6">
         {sections.map((s) => (
           <Link

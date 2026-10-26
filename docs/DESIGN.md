@@ -276,7 +276,11 @@ Toasts confirm outcomes; anything the user must act on is a Banner.
 
 ### Brand components
 
-In `apps/web/components/brand/` and `components/assets/`; data in as props, never from `mocks/`.
+In `apps/web/components/brand/`, `components/assets/`, `components/post/` (post types, status
+labels, the platform-accurate `PlatformPreview`), `components/insights/` (view types and the SVG
+`TrendChart`, which always comes with a text summary and a table), `components/settings/` and
+`components/approval/` (`PostPreview`, shared by the email and its landing pages); data in as
+props, never from `mocks/`.
 
 | Component | File | What it is |
 |---|---|---|
@@ -424,7 +428,10 @@ Icon button "Account" (user avatar). The menu shows the user name and email, the
   passed to the shell), `social-accounts.ts`, `profiles.ts`, `crawl.ts` (steps with
   `photosFound`, `crawlPhotos`), `strategies.ts`, `calendar.ts`, `assets.ts` (with
   `brandCovers(brandId)`), `photo-requests.ts` (shots with an `icon` key), `invites.ts`,
-  `review.ts` (the posts waiting for approval, one per `needsReview`). Mock photos are real JPEGs
+  `review.ts` (the posts waiting for approval, one per `needsReview`), `posts.ts` (15 posts across
+  four weeks in every status; it imports the review posts), `insights.ts` (analytics, learnings,
+  campaign plans), `settings.ts` (members, API keys, usage, notification preferences, webhooks),
+  `approvals.ts` (approval-link tokens and their states). Mock photos are real JPEGs
   and logos local SVGs under `apps/web/public/mock/` (credits in `assets/CREDITS.md`). Extend these files rather than adding data
   inside pages.
 - Screen-level view types live with the components that render them
@@ -828,6 +835,74 @@ Purpose: approve, edit or reject each post waiting for you, fastest path first.
   Cancel; saving toasts "Caption saved".
 - All caught up: "You're all caught up", one line on when new posts arrive, Back to brands and
   Open the calendar. Reachable by deciding every post or from the Prototype states pill.
+
+### Calendar (`/prototype/brands/[id]/calendar`)
+
+Month and Week views (Tabs) with previous, next and Today. Each post is a photo card with its time,
+platform icons and a status Badge (Needs review in cobalt with a cobalt ring, Approved, Scheduled,
+Published, Failed with a red ring). Drag a post to another day (today or later; published posts
+stay put) with an Undo toast; on a phone or by keyboard the slot Sheet's date field and Move post
+do the same. The Sheet shows photo, caption, When and Where, Open post and, when it needs review,
+Review. "Generate the next 4 weeks" shows progress and skeleton cards. States: posts planned,
+nothing planned (one call to action), generating, a post that couldn't be written (Try again,
+Choose a photo). On a phone the month shows thumbnails only; Week is the full-size view.
+
+### Post detail (`/prototype/posts/[id]`)
+
+Back link, brand header, "Post for Fri 23 Oct" with a status Badge. One Tab per platform with a
+platform-accurate preview (that app's cut-off and "more") and how much of the caption shows. Goes
+out / Went out / Was due, Where, the live link and Results (reach, likes, clicks) once published, a
+review history timeline and the publish attempts with reasons. A failed publish shows a danger
+Banner with the reason and Retry.
+
+### Video preview (`/prototype/posts/[id]/video`)
+
+The script as scenes (photo, on-screen text, seconds), a 9:16 frame with the current scene's text,
+three template choice cards, Voice-over and Music Switches, Render video with progress and Cancel
+render. States: ready, rendering, render failed, render cancelled.
+
+### Analytics (`/prototype/brands/[id]/analytics`)
+
+Four KPI tiles (reach, engagement rate, link clicks, followers gained) with the change against the
+previous period, a trend chart (this period in `--chart-1`, the previous one grey and dashed) with a
+text summary and "Show as a table", best pillar, format and time, top posts as a photo grid with
+their numbers, period chips (7, 28, 90 days), a platform Select and Export CSV. States: with
+numbers, no data yet (says when numbers arrive), a platform not connected (warning Banner with
+Reconnect).
+
+### Learnings (`/prototype/brands/[id]/learnings`)
+
+What the writer uses for this brand as cards, each with its evidence (summary and photo thumbnails
+with their numbers), Pin or Unpin and inline Edit; a count against the 1,500-character limit and
+"Earlier learnings" with dates and why each was replaced. Empty: says what creates learnings.
+
+### Campaign plan (`/prototype/brands/[id]/campaigns`)
+
+Goal (with "From your numbers"), audience, budget split bar with a text legend, schedule with
+expected reach, and ad creatives as photo cards. "Regenerate with a tweak" (Textarea, three-step
+progress, then the new version is selected) and a versions list. Provider error: danger Banner, the
+current version stays, Try again.
+
+### Settings (`/prototype/settings/...`)
+
+A section list (left column on desktop, a list page on a phone with "‹ Settings" back links):
+Workspace (name, logo, time zone), Members (roles Owner, Admin, Editor, Viewer; invite, change role
+with Undo, remove), API keys (the secret is shown once with Copy and a warning, then masked;
+revoke), Social accounts (per brand: Connected, Token expiring, Disconnected, Not connected;
+Connect and Reconnect through the partner's sign-in stand-in), Usage (meters against the plan,
+warning at 80%, danger at 100%), Notifications (review digest, approval emails per member,
+webhooks with Send test) and Export and delete (delete needs the workspace name typed; 7-day
+grace with Cancel deletion).
+
+### Approval email (`/prototype/email/digest`) and landing pages (`/prototype/a/[token]`)
+
+The weekly email shown as an email: client header strip (From, To, Date, Subject, preheader), then
+a 600 px column with each post (photo, caption, when and where) and big Approve and Skip buttons,
+"Review them all in AutoMarketer" and a footer with Manage notifications. The landing pages are
+public and phone-first like the photo request page: Post approved (with Undo for 10 minutes),
+Post skipped, This post changed after we emailed you (what changed, Approve this version), You
+already approved this post, This link has expired, This link has already been used, and This link
+doesn't work.
 
 ### Journeys (D2)
 

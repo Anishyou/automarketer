@@ -18,7 +18,7 @@ afterEach(cleanup);
 
 const CARDS: [RegExp, string][] = [
   [/Styleguide/, "/prototype/styleguide"],
-  [/Not designed yet/, "/prototype/settings"],
+  [/Not designed yet/, "/prototype/help"],
   [/Auth/, "/prototype/auth"],
   [/Onboarding/, "/prototype/onboarding"],
   [/^Brands/, "/prototype/brands"],
@@ -27,6 +27,16 @@ const CARDS: [RegExp, string][] = [
   [/Assets/, "/prototype/brands/nori-kitchen/assets"],
   [/Strategy/, "/prototype/brands/nori-kitchen/strategy"],
   [/Photo request page/, "/prototype/p/nori-kitchen-photos"],
+  [/^Calendar/, "/prototype/brands/nori-kitchen/calendar"],
+  [/^Post detail/, "/prototype/posts/post-nori-lunch"],
+  [/^Failed post/, "/prototype/posts/post-nori-gyoza"],
+  [/^Video preview/, "/prototype/posts/post-nori-lanterns/video"],
+  [/^Analytics/, "/prototype/brands/nori-kitchen/analytics"],
+  [/^Learnings/, "/prototype/brands/nori-kitchen/learnings"],
+  [/^Campaign plan/, "/prototype/brands/nori-kitchen/campaigns"],
+  [/^Settings/, "/prototype/settings"],
+  [/^Approval email/, "/prototype/email/digest"],
+  [/^Approval landing/, "/prototype/a/nori-fri-approve"],
 ];
 
 describe("FR-M5 ac21 prototype index lists the screens", () => {

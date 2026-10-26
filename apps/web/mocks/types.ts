@@ -18,6 +18,27 @@ export type {
   Strategy,
 } from "@/components/brand/types";
 export type { Asset, AssetSource, AssetType, AssetVersion } from "@/components/assets/types";
+export type { Post, PostStatus, Scene, VideoTemplate } from "@/components/post/types";
+export type {
+  Analytics,
+  BrandLearnings,
+  CampaignPlan,
+  CampaignVersion,
+  Creative,
+  DailyMetric,
+  Learning,
+  PastLearning,
+  TopPost,
+} from "@/components/insights/types";
+export type {
+  ApiKey,
+  Member,
+  NotificationPrefs,
+  Usage,
+  UsageMeter,
+  Webhook,
+  WorkspaceSettings,
+} from "@/components/settings/types";
 
 export type User = {
   id: string;

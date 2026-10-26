@@ -17,7 +17,7 @@ const system: Screen[] = [
   {
     title: "Not designed yet",
     description: "What any screen shows before its design job lands.",
-    href: "/prototype/settings",
+    href: "/prototype/help",
   },
 ];
 const screens: Screen[] = [
@@ -56,6 +56,56 @@ const screens: Screen[] = [
     title: "Photo request page",
     description: "What the owner sees on their phone.",
     href: "/prototype/p/nori-kitchen-photos",
+  },
+  {
+    title: "Calendar",
+    description: "Nori Kitchen's month and week of posts; drag to move.",
+    href: "/prototype/brands/nori-kitchen/calendar",
+  },
+  {
+    title: "Post detail",
+    description: "One post per platform, its history, publish attempts and results.",
+    href: "/prototype/posts/post-nori-lunch",
+  },
+  {
+    title: "Failed post",
+    description: "A post that couldn't publish, with the reason and Retry.",
+    href: "/prototype/posts/post-nori-gyoza",
+  },
+  {
+    title: "Video preview",
+    description: "Scenes, templates and rendering for a short video.",
+    href: "/prototype/posts/post-nori-lanterns/video",
+  },
+  {
+    title: "Analytics",
+    description: "Reach, engagement and what works best.",
+    href: "/prototype/brands/nori-kitchen/analytics",
+  },
+  {
+    title: "Learnings",
+    description: "What the writer has learned about this brand.",
+    href: "/prototype/brands/nori-kitchen/learnings",
+  },
+  {
+    title: "Campaign plan",
+    description: "A paid campaign built from the brand's numbers.",
+    href: "/prototype/brands/nori-kitchen/campaigns",
+  },
+  {
+    title: "Settings",
+    description: "Workspace, members, API keys, accounts, usage and alerts.",
+    href: "/prototype/settings",
+  },
+  {
+    title: "Approval email",
+    description: "The weekly email with Approve and Skip on each post.",
+    href: "/prototype/email/digest",
+  },
+  {
+    title: "Approval landing",
+    description: "What opens after tapping Approve in the email.",
+    href: "/prototype/a/nori-fri-approve",
   },
 ];
 
