@@ -94,7 +94,7 @@ export const assets: Asset[] = [
     brandId: "nori-kitchen",
     name: "lunch-set.jpg",
     source: "uploaded",
-    alt: "Lunch tray with ramen, a small plate and green tea",
+    alt: "A lunch platter of sushi and rolls on a black tray",
     tags: ["dish", "offer"],
     colours: ["#C8553D", "#E9E2D0"],
     addedAt: "2026-10-12T14:00:00Z",
