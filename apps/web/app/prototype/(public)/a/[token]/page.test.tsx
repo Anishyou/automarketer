@@ -1,0 +1,181 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { createElement, type ComponentType, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import * as PageModule from "./page";
+import * as LayoutModule from "../../layout";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/prototype/a/nori-fri-approve",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), back: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  useParams: () => ({}),
+}));
+
+type Comp<P> = (props: P) => unknown;
+type TokenProps = { params: Promise<{ token: string }> };
+const Page = PageModule.default as unknown as Comp<TokenProps>;
+const Layout = LayoutModule.default as unknown as Comp<{ children: ReactNode }>;
+
+async function node<P extends object>(C: Comp<P>, props: P): Promise<ReactNode> {
+  if (C.constructor.name === "AsyncFunction") return (await C(props)) as ReactNode;
+  return createElement(C as ComponentType<P>, props);
+}
+const mount = async (token: string) =>
+  render(
+    await node(Layout, {
+      children: await node(Page, { params: Promise.resolve({ token }) }),
+    }),
+  );
+
+beforeEach(() => {
+  window.matchMedia = ((q: string) => ({
+    matches: false,
+    media: q,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.setPointerCapture ??= () => {};
+  Element.prototype.releasePointerCapture ??= () => {};
+  Element.prototype.scrollIntoView ??= () => {};
+});
+afterEach(cleanup);
+
+const h1 = () => screen.getByRole("heading", { level: 1 });
+const button = (name: string) => screen.getByRole("button", { name });
+const pill = () => button("Prototype states");
+
+describe("FR-G7 approval landing pages", () => {
+  test("fr_g7_approve_link_shows_approved_with_the_post_and_undo", async () => {
+    await mount("nori-fri-approve");
+    expect(h1()).toHaveTextContent("Post approved");
+    expect(screen.getByText("Goes out Fri 23 Oct, 18:00 on Instagram, Facebook.")).toBeVisible();
+    expect(screen.getByText("Changed your mind? You can undo this until 10:10.")).toBeVisible();
+    expect(screen.getByRole("img", { name: /tonkotsu ramen/ })).toBeInTheDocument();
+    // No app shell; the brand band and mark head the page.
+    expect(document.querySelector('[data-slot="sidebar-nav"]')).toBeNull();
+    expect(document.querySelector('img[src*="nori-kitchen-logo"]')).not.toBeNull();
+
+    fireEvent.click(button("Undo"));
+    expect(h1()).toHaveTextContent("Undone");
+    fireEvent.click(button("Approve"));
+    expect(h1()).toHaveTextContent("Post approved");
+  });
+
+  test("fr_g7_skip_link_shows_skipped_with_undo", async () => {
+    await mount("pulse-fri-skip");
+    expect(h1()).toHaveTextContent("Post skipped");
+    expect(screen.getByText("It won't go out on Fri 23 Oct, 21:00.")).toBeVisible();
+    expect(screen.getByText(/undo this until 11:10/)).toBeVisible();
+    fireEvent.click(button("Undo"));
+    expect(h1()).toHaveTextContent("Undone");
+    fireEvent.click(button("Skip"));
+    expect(h1()).toHaveTextContent("Post skipped");
+  });
+
+  test("fr_g7_a_used_approve_link_says_already_approved", async () => {
+    await mount("nori-fri-approved-earlier");
+    expect(h1()).toHaveTextContent("You already approved this post");
+    expect(screen.getByText(/You approved it on Wed 21 Oct, 20:12/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open the calendar" })).toHaveAttribute(
+      "href",
+      "/prototype/brands/nori-kitchen/calendar",
+    );
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  test("fr_g7_a_stale_link_shows_the_diff_and_approves_the_new_version", async () => {
+    await mount("nori-sat-approve");
+    expect(h1()).toHaveTextContent("This post changed after we emailed you");
+    expect(screen.getByText(/Maya Sato edited the caption on Wed 21 Oct, 16:20/)).toBeVisible();
+    const changes = within(screen.getByRole("region", { name: "What changed" }));
+    expect(changes.getByText(/Book the 7pm sitting/)).toBeInTheDocument();
+    expect(changes.getByText(/try the 8:30/)).toBeInTheDocument();
+    expect(changes.getByText("Removed")).toBeInTheDocument();
+    expect(changes.getByText("Added")).toBeInTheDocument();
+    fireEvent.click(button("Approve this version"));
+    expect(h1()).toHaveTextContent("Post approved");
+    // The approved preview is the new version.
+    expect(screen.getByText(/try the 8:30/)).toBeInTheDocument();
+    expect(screen.queryByText(/Book the 7pm sitting/)).toBeNull();
+  });
+
+  test("fr_g7_expired_link_says_what_to_do_and_shows_no_post", async () => {
+    await mount("nori-sat-expired");
+    expect(h1()).toHaveTextContent("This link has expired");
+    expect(screen.getByText(/this one ended on Mon 19 Oct/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Review in AutoMarketer" })).toHaveAttribute(
+      "href",
+      "/prototype/review",
+    );
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+  });
+
+  test("fr_g7_used_link_says_it_works_once", async () => {
+    await mount("pulse-fri-used");
+    expect(h1()).toHaveTextContent("This link has already been used");
+    expect(screen.getByText(/Each link works once/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open in AutoMarketer" })).toHaveAttribute(
+      "href",
+      "/prototype/review",
+    );
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  test("fr_g7_unknown_token_says_the_link_doesnt_work", async () => {
+    await mount("not-a-real-token");
+    expect(h1()).toHaveTextContent("This link doesn't work");
+    expect(document.querySelector('img[src*="logo"]')).toBeNull();
+  });
+
+  test("fr_g7_the_pill_lists_every_state_and_is_the_last_tab_stop", async () => {
+    await mount("nori-fri-approve");
+    const els = Array.from(
+      document.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), select"),
+    );
+    expect(els[els.length - 1]).toBe(pill());
+    fireEvent.click(pill());
+    fireEvent.click(await screen.findByRole("combobox", { name: "Show" }));
+    const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
+    expect(options).toEqual([
+      "Approved",
+      "Skipped",
+      "Undone",
+      "Already approved",
+      "Post changed",
+      "Link expired",
+      "Link already used",
+      "Link doesn't work",
+    ]);
+    fireEvent.click(screen.getByRole("option", { name: "Link expired" }));
+    expect(h1()).toHaveTextContent("This link has expired");
+  });
+});
+
+describe("NFR-U3 approval copy", () => {
+  test("nfr_u3_no_exclamation_marks_or_middle_dots_on_any_state", async () => {
+    for (const token of [
+      "nori-fri-approve",
+      "nori-fri-skip",
+      "nori-fri-approved-earlier",
+      "nori-sat-approve",
+      "nori-sat-expired",
+      "pulse-fri-used",
+      "nope",
+    ]) {
+      await mount(token);
+      expect(document.body.textContent, token).not.toMatch(/[!·]/);
+      cleanup();
+    }
+  });
+});
