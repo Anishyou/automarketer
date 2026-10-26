@@ -18,10 +18,11 @@ afterEach(cleanup);
 
 const CARDS: [RegExp, string][] = [
   [/Styleguide/, "/prototype/styleguide"],
-  [/Not designed yet/, "/prototype/review"],
+  [/Not designed yet/, "/prototype/settings"],
   [/Auth/, "/prototype/auth"],
   [/Onboarding/, "/prototype/onboarding"],
   [/^Brands/, "/prototype/brands"],
+  [/^Review/, "/prototype/review"],
   [/Brand profile/, "/prototype/brands/nori-kitchen/profile"],
   [/Assets/, "/prototype/brands/nori-kitchen/assets"],
   [/Strategy/, "/prototype/brands/nori-kitchen/strategy"],

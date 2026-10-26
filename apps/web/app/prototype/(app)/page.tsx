@@ -17,7 +17,7 @@ const system: Screen[] = [
   {
     title: "Not designed yet",
     description: "What any screen shows before its design job lands.",
-    href: "/prototype/review",
+    href: "/prototype/settings",
   },
 ];
 const screens: Screen[] = [
@@ -31,6 +31,11 @@ const screens: Screen[] = [
     title: "Brands",
     description: "Every brand with its next post and account health.",
     href: "/prototype/brands",
+  },
+  {
+    title: "Review",
+    description: "Posts waiting for approval: Approve, Edit or Reject each one.",
+    href: "/prototype/review",
   },
   {
     title: "Brand profile",

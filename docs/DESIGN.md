@@ -423,8 +423,9 @@ Icon button "Account" (user avatar). The menu shows the user name and email, the
   (with `logo` and `colour`), `agency-brands.ts` (the 40-brand list, eight monogram colours, not
   passed to the shell), `social-accounts.ts`, `profiles.ts`, `crawl.ts` (steps with
   `photosFound`, `crawlPhotos`), `strategies.ts`, `calendar.ts`, `assets.ts` (with
-  `brandCovers(brandId)`), `photo-requests.ts` (shots with an `icon` key), `invites.ts`. Mock
-  images are local SVGs under `apps/web/public/mock/`. Extend these files rather than adding data
+  `brandCovers(brandId)`), `photo-requests.ts` (shots with an `icon` key), `invites.ts`,
+  `review.ts` (the posts waiting for approval, one per `needsReview`). Mock photos are real JPEGs
+  and logos local SVGs under `apps/web/public/mock/` (credits in `assets/CREDITS.md`). Extend these files rather than adding data
   inside pages.
 - Screen-level view types live with the components that render them
   (`components/brand/types.ts`, `components/assets/types.ts`); `mocks/types.ts` re-exports them.
@@ -806,6 +807,27 @@ photos in under a minute and knows it worked.
   expired", "Links work for 7 days. Ask Maya Sato for a new one.", primary "Email Maya Sato"
   (mailto). Unknown token: no band, a dashed placeholder square, "This link doesn't work".
 - Prototype states (above the bar): "Fail the next file", "Add 29 sample photos".
+
+### Review queue (`/prototype/review`)
+
+Purpose: approve, edit or reject each post waiting for you, fastest path first.
+
+- Desktop: a 16 rem queue column (56 px photo thumbnail, brand, "Fri 18:00, Instagram"; the
+  current one tinted `--primary-subtle`; decided ones dimmed with an Approved or Rejected badge)
+  beside one post card: the photo at 4:5 on the left, then brand mark, name and content pillar, the
+  caption as it will read, hashtags, a "Goes out" and a "Where" box, and a "Why this slot" box in
+  `--primary-subtle`. Actions at the bottom: Approve (primary), Edit (secondary), Reject
+  (destructive), each with its shortcut shown.
+- Phone: the queue scrolls sideways above the card; the three actions sit in a fixed bar above the
+  tab bar, and the page declares it in `--bottom-bar` so the Prototype states pill clears it.
+- Filter: All brands, then one segment per brand with posts waiting.
+- Keyboard: A approves, E edits, R rejects, J and K move; off while typing.
+- Approve and Reject show a toast at the top ("Approved. Goes out Fri 23 Oct, 18:00 on Instagram,
+  Facebook." / "Rejected. We'll write a new version for this slot.") with Undo, then move to the
+  next post still waiting. Edit swaps the caption for a labelled textarea with Save changes and
+  Cancel; saving toasts "Caption saved".
+- All caught up: "You're all caught up", one line on when new posts arrive, Back to brands and
+  Open the calendar. Reachable by deciding every post or from the Prototype states pill.
 
 ### Journeys (D2)
 

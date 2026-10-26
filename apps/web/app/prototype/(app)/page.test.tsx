@@ -32,7 +32,7 @@ describe("FR-M5 req11 prototype index", () => {
     expect(styleguide).toHaveAttribute("href", "/prototype/styleguide");
     expect(screen.getByRole("link", { name: /Not designed yet/ })).toHaveAttribute(
       "href",
-      "/prototype/review",
+      "/prototype/settings",
     );
   });
 });
