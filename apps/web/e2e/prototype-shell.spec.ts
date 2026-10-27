@@ -28,7 +28,7 @@ test.describe("FR-M3 ac7 layout at both widths", () => {
   test("ac7_unbuilt_screen_has_no_horizontal_scroll_at_both_widths", async ({ page }) => {
     for (const size of [DESKTOP, PHONE]) {
       await page.setViewportSize(size);
-      await page.goto("/prototype/review");
+      await page.goto("/prototype/help");
       await expect(
         page.getByRole("heading", { name: /This screen isn.t designed yet/ }),
       ).toBeVisible();

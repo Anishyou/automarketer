@@ -159,26 +159,27 @@ test.describe("FR-M5 redesign tokens reach the screen", () => {
     expect(fonts.body).not.toMatch(/Segoe UI Variable Display/);
   });
 
-  test("ac4_panels_have_20px_corners_and_the_current_sidebar_item_is_tinted", async ({ page }) => {
+  test("ac4_panels_have_20px_corners_and_the_current_rail_item_is_tinted", async ({ page }) => {
     await page.setViewportSize(DESKTOP);
-    await page.goto("/prototype/brands");
-    const card = page.locator('[data-slot="card"]').first();
-    expect(await card.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius))).toBe(
+    // The brand list is a flat feed wall; the review post card is a panel.
+    await page.goto("/prototype/review");
+    const panel = page.getByRole("article");
+    expect(await panel.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius))).toBe(
       20,
     );
-    const current = page.locator('[data-slot="sidebar-nav"]').getByRole("link", { name: "Brands" });
+    const current = page.locator('[data-slot="sidebar-nav"]').getByRole("link", { name: "Review" });
     await expect(current).toHaveAttribute("aria-current", "page");
-    const bg = await current.evaluate((el) => getComputedStyle(el).backgroundColor);
+    // The rail tints the current item's icon tile.
+    const bg = await current
+      .locator("span")
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(bg).not.toBe("rgba(0, 0, 0, 0)");
   });
 });
 
-test.describe("FR-M6 ac5 routes owned by later jobs still show not designed yet", () => {
-  for (const path of [
-    "/prototype/brands/nori-kitchen/calendar",
-    "/prototype/review",
-    "/prototype/settings",
-  ]) {
+test.describe("FR-M6 ac5 routes with no design yet show not designed yet", () => {
+  for (const path of ["/prototype/help", "/prototype/brands/nori-kitchen/not-a-screen"]) {
     test(`ac5_${path.replaceAll("/", "_")}_shows_the_placeholder`, async ({ page }) => {
       await page.goto(path);
       await expect(page.getByRole("heading", { name: NOT_DESIGNED })).toBeVisible();
@@ -277,7 +278,7 @@ test.describe("FR-B1 ac7 J1 sign up to the first calendar by mouse", () => {
     await expect(page.getByRole("heading", { level: 2, name: "Week of 26 Oct" })).toBeVisible();
     await page.getByRole("link", { name: "Go to calendar" }).click();
     await expect(page).toHaveURL(/\/prototype\/brands\/nori-kitchen\/calendar$/);
-    await expect(page.getByRole("heading", { name: NOT_DESIGNED })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Calendar" })).toBeVisible();
   });
 
   test("ac7_accounts_and_photos_can_each_be_skipped", async ({ page }) => {

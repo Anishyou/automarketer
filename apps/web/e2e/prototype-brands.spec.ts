@@ -78,15 +78,16 @@ test.describe("FR-M1 ac12 J4 returning user and the brand list", () => {
     await expect(page).toHaveURL(/\/prototype\/brands$/);
   });
 
-  test("ac12_exits_to_later_jobs_land_on_not_designed_yet", async ({ page }) => {
+  test("ac12_exits_land_on_the_settings_and_calendar_screens", async ({ page }) => {
     await page.goto("/prototype/brands");
     await page.getByRole("link", { name: "Reconnect LinkedIn" }).click();
     await expect(page).toHaveURL(/\/prototype\/settings\/social-accounts$/);
-    await expect(page.getByRole("heading", { name: NOT_DESIGNED })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Social accounts" })).toBeVisible();
     await page.goto("/prototype/brands");
     await page.getByRole("link", { name: /Next post Sat 24 Oct/ }).click();
     await expect(page).toHaveURL(/\/brands\/nori-kitchen\/calendar$/);
-    await expect(page.getByRole("heading", { name: NOT_DESIGNED })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Calendar" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: NOT_DESIGNED })).toHaveCount(0);
   });
 
   test("ac12_j5_add_brand_and_the_empty_state_both_lead_to_onboarding", async ({ page }) => {
@@ -125,22 +126,25 @@ test.describe("FR-M1 ac12 J4 returning user and the brand list", () => {
     }
   });
 
-  test("ac12_cards_lead_with_photos_and_only_the_problem_is_blue", async ({ page }) => {
+  test("ac12_rows_lead_with_photos_and_what_needs_you_is_blue", async ({ page }) => {
     await page.setViewportSize(DESKTOP);
     await page.goto("/prototype/brands");
     const nori = page.locator('[data-slot="card"]').filter({ hasText: "Nori Kitchen" }).first();
     await expect(nori.locator('img[src*="mock"]').first()).toBeVisible();
     await expect(
       page.locator('[data-slot="card"]').filter({ hasText: "Fresh Start" }).first(),
-    ).toContainText("No photos yet");
+    ).toContainText("Add photos");
     const colour = (name: RegExp | string) =>
       page
         .getByRole("link", { name })
         .first()
         .evaluate((el) => getComputedStyle(el).color);
+    // The feed wall makes what needs you cobalt (problems and the review count), the rest quiet.
     const reconnect = await colour("Reconnect LinkedIn");
     const review = await colour("2 to review");
-    expect(reconnect).not.toBe(review);
+    const nextPost = await colour(/Next post Sat 24 Oct/);
+    expect(review).toBe(reconnect);
+    expect(nextPost).not.toBe(reconnect);
   });
 });
 
@@ -155,7 +159,9 @@ test.describe("FR-B5 ac13 profile versions", () => {
     await page.goto("/prototype/brands/pulse-club/profile");
     await page.getByRole("button", { name: "Review draft" }).click();
     await page.getByRole("button", { name: "Accept draft" }).click();
-    await expect(page.getByText("Draft accepted. It's now version 3.")).toBeVisible();
+    await expect(
+      page.getByText("Draft accepted. It's now version 3.", { exact: true }),
+    ).toBeVisible();
   });
 });
 
@@ -218,7 +224,7 @@ test.describe("FR-D1 ac15 strategy", () => {
     await expect(page.getByText("We proposed this from your brand profile")).toBeVisible();
     await expect(page.getByRole("switch", { name: "Post without asking me" })).not.toBeChecked();
     await page.getByRole("button", { name: "Save strategy" }).click();
-    await expect(page.getByText("Strategy saved")).toBeVisible();
+    await expect(page.getByText("Strategy saved", { exact: true })).toBeVisible();
     await expect(page.getByText("We proposed this from your brand profile")).toHaveCount(0);
   });
 });
