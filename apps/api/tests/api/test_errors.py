@@ -68,3 +68,21 @@ class TestNFR_R6:
         assert "hunter2" not in response.text
         assert "Traceback" not in response.text
         assert response.headers["X-Request-ID"]
+
+
+class TestNFR_S7:
+    async def test_nfr_s7_15_app_error_headers_reach_response(self) -> None:
+        app = make_app()
+
+        async def limited() -> None:
+            raise app_error("x", 429, "m", headers={"Retry-After": "7"})
+
+        app.add_api_route("/t/limited", limited)
+        async with client_for(app) as c:
+            response = await c.get("/t/limited")
+        assert response.status_code == 429
+        assert response.headers["Retry-After"] == "7"
+        error = response.json()["error"]
+        assert error["code"] == "x"
+        assert error["message"] == "m"
+        assert error["request_id"] == response.headers["X-Request-ID"]

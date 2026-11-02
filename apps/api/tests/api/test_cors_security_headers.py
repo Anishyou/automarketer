@@ -42,3 +42,12 @@ class TestNFR_S4:
             assert r.headers["Strict-Transport-Security"] == HSTS
             assert r.headers["X-Content-Type-Options"] == "nosniff"
             assert r.headers["X-Frame-Options"] == "DENY"
+
+
+class TestNFR_S7:
+    async def test_nfr_s7_15_cors_exposes_retry_after_and_request_id(self) -> None:
+        async with client_for(make_app()) as c:
+            simple = await c.get("/health", headers={"Origin": ALLOWED})
+        exposed = simple.headers["Access-Control-Expose-Headers"].lower()
+        assert "retry-after" in exposed
+        assert "x-request-id" in exposed
