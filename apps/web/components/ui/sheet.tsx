@@ -20,7 +20,7 @@ const sheetVariants = cva(
         bottom,
         right,
         // bottom below lg, right at lg+
-        auto: `${bottom} lg:inset-x-auto lg:inset-y-0 lg:h-full lg:max-h-none lg:w-full lg:max-w-sm lg:rounded-none lg:border-t-0 lg:border-l lg:pb-6 lg:data-open:slide-in-from-right lg:data-closed:slide-out-to-right`,
+        auto: `${bottom} lg:inset-x-auto lg:right-0 lg:inset-y-0 lg:h-full lg:max-h-none lg:w-full lg:max-w-sm lg:rounded-none lg:border-t-0 lg:border-l lg:pb-6 lg:data-open:slide-in-from-right lg:data-closed:slide-out-to-right`,
       },
     },
     defaultVariants: {

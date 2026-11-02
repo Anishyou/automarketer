@@ -68,6 +68,12 @@ Rules for the plan:
   PRs must be merged first. Jobs with no unmet dependency and disjoint `owns`
   can run in parallel; say so in a `Parallel: J003, J004, J005` line under
   each milestone.
+- **Design first.** When the product has a UI, the first milestone is design:
+  `[design]` jobs (`surfaces: ui`) that together cover every screen the brief
+  names, the first one defining the design system and app shell, each
+  depending on the one before. Their backlog lines start with `[design]`.
+  Together they build one prototype that clicks through every journey on mock
+  data. Functional UI jobs depend on the design job that covers their screens.
 - **Each milestone ends with a verify job**: `J0xx · Verify M0`, covering the
   brief's acceptance scenarios that M0 enables, `surfaces: infra`, which the
   orchestrator runs with the verifier rather than the builder.

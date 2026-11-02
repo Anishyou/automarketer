@@ -14,13 +14,13 @@ function Tabs({ className, ...props }: React.ComponentProps<typeof TabsPrimitive
   );
 }
 
-// Also the segmented control: a quiet track with the active segment raised.
+// The segmented control: a capsule track with the active segment on the page colour.
 function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        "inline-flex h-11 w-fit items-center rounded-md bg-secondary p-1 lg:h-9",
+        "inline-flex h-11 w-fit items-center rounded-full bg-secondary p-1 lg:h-9",
         className,
       )}
       {...props}
@@ -33,7 +33,7 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "inline-flex h-9 flex-1 items-center justify-center rounded-sm px-3 text-body whitespace-nowrap text-foreground transition-colors duration-(--duration-fast) ease-standard disabled:pointer-events-none disabled:opacity-50 data-active:bg-background data-active:font-medium lg:h-7",
+        "inline-flex h-9 flex-1 items-center justify-center rounded-full px-3 text-body whitespace-nowrap text-foreground transition-colors duration-(--duration-fast) ease-standard disabled:pointer-events-none disabled:opacity-50 data-active:bg-background data-active:font-medium data-active:ring-1 data-active:ring-border lg:h-7",
         className,
       )}
       {...props}

@@ -1,24 +1,35 @@
 # AutoMarketer design system
 
+> Direction: **Feed wall** (chosen 23 Oct 2026). Photo-first: brands show as rows of their upcoming posts; quiet white chrome with an 88 px icon rail; one cobalt action colour (`--primary`); type is Schibsted Grotesk (self-hosted, `public/fonts/`). Mock photos are real (`public/mock/assets/CREDITS.md`).
+
 Binding for every web change (see `CLAUDE.md` and `docs/PRODUCT.md` §12). The living version is
 the styleguide at `/prototype/styleguide`; this file and `apps/web/app/globals.css` must agree.
 Design jobs (D2–D4) append their screens under [Screens](#screens).
 
 ## Principles
 
-From PRODUCT.md §12.2: modern, calm, clear.
+From PRODUCT.md §12.2: modern, calm, clear. The product turns a business's own material (its
+photos, colours, logo and words) into posts, so that material is what the screens show.
 
-1. **Content first.** The shell is quiet (neutral surfaces, no colour except the current item), so
-   posts, images and numbers carry the page. One primary (filled accent) button per view.
-2. **Hierarchy by type and space.** Five type sizes, an 8-pt grid, surface shifts (`card` on
-   `background`) before borders. Borders only for controls, separators and floating layers.
-3. **One accent.** The `#0A84FF` family (token `--primary`) for primary actions, links, the current
-   destination and focus. Green, amber and red only for status. No gradients.
-4. **AA by construction.** Every foreground/background pair the components use is listed under
-   [Contrast](#contrast) and asserted by a test, in both themes.
-5. **Calm motion.** 150–250 ms, one easing, only for state changes and overlays; off under reduced
-   motion. 44 px touch targets at phone width and a visible 2 px focus ring everywhere.
-6. **Dark mode is designed**, not inverted: a black page, `#1C1C1E` cards and lighter popovers.
+1. **The brand is the colour.** The chrome is neutral grey and one blue (`--primary`). The only
+   other colour on screen is the customer's own content, shown large: photos, palette, logo. We
+   never use brand colours for our own UI; text never sits on them except the BrandMark's
+   initials, which follow the [ink rule](#on-brand-colour-and-the-ink-rule).
+2. **Show, then edit.** Profiles, strategies and calendars read as content first. Editing happens
+   in place, one section at a time. Forms are a mode, not the page.
+3. **Quiet unless it needs you.** High confidence, connected accounts and saved states are plain
+   text. Low confidence, expiring tokens, unconfirmed rights and errors are the only things in
+   colour, and each one says what to do.
+4. **Hierarchy by type, space and radius role.** One `h1` per page in the display size. Group with
+   spacing and the `card` surface. Capsules mean "press me", 10 px corners mean "type here", 20 px
+   panels mean "this is a thing". No rules or boxes for decoration.
+5. **One moment of motion.** The brand sheet forming during the crawl is the only motion the user
+   does not trigger. Everything else answers a click within 150–250 ms. Reduced motion turns all
+   of it off.
+6. **AA by construction.** Every foreground/background pair the components use is listed under
+   [Contrast](#contrast) and asserted by a test, in both themes. 44 px touch targets at phone width
+   and a visible 2 px focus ring everywhere. Dark mode is designed, not inverted: a black page,
+   `#1C1C1E` cards and lighter popovers.
 
 ## Tokens
 
@@ -35,45 +46,47 @@ Naming trap: shadcn's `--accent` is the neutral hover/selected surface. The bran
 
 | Token | Light | Dark | Used for |
 |---|---|---|---|
-| `--background` | `#FFFFFF` | `#000000` | page, top bar, tab bar, input fill |
-| `--foreground` | `#1D1D1F` | `#F5F5F7` | body text, headings, icons |
-| `--card` | `#F5F5F7` | `#1C1C1E` | grouped surfaces (Card, sidebar) |
-| `--card-foreground` | `#1D1D1F` | `#F5F5F7` | text on card |
-| `--popover` | `#FFFFFF` | `#2C2C2E` | Popover, DropdownMenu, Select, Dialog, Sheet, Toast |
-| `--popover-foreground` | `#1D1D1F` | `#F5F5F7` | text on popover |
-| `--primary` | `#0066CC` | `#0071E3` | accent fill: primary Button, Progress, Switch on, Checkbox on |
+| `--background` | `#FFFFFF` | `#0F1115` | page, top bar, tab bar, input fill |
+| `--foreground` | `#14161A` | `#ECEEF2` | body text, headings, icons; selected chip fill |
+| `--card` | `#F6F7F9` | `#171A20` | content panels (Card, brand sheet, tiles), sidebar |
+| `--card-foreground` | `#14161A` | `#ECEEF2` | text on card |
+| `--popover` | `#FFFFFF` | `#1D2027` | Popover, DropdownMenu, Select, Dialog, Sheet, Toast, badges on photos |
+| `--popover-foreground` | `#14161A` | `#ECEEF2` | text on popover |
+| `--primary` | `#2448FF` | `#3D5CFF` | accent fill: primary Button, Progress, Switch on, Checkbox on, selected choice card border, current step disc, BrandNav bar |
 | `--primary-foreground` | `#FFFFFF` | `#FFFFFF` | text and icons on `--primary` |
-| `--primary-subtle` | `#E8F1FB` | `#0A2540` | accent Badge, info Banner |
-| `--link` | `#0066CC` | `#409CFF` | accent text: links, current tab-bar item, current sidebar icon |
-| `--secondary` | `#E8E8ED` | `#3A3A3C` | secondary Button, Tabs track, Skeleton, Progress track, neutral Badge, avatar fallback |
-| `--secondary-foreground` | `#1D1D1F` | `#F5F5F7` | text on secondary |
-| `--muted` | `#F5F5F7` | `#1C1C1E` | quiet fills (same as card) |
-| `--muted-foreground` | `#636366` | `#AEAEB2` | secondary text, helper text, placeholders, inactive tab-bar items |
-| `--accent` | `#E8E8ED` | `#3A3A3C` | hover/selected surface: menu item highlight, ghost hover |
-| `--accent-foreground` | `#1D1D1F` | `#F5F5F7` | text on accent |
+| `--primary-subtle` | `#EEF1FF` | `#1A2350` | accent Badge, info Banner, current sidebar item |
+| `--link` | `#2448FF` | `#8EA2FF` | accent text: links, problem links on brand cards, current sidebar and tab-bar item |
+| `--secondary` | `#F2F3F5` | `#232730` | secondary Button, Tabs track, chips off, Skeleton, Progress track, neutral Badge, monogram without a colour |
+| `--secondary-foreground` | `#14161A` | `#ECEEF2` | text on secondary |
+| `--muted` | `#F6F7F9` | `#171A20` | quiet fills (same as card) |
+| `--muted-foreground` | `#5F6571` | `#9AA0AB` | secondary text, helper text, placeholders, inactive tab-bar items |
+| `--accent` | `#F2F3F5` | `#232730` | hover/selected surface: menu item highlight, ghost hover, row hover |
+| `--accent-foreground` | `#14161A` | `#ECEEF2` | text on accent |
 | `--destructive` | `#D70015` | `#FF6961` | danger text and icons, invalid borders, error text |
-| `--destructive-subtle` | `#FCE8EA` | `#3A1214` | destructive Button fill, danger Badge and Banner, highlighted destructive menu item |
-| `--success` | `#1E7B34` | `#30D158` | success text and icons |
-| `--success-subtle` | `#E8F5EC` | `#0F2E19` | success Badge |
-| `--warning` | `#B25000` | `#FF9F0A` | warning text and icons |
-| `--warning-subtle` | `#FDF0E3` | `#33240A` | warning Badge, warning Banner |
-| `--border` | `#E8E8ED` | `#38383A` | separators, bar hairlines, popover edges (decorative) |
-| `--input` | `#86868B` | `#7C7C80` | control borders: Input, Textarea, Select, Checkbox off, Switch off |
-| `--ring` | `#0066CC` | `#0A84FF` | focus ring |
+| `--destructive-subtle` | `#FCE8EA` | `#3A1214` | destructive Button fill, danger Badge and Banner, removed diff lines |
+| `--success` | `#0E7A57` | `#30D158` | success text and icons |
+| `--success-subtle` | `#E7F6EF` | `#0F2E19` | success Badge, added diff lines |
+| `--warning` | `#B4400F` | `#FF9F0A` | warning text and icons, the "needs a look" dot |
+| `--warning-subtle` | `#FFF1EA` | `#33240A` | warning Badge, warning Banner |
+| `--border` | `#ECEEF1` | `#262A33` | separators, bar hairlines, popover edges, the inset ring on brand colours |
+| `--input` | `#858B96` | `#6B717D` | control borders: Input, Textarea, Select, Checkbox off, Switch off, choice card off, upcoming step disc |
+| `--ring` | `#2448FF` | `#6D86FF` | focus ring |
 | `--scrim` | `#0000004D` | `#00000099` | backdrop behind Dialog, AlertDialog, Sheet |
-| `--chart-1` | `#0066CC` | `#0A84FF` | reserved for D4 data-viz |
-| `--chart-2` | `#636366` | `#AEAEB2` | reserved for D4 |
+| `--chart-1` | `#2448FF` | `#6D86FF` | content mix bar: images (first use; D4 owns data-viz) |
+| `--chart-2` | `#5F6571` | `#9AA0AB` | content mix bar: carousels |
 | `--chart-3` | `#86868B` | `#7C7C80` | reserved for D4 |
-| `--chart-4` | `#AEAEB2` | `#636366` | reserved for D4 |
+| `--chart-4` | `#AEAEB2` | `#636366` | content mix bar: videos |
 | `--chart-5` | `#D2D2D7` | `#48484A` | reserved for D4 |
-| `--sidebar` | `#F5F5F7` | `#1C1C1E` | sidebar surface (= card) |
-| `--sidebar-foreground` | `#1D1D1F` | `#F5F5F7` | sidebar text |
-| `--sidebar-primary` | `#0066CC` | `#0071E3` | (= primary) |
+| `--sidebar` | `#FFFFFF` | `#0F1115` | sidebar surface (= card) |
+| `--sidebar-foreground` | `#14161A` | `#ECEEF2` | sidebar text |
+| `--sidebar-primary` | `#2448FF` | `#3D5CFF` | (= primary) |
 | `--sidebar-primary-foreground` | `#FFFFFF` | `#FFFFFF` | (= primary-foreground) |
-| `--sidebar-accent` | `#E8E8ED` | `#3A3A3C` | current and hovered nav item (= accent) |
-| `--sidebar-accent-foreground` | `#1D1D1F` | `#F5F5F7` | (= accent-foreground) |
-| `--sidebar-border` | `#E8E8ED` | `#38383A` | (= border) |
-| `--sidebar-ring` | `#0066CC` | `#0A84FF` | (= ring) |
+| `--sidebar-accent` | `#EEF1FF` | `#1A2350` | (= accent) |
+| `--sidebar-accent-foreground` | `#2448FF` | `#8EA2FF` | (= accent-foreground) |
+| `--sidebar-border` | `#ECEEF1` | `#262A33` | (= border) |
+| `--sidebar-ring` | `#2448FF` | `#6D86FF` | (= ring) |
+| `--on-brand-light` | `#FFFFFF` | `#FFFFFF` | initials on a dark brand colour (BrandMark monogram) |
+| `--on-brand-dark` | `#000000` | `#000000` | initials on a light brand colour |
 
 The accent family: `#0A84FF` itself fails AA with white text (3.65:1) and as text on the dark
 popover, so light mode uses `#0066CC` for fill, link and ring; dark mode uses `#0071E3` for fill
@@ -82,11 +95,24 @@ text. All are the same blue family. Light `--muted-foreground` is `#636366` beca
 on `#E8E8ED`. In dark, `--accent` and `--secondary` (`#3A3A3C`) are one step lighter than
 `--popover` (`#2C2C2E`), so menu highlights, the current More-sheet row and secondary buttons
 stay visible on floating layers; dark `--muted-foreground` is `#AEAEB2` so it still passes on that
-highlight. Never give a fill the same value as the surface it sits on. Destructive buttons are tinted (`--destructive-subtle` fill, red text), never solid
-red: white on dark red fails AA.
+highlight. Never give a fill the same value as the surface it sits on. Destructive buttons are
+tinted (`--destructive-subtle` fill, red text), never solid red: white on dark red fails AA.
 
 The production CSS minifier may shorten hex values (`#000000` → `#000`); the styleguide shows the
 full form used here.
+
+#### On brand colour and the ink rule
+
+Brand colours are **fixture data, not tokens** (`Brand.colour`, the profile's colours). They appear
+only as swatches, the BrandMark monogram fill, the brand card photo-strip fallback and the photo
+request page band. Every brand-colour surface gets an inset 1 px `--border` ring
+(`ring-1 ring-inset ring-border`), so `#111111` on a black page or `#F2F2F2` on white keeps its
+edge.
+
+**Ink rule:** `inkOn(hex)` in `apps/web/lib/brand-ink.ts` returns `on-brand-light` or
+`on-brand-dark`, whichever has the higher contrast with the brand colour. The worst case is
+4.58:1, so the initials always pass AA. `lib/brand-ink.test.ts` sweeps a grey ramp and the fixture
+colours. `#B8862B` (gold) takes dark ink; the other agency colours take light ink.
 
 ### Contrast
 
@@ -103,36 +129,49 @@ Text pairs need 4.5:1; the focus ring and control borders (`--input`) need 3:1.
 | destructive on background / card / destructive-subtle | 5.38 / 4.94 / 4.58 | 7.45 / 6.03 / 5.83 |
 | success on background / card / success-subtle | 5.33 / 4.90 / 4.75 | 10.39 / 8.42 / 7.29 |
 | warning on background / card / warning-subtle | 5.20 / 4.77 / 4.64 | 10.22 / 8.28 / 7.31 |
-| background on foreground (Tooltip) | 16.83 | 19.29 |
+| background on foreground (Tooltip, selected chip) | 16.83 | 19.29 |
 | ring on background / card / popover (≥ 3) | 5.57 / 5.11 / 5.57 | 5.76 / 4.66 / 3.82 |
 | input on background / card / popover (≥ 3) | 3.62 / 3.33 / 3.62 | 5.05 / 4.09 / 3.35 |
+| on-brand ink on a brand colour (`inkOn`) | ≥ 4.58 | ≥ 4.58 |
 
 Rules that keep it true:
 - Status colours (`success`, `warning`, `destructive`) appear as text only on background, card,
   popover or their own `-subtle` fill, never on `accent` or `secondary`.
 - Accent text is always `--link`, never `--primary` (in dark, `#0071E3` text fails).
 - Banner text is `foreground`; only the icon is coloured.
+- Badges on photos sit on `--popover` with the 1 px border, so they read on any image.
 - Disabled controls (50 % opacity) are exempt per WCAG.
 
 ### Type
 
-Font stack (`--font-sans`): `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
-Roboto, Inter, "Helvetica Neue", Arial, sans-serif`. Mono (`--font-mono`, token names only):
-`ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace`. Each size is defined in `@theme`
-with its line height, tracking and weight, so one class sets all four.
+Two system stacks, so no font file or package is needed:
+
+- `--font-sans`: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text",
+  "Segoe UI", Roboto, Inter, "Helvetica Neue", Arial, sans-serif`. Body, controls, captions.
+- `--font-display` (in `@theme`, so `font-display` is a utility): `-apple-system,
+  BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", Roboto, Inter,
+  "Helvetica Neue", Arial, sans-serif`. A base rule sets it on `h1, h2, h3` and on
+  `.text-display`, `.text-title` and `.text-headline` wherever they are used. Segoe UI Variable is
+  Windows 11's optical-size system font; its Display cut is drawn for large sizes.
+- Mono (`--font-mono`, token names on the styleguide only): `ui-monospace, "SF Mono", "Cascadia
+  Mono", Menlo, monospace`.
+
+Each size is defined in `@theme` with its line height, tracking and weight, so one class sets all
+four.
 
 | Utility | Size / line height | Tracking | Weight | Used for |
 |---|---|---|---|---|
-| `text-display` | 34 / 40 px | -0.022em | 700 | page title (one `h1` per page) |
+| `text-display` | 34 / 40 px | -0.022em | 700 | page title (one `h1` per page), brand name on the brand sheet |
 | `text-title` | 24 / 30 px | -0.016em | 600 | section heading (`h2`), not-designed-yet heading |
-| `text-headline` | 20 / 26 px | -0.01em | 600 | card, dialog, sheet and sub-section titles (`h3`) |
+| `text-headline` | 20 / 26 px | -0.01em | 600 | card, dialog, sheet and sub-section titles (`h3`), masthead brand name, summary lines (at 400) |
 | `text-body` | 16 / 24 px (1.5) | 0 | 400 (500 for buttons, nav, menu items) | everything else, inputs (16 px stops iOS zoom) |
 | `text-caption` | 13 / 18 px | 0 | 400 (500 for labels, badges) | labels, helper and error text, badges, tab-bar labels, metadata |
 
-Same sizes at phone and desktop. Metrics use Tailwind's `tabular-nums` (the tabular-numerals
-utility). New code uses only these five `text-*` sizes; Tailwind's defaults (`text-sm`, `text-xs`,
-…) remain only for the root `/` page, and `components/` and `app/prototype/` must not use them.
-`lib/utils.ts` teaches `cn` these sizes so `text-body` is not merged away as a colour.
+Same sizes at phone and desktop. Every count, time, date, percentage, hex value and file size uses
+Tailwind's `tabular-nums`. New code uses only these five `text-*` sizes; Tailwind's defaults
+(`text-sm`, `text-xs`, …) remain only for the root `/` page, and `components/` and
+`app/prototype/` must not use them. `lib/utils.ts` teaches `cn` these sizes so `text-body` is not
+merged away as a colour.
 
 ### Spacing
 
@@ -143,15 +182,15 @@ Tailwind's default 4 px `--spacing`. Allowed steps: `2` 8 px, `4` 16, `6` 24, `8
 ### Radii
 
 `--radius-sm: 6px`, `--radius-md: 10px`, `--radius-lg: 14px`, `--radius-xl: 20px`;
-`--radius-2xl/3xl/4xl` are capped at 20px; `--radius: 10px`.
+`--radius-2xl/3xl/4xl` are capped at 20px; `--radius: 10px`. Radius is used by role:
 
 | Radius | Used for |
 |---|---|
-| `rounded-sm` 6 | Checkbox, Tooltip, Tabs trigger, brand avatar, swatch chips |
-| `rounded-md` 10 | Button, Input, Textarea, Select trigger, menu items, nav items, Tabs track |
-| `rounded-lg` 14 | Card, Popover, DropdownMenu, Select content, Toast, Banner |
-| `rounded-xl` 20 | Dialog, AlertDialog, bottom Sheet top corners |
-| `rounded-full` | user Avatar, Badge, Switch, Progress |
+| `rounded-full` | Button (every variant and size), ToggleGroup chip, Tabs track and trigger (segmented), Badge, Switch, Progress, user Avatar, colour swatch, step-rail disc, Prototype states pill |
+| `rounded-sm` 6 | Checkbox, Tooltip, BrandMark at 24–32 px |
+| `rounded-md` 10 | Input, Textarea, Select trigger, menu items, sidebar nav items, BrandMark at 40 px, upload thumbnails, diff lines |
+| `rounded-lg` 14 | Asset tile, photo mosaic (outer corners), Popover, DropdownMenu, Select content, Toast, Banner, choice card (RadioGroup), BrandMark at 64–96 px, drop overlay |
+| `rounded-xl` 20 | Card (content panels: brand card, brand sheet, section in edit mode, pillar card, auth demo), Dialog, AlertDialog, bottom Sheet top corners |
 
 ### Elevation
 
@@ -160,32 +199,37 @@ Only floating layers get a shadow. Values are `--elevation-popover` and `--eleva
 
 | Utility | Light | Dark | Used for |
 |---|---|---|---|
-| `shadow-popover` | `0 1px 3px rgb(0 0 0 / .06), 0 8px 24px rgb(0 0 0 / .10)` | `0 1px 3px rgb(0 0 0 / .5), 0 8px 24px rgb(0 0 0 / .5)` | Popover, DropdownMenu, Select, Tooltip, Toast |
+| `shadow-popover` | `0 1px 3px rgb(0 0 0 / .06), 0 8px 24px rgb(0 0 0 / .10)` | `0 1px 3px rgb(0 0 0 / .5), 0 8px 24px rgb(0 0 0 / .5)` | Popover, DropdownMenu, Select, Tooltip, Toast, the Prototype states pill |
 | `shadow-overlay` | `0 2px 8px rgb(0 0 0 / .08), 0 24px 64px rgb(0 0 0 / .18)` | `0 24px 64px rgb(0 0 0 / .7)` | Dialog, AlertDialog, Sheet |
 
-Floating layers also get a 1 px `--border` edge. Bars (top bar, tab bar) are translucent instead
-of shadowed: `bg-background/80 backdrop-blur-xl` where `backdrop-filter` is supported, solid
+Floating layers also get a 1 px `--border` edge. Brand cards and tiles stay flat on `card`. Bars
+(top bar, tab bar, wizard footer, save bars, the photo page action bar) are translucent instead of
+shadowed: `bg-background/80 backdrop-blur-xl` where `backdrop-filter` is supported, solid
 `bg-background` otherwise, plus a 1 px `--border` hairline.
 
 ### Motion
 
-- Durations: `--duration-fast: 150ms` (hover, press, toggles), `--duration-base: 200ms` (Popover,
-  DropdownMenu, Select, Tooltip, Toast), `--duration-slow: 250ms` (Dialog, AlertDialog, Sheet,
-  Progress fill). Easing: `--ease-standard: cubic-bezier(0.32, 0.72, 0, 1)` for enter and exit.
-  Components use `duration-(--duration-base) ease-standard`.
+- Durations: `--duration-fast: 150ms` (hover, press, toggles, the drop overlay),
+  `--duration-base: 200ms` (Popover, DropdownMenu, Select, Tooltip, Toast), `--duration-slow:
+  250ms` (Dialog, AlertDialog, Sheet, Progress fill, brand sheet reveal). Easing:
+  `--ease-standard: cubic-bezier(0.32, 0.72, 0, 1)` for enter and exit.
 - Popover, menus, tooltip: fade + scale from 95 %. Dialog: fade + scale from 98 %. Side sheet:
   slide from the right. Bottom sheet: slide up. Toast: slide up + fade. Scrim: fade.
+- The brand sheet reveal (the one orchestrated moment): each newly found part fades from 0 to 1
+  over `--duration-slow`, with no movement; colour swatches stagger by 60 ms. Section Edit/Done
+  swaps instantly.
 - No colour transition when the theme changes; the switch applies at once.
 - The only looping motion is the Button loading spinner and the Skeleton pulse.
 - Reduced motion: `@media (prefers-reduced-motion: reduce)` sets `animation: none`,
-  `transition: none` and `scroll-behavior: auto` on everything. `animation: none` (not a tiny
-  duration) makes Radix mount and unmount overlays at once.
+  `transition: none` and `scroll-behavior: auto` on everything, so the sheet appears at once.
+  `animation: none` (not a tiny duration) makes Radix mount and unmount overlays at once.
 
 ### Focus
 
-One global rule: `:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }`.
-Components do not add their own rings. Exceptions: menu and select items inside a floating layer
-show focus as the `bg-accent` highlight; `main` receiving focus from the skip link shows no outline.
+One global rule: `:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }`. It
+follows each element's radius, so capsules and chips get a capsule ring. Components do not add
+their own rings. Exceptions: menu and select items inside a floating layer show focus as the
+`bg-accent` highlight; `main` and page `h1`s receiving programmatic focus show no outline.
 
 ### Breakpoint
 
@@ -202,7 +246,7 @@ events) and, where it takes input, an invalid state through `aria-invalid` (`bor
 
 | Component | Use it for | Variants | States |
 |---|---|---|---|
-| Button | actions; one primary per view | default (primary), secondary, outline, ghost, destructive (tinted), link; sizes sm, default, lg, icon (44 px phone, 32/36/44 desktop) | default, hover, focus, disabled, loading (`loading` prop: disabled, `aria-busy`, spinner) |
+| Button | actions; one primary per view; always a capsule (`rounded-full`) | default (primary), secondary, outline, ghost, destructive (tinted), link; sizes sm (padding 12), default (16), lg (24), icon (a circle; 44 px phone, 32/36/44 desktop) | default, hover, focus, disabled, loading (`loading` prop: disabled, `aria-busy`, spinner) |
 | Input | single-line text | — | default, invalid, disabled |
 | Textarea | multi-line text (`min-h-24`) | — | default, invalid, disabled |
 | Label | names every control, 8 px above it (`text-caption font-medium`) | — | dims with a disabled field |
@@ -210,38 +254,87 @@ events) and, where it takes input, an invalid state through `aria-invalid` (`bor
 | Select | choose one of a short list (Radix Select) | — | default, invalid, disabled |
 | Checkbox | on/off choice in a list or form; always in a 44 px row with its Label | — | off, on, invalid, disabled |
 | Switch | settings that apply at once; always in a 44 px row with its Label | — | off, on, disabled |
-| Tabs | switch views; also the segmented control (Week / Month) | — | default, active, disabled tab |
-| Badge | status labels, not interactive | neutral, accent, success, warning, danger | — |
-| Card | grouped content on `bg-card`, no border or shadow; CardHeader, CardTitle, CardDescription, CardContent, CardFooter | — | default, loading (Skeletons) |
-| Avatar | people (round) and brands (square), initials fallback | sizes sm 24, md 32, lg 40; shape round, square | image, fallback |
+| Tabs | a segmented control that switches views (Grid / List, Sign in / Sign up): capsule track, active segment `bg-background` with a 1 px `--border` ring and no shadow | — | default, active, disabled tab |
+| ToggleGroup, ToggleGroupItem | filter chips (asset source) and day pickers (strategy) | `type="single"` (items are radios) or `"multiple"` (pressed buttons with a `Check`); 32 px desktop, 44 px phone | off (`bg-secondary`), on (`bg-foreground text-background`), focus, disabled. Arrows move, Space/Enter toggles. A row scrolls inside itself on a phone, never the page |
+| RadioGroup, RadioGroupItem | choosing one of a few options that each need a sentence (strategy goal) | card layout: a `rounded-lg` tile at least 64 px tall with a title (body 500) and caption | unselected (1 px `border-input`), selected (2 px `border-primary` and a `CircleCheck` in `text-link`), focus, disabled. Arrows move and select |
+| Badge | status labels, not interactive; optional 14 px icon (`aria-hidden`) | neutral (`bg-secondary`), accent, success, warning, danger | — |
+| Card | content panels on `bg-card`, `rounded-xl`, padding 16 phone / 24 desktop, no border or shadow; CardHeader, CardTitle, CardDescription, CardContent, CardFooter | — | default, loading (Skeletons) |
+| Avatar | people (round), initials fallback | sizes sm 24, md 32, lg 40; shape round, square | image, fallback |
 | Separator | divide groups (1 px `bg-border`) | horizontal, vertical | — |
-| Skeleton | loading placeholders; put them in a container with `aria-busy="true"` and a visually hidden "Loading" | line, block | — |
+| Skeleton | loading placeholders in the final shape; put them in a container with `aria-busy="true"` and a visually hidden "Loading" | line, block | — |
 | Progress | known progress (crawl pages, uploads), with a label row above and a tabular value | — | 0–100 % |
-| Tooltip | short name for an icon button; 500 ms delay, opens on hover and focus; never the only label | — | open, closed |
+| Tooltip | short name for an icon button; 500 ms delay, opens on hover and focus; never the only label. `DisabledReason` wraps a disabled control in a focusable span so its tooltip says why ("Keep at least 4 pillars") | — | open, closed |
 | Popover | a short explanation or small form next to its trigger | — | open, closed |
 | DropdownMenu | actions on an item, choosers (brand, theme, account); items, labels, separators, radio items with a check | default item, destructive item | open, closed, highlighted item |
 | Dialog | a short focused task (rename); Close button top right; footer secondary then primary, stacked with the primary on top on a phone | — | open, closed |
 | AlertDialog | confirm a destructive or irreversible action; Cancel focused first; no Close button | default, destructive action | open, closed |
 | Sheet | details next to the page (side) or short lists and actions on a phone (bottom, with a grabber); built on the Radix dialog | side right, bottom, auto (bottom below `lg`, right at `lg+`) | open, closed |
-| Toast | confirm an outcome after the fact (Radix Toast); `useToast().show({ title, description?, variant?, action? })`; 5 s, pauses on hover or focus, swipe right, F8 to jump | default, success, error | open, closed |
+| Toast | confirm an outcome after the fact (Radix Toast); `useToast().show({ title, description?, variant?, action? })`; 5 s, pauses on hover or focus, swipe right, F8 to jump. Bottom-right on desktop; a screen whose actions sit bottom-right marks itself `data-toasts="top"` to move them top-centre | default, success, error | open, closed |
 | Banner | inline alert the user must act on: offline, timeout, load errors, notices; `role="alert"` for danger, `role="status"` otherwise; optional action and dismiss | info, warning, danger | — |
 
 Toasts confirm outcomes; anything the user must act on is a Banner.
+
+### Brand components
+
+In `apps/web/components/brand/`, `components/assets/`, `components/post/` (post types, status
+labels, the platform-accurate `PlatformPreview`), `components/insights/` (view types and the SVG
+`TrendChart`, which always comes with a text summary and a table), `components/settings/` and
+`components/approval/` (`PostPreview`, shared by the email and its landing pages); data in as
+props, never from `mocks/`.
+
+| Component | File | What it is |
+|---|---|---|
+| `BrandMark` | `brand/brand-mark.tsx` | The brand's logo (`object-contain` on `bg-background` with a border) or a monogram: two initials (`font-display` 600) on the brand colour, inked by `inkOn`, with the inset ring; with neither, initials on `bg-secondary`. Sizes 24, 32, 40, 64, 96. `alt` only when the name is not printed next to it |
+| `BrandMasthead` | `brand/brand-mark.tsx` | The brand context above brand screens: BrandMark 40 (32 on a phone), the name (`text-headline`), the website or "No website" as plain caption text, not a link |
+| `BrandSheet` | `brand/brand-sheet.tsx` | The identity sheet (see [Shared layouts](#shared-layouts)): mark, name, tagline, colours, fonts and up to three photos. `forming` says which parts are found yet; the rest are Skeletons in their final shape and the Card has `aria-busy="true"` |
+| `BrandNav` | `brand/brand-nav.tsx` | Navigation, not a view switch: text links (body 500, 44 px, 24 px apart) on a 1 px `--border` baseline; the current one is `text-foreground` with a 2 px `bg-primary` bar under it, the others muted. Scrolls inside itself on a phone |
+| `BrandCard`, `BrandRow` | `brand/brand-card.tsx` | The brand list's Grid card and List row (see Brand list) |
+| `ProfileForm` | `brand/profile-form.tsx` | One section per field group, each read as content with Edit/Done (see Brand profile editor) |
+| `EvidencePopover`, `ConfidenceNote` | `brand/evidence-popover.tsx` | The confidence text (plain when high or medium, Badge warning when low, "Edited by you" / "Added by you") and the Evidence trigger, in one right-aligned cluster |
+| `ProfileDiff` | `brand/profile-diff.tsx` | Compare two versions: From / To Selects, removed and added lines |
+| `StrategyForm` | `brand/strategy-form.tsx` | Live summary line, RadioGroup goal, platforms with ToggleGroup days, pillars, language, mix bar, autopilot |
+| `PhotoRequestForm` | `brand/photo-request-form.tsx` | Who to send the photo link to, optional PIN, the shot list |
+| `CalendarPreview` | `brand/calendar-preview.tsx` | The first four weeks as an agenda with a date block |
+| `UploadQueue` | `assets/upload-queue.tsx` | Per-file progress; `layout="list"` (asset library) or `"grid"` (photo request page) |
+| `AssetTile`, `AssetSheet` | `assets/asset-tile.tsx`, `asset-sheet.tsx` | The library tile and the detail sheet |
+
+Platform icons are neutral lucide stand-ins (Camera, ThumbsUp, MapPin, Briefcase): lucide ships no
+brand logos. Shot icons come from an `icon` key on each shot (`Utensils`, `Armchair`, `Users`,
+`DoorOpen`, `Wine`, `Scissors`, `Camera`).
+
+### Prototype states
+
+`components/prototype/prototype-states.tsx`. One floating pill per screen, "Prototype states"
+(`FlaskConical`, secondary sm capsule, `shadow-popover`), rendered last in `main` (or last on a
+public page) so it is the last Tab stop. It opens a Popover on desktop (aligned end, 320 px) or a
+bottom Sheet below `lg`, titled "Prototype states", whose first line is the screen's hint, then
+the controls: `PrototypeShow` (Select "Show"), `PrototypeSwitch` rows and `PrototypeAction`
+buttons.
+
+- Choosing a Show option or pressing an action closes the layer and focuses the page `h1` (or the
+  field the action filled). Switches leave it open. Escape returns focus to the pill.
+- Position: 24 px from the bottom-right corner on desktop, 16 px on a phone, always 16 px (24 on
+  desktop) above whatever bar the page root declares in `--bottom-bar` (the shell's `main`
+  declares the tab bar; save bars, the wizard footer and the photo page action bar add theirs).
+- It never holds the screen's primary action and never covers it.
 
 ## App shell
 
 `apps/web/components/shell/AppShell` is the frame every signed-in screen sits in. It takes its
 data as props (`user`, `workspaces`, `brands`, `basePath`, `children`) and never imports from
 `mocks/`; the prototype passes fixtures, V0-10 passes API data and `basePath=""`. It needs at least
-one brand. It mounts the Tooltip provider and the Toast provider and viewport once.
+one brand. Each brand may carry `logo` and `colour` (optional, additive) for its BrandMark. It
+mounts the Tooltip provider and the Toast provider and viewport once.
 
 ### Regions
 
 - Skip link "Skip to content": the first Tab stop, visible when focused, moves focus to `main`.
-- `header` (sticky, 56 px, translucent): wordmark "AutoMarketer" (desktop only), brand switcher,
-  theme menu, account menu. One instance at every width.
-- Sidebar `nav "Main"` (`data-slot="sidebar-nav"`, 240 px, `bg-sidebar`, `lg` and up).
-- `main#main` (`tabIndex=-1`): gutter 16 px phone / 32 px desktop, content `max-w-6xl`.
+- `header` (sticky, 56 px, translucent): wordmark "AutoMarketer" (`font-display`, body 600,
+  desktop only), brand switcher, theme menu, account menu. One instance at every width.
+- Sidebar `nav "Main"` (`data-slot="sidebar-nav"`, 240 px, `bg-sidebar`, `lg` and up). Items are
+  40 px, `rounded-md`, icon 20 and label body 500; hover `bg-accent`.
+- `main#main` (`tabIndex=-1`): gutter 16 px phone / 32 px desktop, content `max-w-6xl`. It sets
+  `--bottom-bar` to the tab bar's height below `lg`.
 - Tab bar `nav "Main"` (`data-slot="tab-bar"`, fixed bottom, 56 px + safe area, below `lg`).
 
 ### Destinations
@@ -257,8 +350,9 @@ Same order everywhere; `{id}` is the current brand.
 | Brands | `Store` | `{basePath}/brands` | any other `{basePath}/brands` path |
 | Settings | `Settings` | `{basePath}/settings` | `{basePath}/settings` |
 
-The current item has `aria-current="page"`, `bg-sidebar-accent` and a `text-link` icon in the
-sidebar; `text-link` icon and label in the tab bar. Settings sits at the bottom of the sidebar.
+The current item has `aria-current="page"`. In the sidebar it is tinted: `bg-primary-subtle
+text-link`, label 600. In the tab bar it is `text-link`, label 600. Settings sits at the bottom of
+the sidebar.
 
 ### Phone navigation
 
@@ -268,14 +362,16 @@ shown in `text-link` when Brands or Settings is current.
 
 ### Brand switcher
 
-A DropdownMenu. The trigger shows the brand avatar and name, accessible name "Switch brand,
-current: {brand}". The menu lists brands grouped under their workspace names (workspaces without
-brands are left out), with a check on the current one. Keyboard: Enter, Space or ArrowDown opens,
-arrows move, typing jumps, Enter chooses, Escape closes and returns focus to the trigger.
-On `{basePath}/brands/{id}/…` the brand in the URL is current (the first brand if the id is
-unknown), and choosing another brand goes to the same section for it. Elsewhere the current brand
-is the last one picked in this session, initially the first brand; picking only changes the
-brand-scoped links. Not persisted across reloads until V0-10.
+A DropdownMenu. The trigger is a ghost capsule with the brand's BrandMark 24, its name (body 500)
+and `ChevronsUpDown`; accessible name "Switch brand, current: {brand}". The menu lists brands
+grouped under their workspace names (workspaces without brands are left out), each with its
+BrandMark 24 (logo, or a monogram on its colour) before the name and a check on the current one.
+The mark sits beside the menu item, so an item's text is exactly the brand name. Keyboard: Enter,
+Space or ArrowDown opens, arrows move, typing jumps, Enter chooses, Escape closes and returns focus
+to the trigger. On `{basePath}/brands/{id}/…` the brand in the URL is current (the first brand if
+the id is unknown), and choosing another brand goes to the same section for it. Elsewhere the
+current brand is the last one picked in this session, initially the first brand; picking only
+changes the brand-scoped links. Not persisted across reloads until V0-10.
 
 ### Theme
 
@@ -293,34 +389,60 @@ Icon button "Account" (user avatar). The menu shows the user name and email, the
 ## Accessibility
 
 - Contrast: every token pair in [Contrast](#contrast) meets WCAG 2.1 AA in both themes (4.5:1 text,
-  3:1 focus ring and control borders), asserted by `apps/web/app/globals.test.ts`.
+  3:1 focus ring and control borders), asserted by `apps/web/app/globals.test.ts`; monogram ink by
+  `lib/brand-ink.test.ts`.
 - Focus: a visible 2 px `--ring` outline on every focusable element via `:focus-visible`.
 - Targets: at least 44×44 px below `lg` (tab-bar items, header buttons, controls, checkbox and
-  switch rows).
+  switch rows, chips).
 - Landmarks: `header`, `nav` (labelled "Main"), `main`; skip link first; `aria-current="page"` on the
-  current destination.
+  current destination, `aria-current="step"` on the current wizard step.
 - Keyboard: everything works without a mouse; menus and overlays open from their trigger, move
-  with arrows, close with Escape and return focus to the trigger.
-- Icon-only buttons have an `aria-label`; decorative icons are `aria-hidden`.
+  with arrows, close with Escape and return focus to the trigger. Overlays opened from state
+  (dialogs opened by a list row, the conflict dialog) return focus to what had it
+  (`app/prototype/return-focus.ts`).
+- Icon-only buttons have an accessible name; decorative icons are `aria-hidden`. Colour is never
+  the only cue: the mix bar has a text legend, the "needs a look" dot has hidden text.
 - Reduced motion: transitions and animations are off.
 
 ## Copy rules
 
 - Sentence case everywhere, plain and short. No jargon, no exclamation marks, no lorem ipsum.
+- No middle dots joining meta strings in visible copy (document titles only). Use separate lines,
+  positions or commas: "Version 3, saved 14 Oct by Ken Ito", "Restaurant, Sato Hospitality".
 - Empty states are one line and one button.
 - Errors say what happened and what to do ("Couldn't save changes. Check your connection and try
   again.").
 - British spelling in copy ("colour").
-- Name buttons after the action ("Delete draft", not "OK").
+- Name buttons after the action ("Delete draft", not "OK"); an action keeps its name through the
+  flow ("Upload files" → "Uploaded").
 
 ## Prototype conventions
 
 - Screens live under `apps/web/app/prototype/`. Screens inside the app shell go in the
   `app/prototype/(app)/` route group, whose `layout.tsx` passes the fixtures to the shell. Public
-  pages (auth, the photo request page, approval landing pages) sit outside the group.
-- Fixtures live in `apps/web/mocks/` (`types.ts`, `users.ts`, `workspaces.ts`, `brands.ts`), typed,
-  no network. Extend these files rather than adding data inside pages.
-- Add your screen to the list on `/prototype` (`app/prototype/(app)/page.tsx`).
+  pages (auth, onboarding, the photo request page, approval landing pages) go in the
+  `app/prototype/(public)/` group, whose `layout.tsx` mounts only the Tooltip and Toast providers.
+- Fixtures live in `apps/web/mocks/`, typed, no network, with fixed dates ("today" is `NOW` in
+  `now.ts`, Thu 22 Oct 2026): `types.ts`, `now.ts`, `users.ts`, `workspaces.ts`, `brands.ts`
+  (with `logo` and `colour`), `agency-brands.ts` (the 40-brand list, eight monogram colours, not
+  passed to the shell), `social-accounts.ts`, `profiles.ts`, `crawl.ts` (steps with
+  `photosFound`, `crawlPhotos`), `strategies.ts`, `calendar.ts`, `assets.ts` (with
+  `brandCovers(brandId)`), `photo-requests.ts` (shots with an `icon` key), `invites.ts`,
+  `review.ts` (the posts waiting for approval, one per `needsReview`), `posts.ts` (15 posts across
+  four weeks in every status; it imports the review posts), `insights.ts` (analytics, learnings,
+  campaign plans), `settings.ts` (members, API keys, usage, notification preferences, webhooks),
+  `approvals.ts` (approval-link tokens and their states). Mock photos are real JPEGs
+  and logos local SVGs under `apps/web/public/mock/` (credits in `assets/CREDITS.md`). Extend these files rather than adding data
+  inside pages.
+- Screen-level view types live with the components that render them
+  (`components/brand/types.ts`, `components/assets/types.ts`); `mocks/types.ts` re-exports them.
+  Components under `components/` take data as props and never import the fixtures.
+- A state normal clicks can't reach (loading, load error, a conflict, a failed upload, a crawl
+  scenario, the sample invite) is reached from the floating [Prototype states](#prototype-states)
+  pill, never from chrome on the page. Pages look like the product.
+- Uploads are simulated in local state (`app/prototype/simulated-uploads.ts`): about 2 s per file,
+  staggered; nothing leaves the browser.
+- Add your screen to the list on `/prototype` (`app/prototype/(app)/page.tsx`), in its group.
 - Any `/prototype/...` route not built yet shows the not designed yet state through the catch-all
   `app/prototype/(app)/[...slug]/page.tsx`; a specific route takes precedence.
 - How a human runs it: `docker compose up web` → http://localhost:5111/prototype.
@@ -331,31 +453,484 @@ D2–D4 append their screens here.
 
 ### Prototype index (`/prototype`)
 
-Title "Prototype", intro "Clickable screens on sample data. Pick one to review.", then "Screens":
-a grid of link cards (two columns on desktop, one on a phone). Each card is one link with a title,
-a description and a chevron; hovering turns the title `text-link`. Today: Styleguide and Not
-designed yet.
+Title "Prototype", lead "Clickable screens on sample data. Pick one to review.", then three groups,
+each an `h2`:
+
+- **System:** Styleguide, Not designed yet (`/prototype/review`).
+- **Onboarding and brands:** Auth, Onboarding, Brands, Brand profile (Nori Kitchen), Assets (Nori
+  Kitchen), Strategy (Nori Kitchen) and Photo request page (`/prototype/p/nori-kitchen-photos`).
+- **Journeys:** an ordered list J1 to J7, each "{name}: {one line}" with a link to its start route.
+
+Cards are Card `rounded-xl` p-6, one link each, title (headline), description (caption, muted) and
+a `ChevronRight` top right; two columns on desktop, one on a phone; hovering turns the title
+`text-link`.
 
 ### Styleguide (`/prototype/styleguide`)
 
 The living reference every later web job is checked against. Title, intro, a row of section links,
 then sections Colours, Type, Spacing, Radii, Shadows, Motion and Components, each with an `h2`.
 
-- Colours: "Showing the light theme. Change it from the theme menu." (or the dark one); 39 swatches
-  grouped Surfaces, Text, Accent, Status, Lines, Overlay, Charts, Sidebar. Each swatch shows a chip,
-  the token name and its hex value read live from the page, so it always matches `globals.css`.
-- Type: one row per size with a sample and its spec, and a proportional versus tabular numerals demo.
-- Spacing: one bar per allowed step. Radii: one square per radius. Shadows: popover and overlay tiles.
+- Colours: "Showing the light theme. Change it from the theme menu." (or the dark one); 41 swatches
+  grouped Surfaces, Text, Accent, Status, Lines, Overlay, Charts, Sidebar and On brand colour. Each
+  swatch shows a chip, the token name and its hex value read live from the page, so it always
+  matches `globals.css`. On brand colour adds the ink rule sentence and three sample monograms
+  (`#1F3A2E`, `#E9E2D0`, `#7B61FF`) with the ink each takes.
+- Type: one row per size with a sample and its spec, the two families (`--font-display` and
+  `--font-sans`), and a proportional versus tabular numerals demo.
+- Spacing: one bar per allowed step. Radii: one tile per radius with its role. Shadows: popover and
+  overlay tiles.
 - Motion: Fast, Base and Slow rows with a dot each, the easing, and a "Play" button that moves the
   dots (they jump under reduced motion).
 - Components: one `h3` per component with each state labelled; every overlay (Tooltip, Popover,
-  Dropdown menu, Dialog, Alert dialog, both Sheets, three Toasts) opens from a trigger.
+  Dropdown menu, Dialog, Alert dialog, both Sheets, three Toasts) opens from a trigger. Toggle
+  group (single and multiple), Radio group (choice cards), Brand mark (every size, logo and
+  monogram), Brand sheet (Nori Kitchen complete, and forming with every part a Skeleton) and
+  Prototype states (the page's own pill, with a sample switch and action).
 
 ### Not designed yet (any other `/prototype/...` route)
 
 Inside the shell, centred: a `PencilRuler` icon, "This screen isn't designed yet" (`text-title`)
-and a primary "Back to prototype" button to `/prototype`. Document title "Not designed yet ·
+and a primary capsule "Back to prototype" to `/prototype`. Document title "Not designed yet ·
 AutoMarketer".
+
+### Shared layouts
+
+**Brand screen header** (profile, strategy, assets): `BrandMasthead`, 24 px, `BrandNav` (`nav
+"Brand"`: Profile, Strategy, Assets, Calendar), 32 px, then the title row: `h1` "Brand profile" /
+"Strategy" / "Assets" (`text-display`) with any badge, its caption (muted), and actions to the
+right on desktop or in a wrapping row below on a phone. On profile and strategy the title row and
+everything below sit in a `max-w-3xl` column, so the actions line up with the form's right edge;
+on assets the column is the full `max-w-6xl`. A brand route whose id is not a fixture brand shows
+not designed yet.
+
+**Brand sheet:** a Card (`rounded-xl`, 16 px phone, 32 px desktop). Desktop: BrandMark 96, the
+name (`text-display`), the tagline (`text-headline` 400, muted), 24 px, the swatches (32 px
+circles with tabular hex captions; a `ul` "Brand colours" whose items read "Colour #1F3A2E") and
+"Headings in Fraunces" (caption, muted) on the left; a photo mosaic on the right (up to 320 px:
+3 photos as 2fr/1fr with the first spanning two rows, 4 px gaps, aspect 4:3, outer corners
+`rounded-lg`). Phone: mosaic on top, then BrandMark 64 and the rest. No photos: no mosaic. No
+fonts: no fonts line. No logo: a monogram. While forming, each part not found yet is a Skeleton in
+its final shape and fades in when its crawl group lands; the Card is `aria-busy` until done.
+
+### Auth (`/prototype/auth`)
+
+Public, no shell. Purpose: say what the product does, then let people in. Header: wordmark and
+ThemeMenu.
+
+- Desktop: left 7/12, `h1` "Your website, turned into a month of posts", one lead line "Paste your
+  address. We learn your brand, plan four weeks of posts and wait for your OK.", and the demo
+  panel: a Card that is one image (`role="img"`, "Example: Nori Kitchen's website turned into a week
+  of posts", children hidden) with the site address, Nori Kitchen's BrandMark 64, name and
+  colours, and three of its photos as post tiles dated "Tue 27 Oct", "Thu 29 Oct", "Sat 31 Oct".
+  Static. Right 5/12: the form column (400 px, no card) with capsule Tabs Sign in | Sign up,
+  Email, Password with a show/hide icon button and a primary lg submit. Phone: header, `h1`, lead,
+  form; no demo panel.
+- Field errors on submit, focus on the first invalid field: "Enter an email like
+  name@example.com.", "Enter your password.", sign up under 10 characters "Use at least 10
+  characters." (helper "At least 10 characters."), sign up as `maya@example.com` "There's already
+  an account with this email." with "Sign in instead" (switches tab, keeps the email).
+- Wrong password (`wrong`): Banner danger "That email and password don't match" / "Check them and
+  try again."; password cleared and focused.
+- Rate-limited (fifth wrong in a row, FR-A2): Banner "Too many attempts" / "For your security,
+  sign-in is paused. Try again in 15:00." counting down, with the prototype's ghost "Reset
+  attempts"; Sign in disabled.
+- Invite (Prototype states "Open sample invite", FR-A5): the tabs give way to the workspace
+  BrandMark 64, `h2` "Join Night Owl Group", "Ken Ito invited you as an editor. The invite works
+  until 29 Oct 2026.", read-only email, Password, "Accept and join" → `/prototype/brands`;
+  "Decline" → toast "Invite declined", back to Sign in.
+- Success after 600 ms loading: sign in → `/prototype/brands`, sign up → `/prototype/onboarding`.
+- Prototype states hint: "Any password signs in. Use "wrong" to see the error; five in a row show
+  the limit."
+
+### Onboarding wizard (`/prototype/onboarding`)
+
+Public focused frame (no shell). Purpose: from an address (or no website) to a believable first
+month, without losing anything on the way back.
+
+- Header (56 px, translucent): desktop the wordmark; phone "Step 2 of 6" (caption 500) with a 4 px
+  Progress under the header. ThemeMenu and ghost "Exit" (AlertDialog "Leave setup?" / "What you
+  entered here won't be kept." → "Leave setup" to `/prototype/brands`).
+- **Step rail** (desktop, 240 px, `nav "Setup steps"`, an `ol`): 44 px rows of a 24 px disc and
+  the step name. Done: `bg-secondary` disc with a `Check`, and a button named "Website, done, go
+  back" that jumps back with every value kept. Current: `bg-primary` disc, name 600,
+  `aria-current="step"`. Upcoming: `border-input` disc, muted, not focusable. Website path:
+  Website, Profile, Strategy, Accounts, Photos, First calendar; no-website path: Your business,
+  Strategy, Accounts, Photos, First calendar.
+- Content column: 64 px from the rail, `max-w-2xl` (Reading and First calendar `max-w-4xl`); the
+  step `h1` (focused on every step change) and lead, 32 px, the step.
+- Footer (sticky, translucent, aligned to the column): Back (secondary) left; "Skip for now"
+  (ghost) where allowed and the primary right. On desktop the right group stops 280 px short of
+  the window's edge, so the Prototype states pill never covers it. Phone: "Skip for now" on its own
+  full-width row, then Back and the primary (which grows). Enter in a single-line field submits
+  the step; Back keeps every value.
+- Prototype states, on every step: hint "Pick a scenario. It fills in the address." with "Works",
+  "Typo in address", "Site blocks us" and "Site too slow"; each fills the address on the Website
+  step (going back to it if needed) and focuses the field, so "Read my website" is the next press.
+  Typing another address afterwards reads that address instead.
+
+Steps:
+
+- **Website (1 of 6):** "What's your website?", "We'll read it to learn your brand. It takes about a
+  minute.", Input "Website" (`max-w-md`, placeholder "yourbusiness.com"), link-button "I don't have
+  a website". Errors "Enter your website address." and "That doesn't look like a web address. Try
+  something like yourbusiness.com." Primary "Read my website", or "Continue" when that address
+  was already read (no re-crawl, profile edits kept).
+- **Reading (the signature moment):** "Reading norikitchen.example" (→ "We've read
+  norikitchen.example"), "This takes about a minute. Watch your profile take shape." (→ "Check the
+  brand sheet, then review your profile."), the forming
+  BrandSheet: name and tagline land first, then colours, logo and fonts, while the crawled photos
+  fill the mosaic (about 6 s). Below, two columns: "Pages read" ("7 of 15", Progress, the last five
+  paths, newest in foreground) and "Found so far" (eight groups ticked off, two columns of four).
+  A polite live region announces each group ("Found your name and tagline", …) and "Profile
+  ready. 12 pages read." Focus waits on "Cancel" while it reads; nothing moves it when it
+  finishes. "Cancel" returns with the address kept; "Review profile" enables when done.
+- **Read failed (FR-B1):** the sheet gives way to a left-aligned block with a 48 px icon
+  (`Link2Off` destructive for a bad address, `CircleAlert` warning otherwise), the `h1`, the
+  explanation and two buttons: the retry (primary), then "Continue without a website"
+  (secondary). Bad URL "We couldn't find norikitchen.exmaple" / "Check the address for typos and
+  try again." → "Edit address"; blocked "members-only.example doesn't let us read it" → "Try
+  another address"; timeout "slow-site.example took too long to answer" ("We read 3 pages before
+  it stopped answering…") → "Try again" (succeeds the second time). Edit and try another return
+  to the Website step with the address selected. No footer.
+- **Profile (2 of 6):** "Check your brand profile", "This is what we learned. Fix anything that's
+  off; you can change it later too.", the formed BrandSheet (live with edits), Banner warning "3
+  fields need a look" / "We weren't sure about these. Check them before you continue." with "Show
+  me" (opens the first section holding a low-confidence field, Audiences, and focuses that field),
+  then `ProfileForm` without the section index. "Continue" closes open sections and keeps their
+  values; an invalid field opens its section instead.
+- **Your business (no-website path, 1 of 5, FR-B7):** "Tell us about your business", in one
+  `max-w-md` column: Business name, What you do, Industry, and "Logo or photos" (Optional): a
+  dashed 88 px `rounded-lg` target with "Choose files"; picked files are 64 px `rounded-md`
+  thumbnails with a Remove icon button each. Errors "Enter your business name.", "Describe what
+  you do in a sentence or two.", "Choose an industry."
+- **Strategy:** "Choose how you'll post" with Badge "Proposed", then `StrategyForm` without a save
+  action; Continue validates like the strategy screen.
+- **Accounts (FR-H8):** "Connect your accounts", "We post through our publishing partner. You can
+  do this later in settings." A list (no card, 64 px rows, 16 px apart) of the platforms chosen
+  in Strategy: icon in a 40 px `rounded-md` `bg-secondary` tile, the name, "Not connected" and a
+  secondary "Connect"; connected rows show the handle, Badge success "Connected" (`Check`) and a
+  ghost "Disconnect" (closing the partner window leaves focus on that row's button). "Connect" opens the simulated partner Dialog "Connect Instagram" (Cancel
+  toasts "Instagram isn't connected. Try again, or skip for now."; "Allow" toasts "Instagram
+  connected"). Continue needs one connection; "Skip for now". Toasts sit top-centre on desktop
+  here, clear of the footer.
+- **Photos (FR-N1):** "Ask for real photos", "Real photos beat AI images. We'll text or email the
+  owner a link; they pick photos from their phone.", `PhotoRequestForm`. After "Send link", "Skip
+  for now" is gone and Continue is the only way forward.
+- **First calendar:** "Your first 4 weeks", "16 posts planned. Nothing is posted until you approve
+  it." (12 for Fresh Start), "Times in London time.", `CalendarPreview`: per week an `h2` "Week of
+  26 Oct" and "4 posts", then rows with a 56 px date block (48 on a phone: "Tue", "27"), the idea
+  (body 500), the time (right on desktop, under the idea on a phone), platform, format, a pillar
+  Badge and "Why now: …"; a hairline between weeks. "Go to calendar" →
+  `/prototype/brands/nori-kitchen/calendar` (website path) or `/prototype/brands/fresh-start/calendar`.
+
+### Brand list (`/prototype/brands`)
+
+In the shell. Purpose: see every brand's state at a glance and get into one. `h1` "Brands" with
+primary "Add brand" (→ onboarding); a row with Search "Search brands" ("/" focuses it), "{n}
+brands" and the Grid | List Tabs (arrow keys move).
+
+- **Grid** (default up to 12 brands; 3 / 2 / 1 columns): `BrandCard`, a Card `rounded-xl` with no
+  padding that leads with a photo strip (`aspect-video`, the brand's `brandCovers`: 3 photos as
+  2fr/1fr, 2 side by side, none: the brand colour, or `bg-secondary`, with "No photos yet" on a
+  `bg-secondary` capsule, never text on the colour). Photos are `alt=""`. Then BrandMark 40, the
+  name (headline; the card's main link → profile) and "Restaurant, Sato Hospitality", and three
+  plain 44 px rows (icon 20 muted, text `text-foreground`, `ChevronRight` on links, `bg-accent` on
+  hover): "Next post Sat 24 Oct, 18:30" with a platform icon read as "on Instagram" (→ calendar)
+  or "Nothing planned yet" + "Plan posts" (→ strategy); "2 to review" (→ `/prototype/review`) or
+  "Nothing to review"; "Connected Instagram, Facebook", or Badge warning "Token expiring" +
+  "Reconnect LinkedIn", or Badge "No accounts" + "Connect accounts" (both →
+  `/prototype/settings/social-accounts`). Problem links are the only `text-link` on a card.
+- **List** (default above 12 brands; either view at any count): grouped by workspace, each an `h2`
+  with "{n} brands" and a Card of 64 px `BrandRow`s with hairlines: BrandMark 32, name link and
+  industry, next post, review count and health. Agency brands have no logo files, so they show
+  monograms in eight colours with ink by the ink rule. No pagination: search narrows across all
+  brands, and groups with no match are hidden. No match: 'No brands match "{query}".' + "Clear
+  search".
+- Prototype states Show: 3 brands | No brands | 40 brands | Loading | Load error.
+- Empty: the search row and tabs and the header's "Add brand" are hidden; a centred Card with a
+  dashed 64 px square, "Add a brand to start planning posts." and primary "Add your first brand"
+  (→ onboarding).
+- Loading: three card Skeletons in the card shape, `aria-busy`. Load error: Banner "Couldn't load
+  your brands" / "Check your connection and try again." + "Try again".
+
+### Brand profile editor (`/prototype/brands/[id]/profile`)
+
+In the shell. Purpose: keep the brand's facts right, and see where each one came from. Brand
+screen header with `h1` "Brand profile", caption "Version 3, saved 14 Oct by Ken Ito", actions
+secondary "Re-crawl website" (brands with a website) and secondary "Versions". Then any Banner
+(draft pending, re-crawling), the BrandSheet at full width (live with edits, before they are
+saved), 48 px, and on `xl` a sticky 200 px index `nav "Profile sections"` ("On this page"; the
+section in view in foreground 500, others muted; an 8 px `bg-warning` dot with hidden "needs a
+look" on Audiences, Look and feel and Social) beside the sections column (`max-w-3xl`).
+
+- **Sections** (Basics, Products and services, Audiences, Tone of voice, Look and feel, Places and
+  languages, Offers and events, Social), each an `h2` (`text-title`) with a secondary sm "Edit"
+  ("Edit Basics"). In read mode each FR-B4 field shows its label (caption 500, muted) left and
+  `ConfidenceNote` right: "High confidence" / "Medium confidence" as plain caption, or Badge
+  warning "Low confidence" with "We weren't sure about this. Check it before you rely on it."
+  under the value; then the Evidence trigger (ghost icon button, `Quote`, named "Evidence for
+  {field}", Tooltip "Evidence") opening `EvidencePopover`: the page URL, the snippet as a quote
+  (2 px `--border` bar), "{level} confidence (0.92)". Values read as content: text; neutral
+  Badges for selling points, languages and hashtags; one line each for locations, fonts and
+  competitors; two-line items (name 500, detail muted) for products, audiences and offers; tone
+  words then "Do" (`Check`, success) and "Don't" (`X`, destructive) columns; 40 px swatches with
+  hex; the logo as BrandMark 64. Manual fields say "Added by you" (Fresh Start: every field, no
+  Evidence), edited ones "Edited by you".
+- **Edit mode:** "Edit" turns that section into a Card with the inputs for its fields (same
+  controls, errors and helper text), focuses the first, and the button becomes primary "Done".
+  Several sections can be open. "Done" validates that section first: an invalid field keeps it
+  open with its error and focus; otherwise it closes and focus returns to "Edit". A list at its
+  minimum explains its disabled Remove ("Keep at least 2 audiences").
+- **Dirty:** sticky save bar (above the tab bar on a phone, at the foot of the column on desktop)
+  "Unsaved changes", "Discard" (AlertDialog "Discard your changes?" / "Keep editing", "Discard
+  changes") and "Save changes" → toast "Saved as version 4". Empty name "Enter the brand name."
+  (opens Basics); bad hex "Use a hex colour like #1F3A2E."
+- **Versions** Sheet: 64 px rows, newest first: "Version 3" (body 500), "14 Oct, Ken Ito" and the
+  note (caption), Badge "Current"; "Compare with current" → the compare view, which replaces the
+  sections (not the sheet): "Back to profile", "Compare versions", From and To Selects in one row,
+  "3 fields changed", and per field the removed lines (`Minus`, `bg-destructive-subtle`) and added
+  lines (`Plus`, `bg-success-subtle`). Opening it scrolls "Compare versions" into view and
+  focuses it; "Back to profile" returns focus to the button that opened it.
+- **Draft pending** (Pulse Club, FR-B5): Banner "A re-crawl found changes" + "Review draft" →
+  compare Version 2 with the Draft, "Discard draft" (AlertDialog "Discard this draft?") and
+  "Accept draft" (toast "Draft accepted. It's now version 3.").
+- **Conflicting edit** (Prototype states switch "Someone else saves first", then save): Dialog
+  "Ken Ito saved a newer version" / "Version 4 was saved at 10:42 while you were editing. Compare
+  first so you don't undo their changes." with "Compare versions" and "Save my changes as
+  version 5".
+- **Re-crawling** (Nori): Banner with Progress, then toast "No changes found. Your profile is up to
+  date."; with a draft waiting, toast "A draft is already waiting. Accept or discard it first."
+- Prototype states Show: Ready | Loading | Load error. Loading: Skeletons, `aria-busy`. Load
+  error: Banner "Couldn't load the profile" + "Try again".
+
+### Asset library (`/prototype/brands/[id]/assets`)
+
+In the shell (the "Assets" destination). Purpose: the brand's pictures, front and centre, with
+where they came from and whether we may use them. Brand screen header with `h1` "Assets" and
+actions secondary "Request photos" and primary "Upload files" (a hidden multiple file input), and
+directly under it "Drop files anywhere on this page, or use Upload files. Images up to 25 MB,
+videos up to 500 MB. Logos and fonts too." (phone: "Images up to 25 MB, videos up to 500 MB.").
+
+- **Drop:** dragging files over the page shows an overlay inside it (`rounded-lg`, 2 px dashed
+  `border-primary`, `bg-background/90`, `Upload`, "Drop to upload"); dropping starts the same
+  simulated upload.
+- **Uploads** (while any exist): `UploadQueue` list (thumbnail, name, size, Progress, "Uploaded"
+  or the error with "Retry", Remove) and "Clear finished".
+- **Photo requests** (when any exist): a Card of 64 px rows: the email (body 500) with Badge
+  "Sent" / success "12 files received" / "Expired", "Sent 20 Oct, expires 27 Oct" (or "Sent 1 Sep,
+  expired 8 Sep"), "PIN 4821", "Open link" (new tab) and "Send again" on expired rows.
+- **Library:** `h2` and "{n} assets"; source chips (ToggleGroup single: All sources, From the
+  website, Uploaded, From the owner, AI generated); Type and Tag Selects; ghost "Clear filters"
+  while filtered. Grid of square `AssetTile`s (4 columns `xl`, 3 `lg`, 2 on a phone; gaps 16 / 8):
+  a button named "{alt}, {source}" plus its badges ("AI image" `Sparkles`, "Rights unconfirmed"
+  `TriangleAlert` in warning, "0:15" `Play`) on `bg-popover` with a border, then the name
+  ("Tonkotsu ramen", caption 500) and the source (muted). Fonts show "Aa" on `bg-card`; logos are
+  contained on `bg-background` with a border.
+- **AssetSheet** (right at 480 px on desktop, bottom on a phone): the preview (contained, up to
+  320 px), the name (`text-headline`), source and rights Badges, then Rights (crawled and
+  unconfirmed: Banner "Confirm your rights to use this" + Checkbox "I have the rights to use this
+  image" → toast "Rights confirmed"), Alt text with "Save alt text" (empty: "Describe the image in
+  a few words."), Crops (1:1, 4:5, 9:16, 16:9, `rounded-md`), Details (a definition list), Versions
+  with "Restore" (toast "Version 2 restored") and "Delete asset" (AlertDialog, then toast "Asset
+  deleted" with "Undo").
+- Upload errors: "Too large. Images can be up to 25 MB.", "Too large. Videos can be up to 500
+  MB.", "We can't use this file type. Upload images, videos, logos or fonts.", and with the
+  Prototype states switch "Fail the next file" on, "Couldn't upload. Check your connection and try
+  again." + "Retry".
+- Request photos: Dialog "Request photos" with `PhotoRequestForm` ("Send to", "Protect with a PIN"
+  → "PIN 4821. Share it with them separately.", "What we'll ask for" with the shot icons, Cancel /
+  "Send link"), then "Link sent to …", "Open link" (new tab), "Copy link" and "Done"; a "Sent" row
+  is added, toast "Link sent".
+- Empty (Fresh Start): a centred Card "No photos yet. Ask the owner to send some from their phone."
+  with primary "Request photos"; "Upload files" turns secondary; no filters, requests or library
+  heading. No filter match: "No assets match these filters." + "Clear filters".
+- Prototype states Show: Ready | Loading | Load error. Loading: eight square Skeletons. Load error:
+  Banner "Couldn't load your assets" + "Try again".
+
+### Strategy (`/prototype/brands/[id]/strategy`)
+
+In the shell. Purpose: decide what to post, where and how often, in one screen. Brand screen
+header with `h1` "Strategy", Badge "Proposed" while proposed, caption "Saved 14 Oct" once saved,
+primary "Save strategy" beside the title (phone: a bar above the tab bar). Then `StrategyForm`
+(FR-D1, FR-D2), sections 48 px apart:
+
+- The live summary line (`text-headline` 400, `aria-live="polite"`): "16 posts every 4 weeks on
+  Instagram, Facebook and Google Business." (posts per week × 4, summed over checked platforms);
+  with none checked "Pick a platform to see your plan."
+- Goal: RadioGroup "Main goal" of six choice cards (3 / 2 / 1 columns), each with its caption
+  ("Get bookings or orders.").
+- Platforms: unchecked platforms are a plain row; checked ones a Card: Checkbox, a 40 px icon
+  tile, the name, "Posts per week" Select; Switch "Let AutoMarketer pick days and times"; when
+  off, "Days" chips (ToggleGroup multiple, "Thu" named "Thursday") and "Time".
+- Content pillars, "4 to 6", "Add pillar" (disabled at 6, Tooltip "Up to 6 pillars"); two columns
+  of pillar Cards: "Pillar name", "Example angle" rows, "Add angle", Remove (disabled at 4, Tooltip
+  "Keep at least 4 pillars").
+- Language: Checkbox rows.
+- Content mix: a 24 px capsule bar of segments `--chart-1` / `--chart-2` / `--chart-4` that follows
+  the numbers, a text legend ("Images 60 %"), then the Images, Carousels and Videos inputs and
+  "Total 100 %".
+- Autopilot: Switch "Post without asking me" (off) with "When this is on, planned posts go out
+  without waiting for your approval. It stays off until you turn it on."; toggling toasts
+  "Autopilot on" / "Autopilot off".
+
+- Proposed (Fresh Start, and every brand in the wizard): Banner "We proposed this from your brand
+  profile" / "Change anything, then save. Nothing is planned until you do." Save → toast "Strategy
+  saved", badge and Banner removed. Nori Kitchen and Pulse Club are saved.
+- Validation: "Pick at least one platform.", "Pick at least one day.", "Name this pillar.", "Pick
+  at least one language.", "Make the mix add up to 100 %. It's 110 % now."
+- Prototype states Show: Ready | Loading | Load error. Loading: Skeletons, `aria-busy`. Load error:
+  Banner "Couldn't load the strategy" + "Try again".
+
+### Photo request page (`/prototype/p/[token]`)
+
+Public, phone first (one `max-w-md` column, centred on desktop). Purpose: the owner sends real
+photos in under a minute and knows it worked.
+
+- A 96 px band in the brand colour (`bg-card` without one) with the inset ring, full width, and the
+  BrandMark 64 with a 4 px `bg-background` ring overlapping it by 32 px, so the owner recognises
+  their own business on a link from a stranger.
+- "Send photos to Nori Kitchen", "Maya Sato is setting up Nori Kitchen's posts and would love a few
+  real photos.", `h2` "What to send" with the vertical's shots as 44 px rows with icons
+  (restaurant, nightlife, salon) and "Phone photos are fine. Daylight works best."
+- Picked photos: `UploadQueue` grid (2 columns at 375, 3 from 480, gap 8): square thumbnail, file
+  name, Progress then "Sent" (`Check`, success); an error dims the thumbnail with "Couldn't send
+  this photo." and "Retry" (named "Retry {file}"). "{n} of 30 photos", "This link works until 27
+  Oct.", "Sent with AutoMarketer".
+- Action bar (fixed bottom, translucent, safe area): "Choose photos" (primary lg, full width; a
+  multiple image file input) before any file; then secondary "Add more photos" and primary "Done"
+  (grows) once a file is sent.
+- Picking photos scrolls the grid into view. Done and "Send more photos" swap the page, so it
+  starts at the top with focus on the new `h1`.
+- Done: band and mark, a 48 px `CircleCheck` in success, "Thanks, Nori Kitchen has your photos",
+  "2 photos sent. You can close this page.", the sent thumbnails without progress, and the bar
+  with secondary "Send more photos" only.
+- 30-file cap: Banner "You can send up to 30 photos" / "We added the first 1 you picked." above
+  the grid; the picker is disabled at "30 of 30 photos".
+- PIN (`nori-kitchen-pin`; PIN 4821, shown in the asset library row): band and mark, "Enter your
+  PIN", "Nori Kitchen gave you a 4-digit PIN with this link.", one Input (numeric, one-time-code,
+  `text-title`, wide tracking), primary "Continue" in the bar; wrong "That PIN isn't right. Check
+  the message from Nori Kitchen and try again."
+- Expired (`nori-kitchen-sept`, the 410 page): band and mark, a 48 px `Clock`, "This link has
+  expired", "Links work for 7 days. Ask Maya Sato for a new one.", primary "Email Maya Sato"
+  (mailto). Unknown token: no band, a dashed placeholder square, "This link doesn't work".
+- Prototype states (above the bar): "Fail the next file", "Add 29 sample photos".
+
+### Review queue (`/prototype/review`)
+
+Purpose: approve, edit or reject each post waiting for you, fastest path first.
+
+- Desktop: a 16 rem queue column (56 px photo thumbnail, brand, "Fri 18:00, Instagram"; the
+  current one tinted `--primary-subtle`; decided ones dimmed with an Approved or Rejected badge)
+  beside one post card: the photo at 4:5 on the left, then brand mark, name and content pillar, the
+  caption as it will read, hashtags, a "Goes out" and a "Where" box, and a "Why this slot" box in
+  `--primary-subtle`. Actions at the bottom: Approve (primary), Edit (secondary), Reject
+  (destructive), each with its shortcut shown.
+- Phone: the queue scrolls sideways above the card; the three actions sit in a fixed bar above the
+  tab bar, and the page declares it in `--bottom-bar` so the Prototype states pill clears it.
+- Filter: All brands, then one segment per brand with posts waiting.
+- Keyboard: A approves, E edits, R rejects, J and K move; off while typing.
+- Approve and Reject show a toast at the top ("Approved. Goes out Fri 23 Oct, 18:00 on Instagram,
+  Facebook." / "Rejected. We'll write a new version for this slot.") with Undo, then move to the
+  next post still waiting. Edit swaps the caption for a labelled textarea with Save changes and
+  Cancel; saving toasts "Caption saved".
+- All caught up: "You're all caught up", one line on when new posts arrive, Back to brands and
+  Open the calendar. Reachable by deciding every post or from the Prototype states pill.
+
+### Calendar (`/prototype/brands/[id]/calendar`)
+
+Month and Week views (Tabs) with previous, next and Today. Each post is a photo card with its time,
+platform icons and a status Badge (Needs review in cobalt with a cobalt ring, Approved, Scheduled,
+Published, Failed with a red ring). Drag a post to another day (today or later; published posts
+stay put) with an Undo toast; on a phone or by keyboard the slot Sheet's date field and Move post
+do the same. The Sheet shows photo, caption, When and Where, Open post and, when it needs review,
+Review. "Generate the next 4 weeks" shows progress and skeleton cards. States: posts planned,
+nothing planned (one call to action), generating, a post that couldn't be written (Try again,
+Choose a photo). On a phone the month shows thumbnails only; Week is the full-size view.
+
+### Post detail (`/prototype/posts/[id]`)
+
+Back link, brand header, "Post for Fri 23 Oct" with a status Badge. One Tab per platform with a
+platform-accurate preview (that app's cut-off and "more") and how much of the caption shows. Goes
+out / Went out / Was due, Where, the live link and Results (reach, likes, clicks) once published, a
+review history timeline and the publish attempts with reasons. A failed publish shows a danger
+Banner with the reason and Retry.
+
+### Video preview (`/prototype/posts/[id]/video`)
+
+The script as scenes (photo, on-screen text, seconds), a 9:16 frame with the current scene's text,
+three template choice cards, Voice-over and Music Switches, Render video with progress and Cancel
+render. States: ready, rendering, render failed, render cancelled.
+
+### Analytics (`/prototype/brands/[id]/analytics`)
+
+Four KPI tiles (reach, engagement rate, link clicks, followers gained) with the change against the
+previous period, a trend chart (this period in `--chart-1`, the previous one grey and dashed) with a
+text summary and "Show as a table", best pillar, format and time, top posts as a photo grid with
+their numbers, period chips (7, 28, 90 days), a platform Select and Export CSV. States: with
+numbers, no data yet (says when numbers arrive), a platform not connected (warning Banner with
+Reconnect).
+
+### Learnings (`/prototype/brands/[id]/learnings`)
+
+What the writer uses for this brand as cards, each with its evidence (summary and photo thumbnails
+with their numbers), Pin or Unpin and inline Edit; a count against the 1,500-character limit and
+"Earlier learnings" with dates and why each was replaced. Empty: says what creates learnings.
+
+### Campaign plan (`/prototype/brands/[id]/campaigns`)
+
+Goal (with "From your numbers"), audience, budget split bar with a text legend, schedule with
+expected reach, and ad creatives as photo cards. "Regenerate with a tweak" (Textarea, three-step
+progress, then the new version is selected) and a versions list. Provider error: danger Banner, the
+current version stays, Try again.
+
+### Settings (`/prototype/settings/...`)
+
+A section list (left column on desktop, a list page on a phone with "‹ Settings" back links):
+Workspace (name, logo, time zone), Members (roles Owner, Admin, Editor, Viewer; invite, change role
+with Undo, remove), API keys (the secret is shown once with Copy and a warning, then masked;
+revoke), Social accounts (per brand: Connected, Token expiring, Disconnected, Not connected;
+Connect and Reconnect through the partner's sign-in stand-in), Usage (meters against the plan,
+warning at 80%, danger at 100%), Notifications (review digest, approval emails per member,
+webhooks with Send test) and Export and delete (delete needs the workspace name typed; 7-day
+grace with Cancel deletion).
+
+### Approval email (`/prototype/email/digest`) and landing pages (`/prototype/a/[token]`)
+
+The weekly email shown as an email: client header strip (From, To, Date, Subject, preheader), then
+a 600 px column with each post (photo, caption, when and where) and big Approve and Skip buttons,
+"Review them all in AutoMarketer" and a footer with Manage notifications. The landing pages are
+public and phone-first like the photo request page: Post approved (with Undo for 10 minutes),
+Post skipped, This post changed after we emailed you (what changed, Approve this version), You
+already approved this post, This link has expired, This link has already been used, and This link
+doesn't work.
+
+### Journeys (D2)
+
+Every hop is a link or button; nothing calls the network.
+
+- **J1 sign up:** Auth "Sign up" → "Create account" → onboarding → Prototype states "Works" →
+  "Read my website" → the brand sheet forms → "Review profile" → Profile "Continue" → Strategy
+  "Continue" → Accounts "Connect" / "Allow" → "Continue" (or "Skip for now") → Photos "Send link"
+  → "Continue" (or "Skip for now") → "Go to calendar" → `/prototype/brands/nori-kitchen/calendar`
+  (not designed yet until D3). The step rail jumps back to any done step with values kept.
+- **J2 no website:** "I don't have a website" → Your business → Strategy → Accounts → Photos →
+  First calendar → `/prototype/brands/fresh-start/calendar`.
+- **J3 failed crawl:** Prototype states "Typo in address" / "Site blocks us" / "Site too slow" →
+  "Read my website" → failure → "Edit address" / "Try another address" / "Try again", or
+  "Continue without a website" (J2).
+- **J4 returning user:** Auth "Sign in" → brand list → card name → profile; BrandNav between
+  Profile, Strategy and Assets; shell "Brands" and "Assets" land on these screens; the brand
+  switcher keeps the section.
+- **J5 add a brand:** brand list "Add brand", or the empty state's "Add your first brand" →
+  onboarding.
+- **J6 photo request:** wizard Photos "Send link" → "Open link", or Assets "Request photos" → "Send
+  link" → "Open link", or a request row's "Open link" → `/prototype/p/{token}` → "Choose photos" →
+  "Done" → thanks.
+- **J7 invite:** Auth Prototype states "Open sample invite" → "Accept and join" → brand list.
+- **Exits to later jobs:** next post and BrandNav "Calendar" → `/prototype/brands/{id}/calendar`;
+  "2 to review" → `/prototype/review`; "Reconnect LinkedIn" / "Connect accounts" →
+  `/prototype/settings/social-accounts`. All show not designed yet. Account menu "Sign out" →
+  `/prototype/auth`.
 
 ## Acceptance checklist
 

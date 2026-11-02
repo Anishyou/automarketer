@@ -34,6 +34,19 @@ worktree. The job folder is in the main checkout; your one file goes there.
 6. The code the feature touches, in the worktree. Find the real files and
    components; don't guess at names.
 
+If the feature starts with `[design]`, this is a design job: a `designer` agent
+writes the visual and interaction design after you, and a human approves the
+running prototype in the browser. Your spec names the screens, flows and
+states the job covers and the mock data the prototype needs; it does not
+describe layouts or styling. Name the journeys these screens join and where
+users enter and leave them, so the prototype clicks through end to end. Put
+"human approves the prototype in the browser" as the last acceptance criterion.
+
+Any other feature with a UI surface implements an approved design: cite the
+screen in the design doc CLAUDE.md names and its prototype route, and make
+matching them an acceptance criterion. If the screen has no approved design
+yet, list that under **Needs a human**.
+
 ## Write spec.md
 
 ```markdown

@@ -102,7 +102,7 @@ describe("FR-M5 ac6 styleguide sections", () => {
     await mountPage();
     texts("Your week is planned");
     texts("Fresh yuzu ramen is back this weekend. Come early, it sells out.");
-    texts("Instagram · Thu 22 Oct, 12:00");
+    texts(/^Instagram.{1,3}Thu 22 Oct, 12:00$/); // the redesign drops middle dots in prose, either form passes
     for (const v of ["1,204", "38.2%", "09:41", "111"]) texts(v);
     texts(/34 \/ 40 px/);
     texts(/150 ms/);
@@ -221,6 +221,44 @@ describe("FR-M5 ac6 styleguide components and states", () => {
     expect(main().getAllByRole("status").length).toBeGreaterThanOrEqual(1);
     expect(buttons("Try again").length).toBeGreaterThanOrEqual(3);
     buttons("Dismiss");
+  });
+});
+
+describe("FR-M5 ac6 styleguide shows the redesigned system", () => {
+  test("ac6_new_components_have_a_heading_each", async () => {
+    await mountPage();
+    for (const name of [
+      /^Toggle ?group$/i,
+      /^Radio ?group$/i,
+      /^Brand ?mark$/i,
+      /^Brand ?sheet$/i,
+      /^Prototype states$/i,
+    ]) {
+      expect(main().getAllByRole("heading", { level: 3, name }).length, String(name)).toBe(1);
+    }
+  });
+
+  test("ac6_colours_list_the_on_brand_tokens_the_ink_rule_and_three_sample_monograms", async () => {
+    await mountPage();
+    texts("--on-brand-light");
+    texts("--on-brand-dark");
+    texts(/On brand colour/);
+    const text = screen.getByRole("main").textContent ?? "";
+    for (const hex of ["#1F3A2E", "#E9E2D0", "#7B61FF"]) expect(text, hex).toContain(hex);
+  });
+
+  test("ac6_type_shows_the_display_stack_in_use", async () => {
+    await mountPage();
+    expect(screen.getByRole("main").textContent).toMatch(
+      /Segoe UI Variable Display|--font-display/,
+    );
+  });
+
+  test("ac6_brand_sheet_is_shown_complete_and_forming", async () => {
+    await mountPage();
+    expect(main().getAllByRole("list", { name: "Brand colours" }).length).toBeGreaterThanOrEqual(1);
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(main().getAllByText("Nori Kitchen").length).toBeGreaterThanOrEqual(1);
   });
 });
 

@@ -39,4 +39,26 @@ function TooltipContent({
   );
 }
 
-export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger };
+// A disabled control can't be focused or hovered, so the reason it is disabled sits on a
+// wrapping span. Without a reason it renders the control alone.
+function DisabledReason({
+  reason,
+  children,
+}: {
+  reason: string | undefined;
+  children: React.ReactElement;
+}) {
+  if (!reason) return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className="inline-flex w-fit rounded-full">
+          {children}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{reason}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+export { DisabledReason, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger };

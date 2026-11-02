@@ -24,7 +24,14 @@ import { ThemeMenu } from "./theme-menu";
 
 export type ShellUser = { name: string; email: string; role: string };
 export type ShellWorkspace = { id: string; name: string };
-export type ShellBrand = { id: string; workspaceId: string; name: string; vertical: string };
+export type ShellBrand = {
+  id: string;
+  workspaceId: string;
+  name: string;
+  vertical: string;
+  logo?: string | null;
+  colour?: string | null;
+};
 
 type Destination = {
   key: "review" | "calendar" | "assets" | "analytics" | "brands" | "settings";
@@ -44,7 +51,7 @@ const brandScoped = ["calendar", "assets", "analytics"];
 const tabBarKeys = ["review", "calendar", "assets", "analytics"];
 const moreKeys = ["brands", "settings"];
 const tabItem =
-  "flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 text-caption font-medium text-muted-foreground aria-[current=page]:text-link";
+  "flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 text-caption font-medium text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-link";
 
 function hrefFor(key: Destination["key"], basePath: string, brandId: string) {
   return brandScoped.includes(key) ? `${basePath}/brands/${brandId}/${key}` : `${basePath}/${key}`;
@@ -111,7 +118,7 @@ export function AppShell({
           <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-background px-4 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-xl lg:px-6">
             <Link
               href={basePath || "/"}
-              className="hidden h-11 items-center rounded-md px-2 text-body font-semibold lg:inline-flex"
+              className="hidden h-11 items-center rounded-full px-2 font-display text-body font-semibold lg:inline-flex"
             >
               AutoMarketer
             </Link>
@@ -129,19 +136,18 @@ export function AppShell({
             <nav
               aria-label="Main"
               data-slot="sidebar-nav"
-              className="sticky top-14 hidden h-[calc(100dvh-56px)] w-60 shrink-0 flex-col gap-1 bg-sidebar px-3 py-4 text-sidebar-foreground lg:flex"
+              className="sticky top-14 hidden h-[calc(100dvh-56px)] w-[88px] shrink-0 flex-col items-center gap-1 border-r bg-sidebar py-4 text-sidebar-foreground lg:flex"
             >
               {destinations.map((d) => (
                 <React.Fragment key={d.key}>
                   {d.key === "settings" && <div className="flex-1" />}
                   <Link
                     {...link(d)}
-                    className="group flex h-9 items-center gap-3 rounded-md px-3 text-body font-medium transition-colors duration-(--duration-fast) ease-standard hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent"
+                    className="group flex w-[72px] flex-col items-center gap-1 rounded-lg py-2 text-[11px] leading-none font-medium text-muted-foreground transition-colors duration-(--duration-fast) ease-standard hover:bg-accent hover:text-foreground aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground"
                   >
-                    <d.Icon
-                      className="size-5 text-muted-foreground group-aria-[current=page]:text-link"
-                      aria-hidden
-                    />
+                    <span className="grid size-10 place-items-center rounded-[12px] group-aria-[current=page]:bg-sidebar-accent">
+                      <d.Icon className="size-5" aria-hidden />
+                    </span>
                     {d.label}
                   </Link>
                 </React.Fragment>
@@ -150,7 +156,8 @@ export function AppShell({
             <main
               id="main"
               tabIndex={-1}
-              className="min-w-0 flex-1 px-4 pt-6 pb-[calc(80px+env(safe-area-inset-bottom))] focus:outline-none lg:p-8"
+              // --bottom-bar: what is fixed at the bottom (the tab bar), so floating controls clear it.
+              className="min-w-0 flex-1 px-4 pt-6 pb-[calc(80px+env(safe-area-inset-bottom))] [--bottom-bar:calc(56px+env(safe-area-inset-bottom))] focus:outline-none lg:p-8 lg:[--bottom-bar:0px]"
             >
               <div className="max-w-6xl">{children}</div>
             </main>
