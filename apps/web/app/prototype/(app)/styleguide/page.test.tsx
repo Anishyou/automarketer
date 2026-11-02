@@ -15,6 +15,9 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
 }));
 
+// Every test renders the whole styleguide (~1 s alone, several under a full parallel run on Windows).
+vi.setConfig({ testTimeout: 15_000 });
+
 type Comp<P> = (props: P) => unknown;
 const Page = PageModule.default as unknown as Comp<object>;
 const Layout = LayoutModule.default as unknown as Comp<{ children: ReactNode }>;
