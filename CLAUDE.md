@@ -45,7 +45,8 @@ make build       # docker build api + next build
 ## Tests
 - API: `apps/api/tests/{unit,integration,api}`; pytest-asyncio auto mode; fixtures in
   `tests/conftest.py` (`db_session` with rollback, `client` httpx ASGI, `fake_providers`,
-  `workspace`, `user`, `api_key`). Run one file: `cd apps/api && uv run pytest tests/api/test_posts.py -q`.
+  `workspace`, `user`, `api_key`, `auth_client` (app whose `get_db` is `db_session`, https base URL so
+  Secure cookies round-trip)). Run one file: `cd apps/api && uv run pytest tests/api/test_posts.py -q`.
 - No network in tests (`pytest-socket`); every provider has a `Fake*` in `app/providers/*/fake.py`.
 - Web: `apps/web/**/*.test.tsx` (vitest, in `make test`), `apps/web/e2e/*.spec.ts` (playwright, `make test-e2e`, CI only).
 - Name tests after the acceptance criterion: `test_fr_b2_rejects_private_ip`.
@@ -72,6 +73,7 @@ make build       # docker build api + next build
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
 - `apps/api/app/core/logging.py` — structlog JSON logging (`configure_logging`)
 - `apps/api/app/core/permissions.py` — the permission matrix
+- Auth: `apps/api/app/core/security.py` (password hashing, session tokens), `apps/api/app/db/session.py` (`get_db`), `apps/api/app/api/deps.py` (`current_user`, `auth_ip_limit`), `apps/api/app/services/auth.py` / `rate_limit.py`
 - `apps/api/app/db/base.py` — `Base` (UUIDv7 ids, timestamps) and the `WorkspaceScoped` mixin
 - `apps/api/app/domain/` — models per aggregate; import new model modules in `app/domain/__init__.py`
 - `apps/api/app/providers/*/base.py` — provider interfaces

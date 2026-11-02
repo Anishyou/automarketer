@@ -18,13 +18,20 @@ HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 class AppError(Exception):
     def __init__(
-        self, code: str, status: int, message: str, details: dict[str, Any] | None = None
+        self,
+        code: str,
+        status: int,
+        message: str,
+        details: dict[str, Any] | None = None,
+        *,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.status = status
         self.message = message
         self.details = details or {}
+        self.headers = headers
 
 
 def error_response(
@@ -45,7 +52,9 @@ def error_response(
 
 
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
-    return error_response(request, exc.status, exc.code, exc.message, exc.details)
+    return error_response(
+        request, exc.status, exc.code, exc.message, exc.details, headers=exc.headers
+    )
 
 
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

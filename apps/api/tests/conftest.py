@@ -1,7 +1,9 @@
+import importlib
 import os
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
+import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -9,7 +11,7 @@ from sqlalchemy.pool import NullPool
 
 from alembic import command
 from app.main import app
-from tests.helpers import accounts, alembic_config
+from tests.helpers import accounts, alembic_config, client_for, make_app
 
 
 @pytest.fixture(scope="session")
@@ -81,3 +83,18 @@ async def user(db_session: AsyncSession, workspace: Any) -> Any:
     db_session.add(mod.Membership(workspace_id=workspace.id, user_id=u.id, role=mod.Role.owner))
     await db_session.flush()
     return u
+
+
+@pytest.fixture
+async def auth_client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
+    """get_db yields db_session; https base URL so Secure cookies round-trip."""
+    app = make_app()
+
+    async def override() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    get_db = importlib.import_module("app.db.session").get_db
+    app.dependency_overrides[get_db] = override
+    async with client_for(app) as c:
+        c.base_url = httpx.URL("https://test")
+        yield c

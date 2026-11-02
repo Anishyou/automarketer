@@ -1,10 +1,22 @@
 import uuid
+from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, Enum, ForeignKey, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from email_validator import validate_email
+from sqlalchemy import CheckConstraint, DateTime, Enum, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, WorkspaceScoped
+
+
+def normalize_email(raw: str) -> str:
+    """The one stored and looked-up email form: ASCII, so Python and Postgres lowercasing agree."""
+    ascii_email = validate_email(
+        raw.strip(), check_deliverability=False, allow_smtputf8=False
+    ).ascii_email
+    if ascii_email is None:  # unreachable with allow_smtputf8=False; narrows the type
+        raise ValueError("email is not ASCII")
+    return ascii_email.lower()
 
 
 class Role(StrEnum):
@@ -27,6 +39,8 @@ class User(Base):
     __table_args__ = (CheckConstraint("email = lower(email)", name="email_lowercase"),)
 
     email: Mapped[str] = mapped_column(String(320), unique=True)
+    # NULL: no password set, so the user cannot log in.
+    password_hash: Mapped[str | None] = mapped_column(Text)
 
 
 class Membership(WorkspaceScoped, Base):
@@ -43,3 +57,28 @@ class Membership(WorkspaceScoped, Base):
     )
     # varchar + CHECK, not a native enum: native enums are awkward in forward-only migrations.
     role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False, length=16))
+
+
+class UserSession(Base):
+    """Server-side session. Only the SHA-256 of the cookie token is stored."""
+
+    __tablename__ = "sessions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship(lazy="joined")
+
+
+class RateLimit(Base):
+    """Fixed-window counter per key (app.services.rate_limit)."""
+
+    __tablename__ = "rate_limits"
+
+    key: Mapped[str] = mapped_column(String(400), unique=True)
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    count: Mapped[int]

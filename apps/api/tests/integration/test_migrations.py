@@ -36,7 +36,13 @@ class TestNFR_R8:
                 fresh = create_async_engine(fresh_url, poolclass=NullPool)
                 try:
                     async with fresh.connect() as conn:
-                        for table in ("workspaces", "users", "memberships"):
+                        for table in (
+                            "workspaces",
+                            "users",
+                            "memberships",
+                            "sessions",
+                            "rate_limits",
+                        ):
                             found = await conn.execute(
                                 text("SELECT to_regclass(:t)"), {"t": f"public.{table}"}
                             )
