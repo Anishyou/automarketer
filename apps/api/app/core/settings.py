@@ -1,17 +1,49 @@
+import re
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# scheme://host[:port] with nothing after it: no path, trailing slash, query or wildcard.
+ORIGIN_RE = re.compile(r"https?://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*(:\d{1,5})?")
+
+
+class ConfigError(Exception):
+    """Bad environment configuration. The message names env vars, never their values."""
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+asyncpg://automarketer:automarketer@localhost:5432/automarketer"
-    log_level: str = "INFO"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     providers: Literal["fake", "real"] = "fake"
+    cors_origins: list[str] = ["http://localhost:5111"]
+
+    @field_validator("database_url")
+    @classmethod
+    def _asyncpg_scheme(cls, value: str) -> str:
+        if not value.startswith("postgresql+asyncpg://"):
+            raise ValueError("must use the postgresql+asyncpg:// scheme")
+        return value
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _exact_origins(cls, value: list[str]) -> list[str]:
+        if not all(ORIGIN_RE.fullmatch(origin) for origin in value):
+            raise ValueError(
+                "every entry must be an exact origin, http(s)://host[:port], "
+                'with no path, trailing slash or "*"'
+            )
+        return value
 
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    try:
+        return Settings()
+    except ValidationError as exc:
+        lines = [f"  {str(err['loc'][0]).upper()}: {err['msg']}" for err in exc.errors()]
+        # from None: the pydantic error repeats rejected values, and DATABASE_URL has a password.
+        raise ConfigError("\n".join(["Invalid configuration:", *lines])) from None
