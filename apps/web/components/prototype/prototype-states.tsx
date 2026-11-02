@@ -57,7 +57,8 @@ export function PrototypeStates({ hint, children }: { hint: string; children: Re
     e.preventDefault();
     const then = after.current ?? (() => pill.current?.focus());
     after.current = null;
-    setTimeout(then);
+    // React nulls the ref on unmount; skip focusing a page that is gone (or a torn-down test DOM).
+    setTimeout(() => pill.current && then());
   };
 
   const body = (

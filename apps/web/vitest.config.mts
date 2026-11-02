@@ -8,6 +8,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     pool: "threads", // forks pool workers time out on cold Windows starts
+    testTimeout: 15_000, // page tests render whole screens; under a full parallel run on Windows they can exceed 5 s
     include: ["**/*.test.{ts,tsx}"],
     exclude: ["node_modules", "e2e"],
   },
