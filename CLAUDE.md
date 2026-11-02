@@ -26,7 +26,9 @@ PORT=5111 make dev-web    # → http://localhost:5111  (NEXT_PUBLIC_API_URL from
 make dev-worker           # python -m app.worker
 ```
 Agents pass `PORT` explicitly. Use `PROVIDERS=fake` (default in `.env.example`) so no real
-LLM/image/social calls happen locally.
+LLM/image/social calls happen locally. A bad env stops the API (and worker) at startup with
+`Invalid configuration:` and one line per offending variable; under `make dev-api` the reloader
+then idles, so fix the env and restart.
 
 How a human runs it (design sign-off): `docker compose up web` → http://localhost:5111/prototype
 (hot reload from the worktree; no API needed).
@@ -66,6 +68,9 @@ make build       # docker build api + next build
 - `docs/DESIGN.md` — the approved design system and screens (binding for web changes)
 - `apps/web/app/prototype/`, `apps/web/mocks/` — clickable prototype and its fixtures
 - `apps/web/components/shell/` — the app shell (data in as props); `/prototype/styleguide` — the living styleguide
+- `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
+- `apps/api/app/core/errors.py` — `AppError` and the error envelope
+- `apps/api/app/core/logging.py` — structlog JSON logging (`configure_logging`)
 - `apps/api/app/core/permissions.py` — the permission matrix
 - `apps/api/app/providers/*/base.py` — provider interfaces
 - `apps/api/app/workers/queue.py` — job queue semantics
