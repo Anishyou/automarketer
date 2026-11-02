@@ -1,0 +1,58 @@
+import re
+import time
+import uuid
+
+import structlog
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+log = structlog.get_logger()
+
+# Inbound ids outside this set are replaced, never echoed (log injection).
+REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
+
+SECURITY_HEADERS = {
+    "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+}
+
+
+class RequestContextMiddleware:
+    """Request id, security headers and one `request_finished` log line per HTTP request."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        inbound = Headers(scope=scope).get("x-request-id", "")
+        request_id = inbound if REQUEST_ID_RE.fullmatch(inbound) else str(uuid.uuid4())
+        # request.state reads scope["state"], so the error handlers see the id too.
+        scope.setdefault("state", {})["request_id"] = request_id
+        status_code = 500  # unless a response starts, an exception escaped to the 500 handler
+
+        async def send_with_headers(message: Message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+                headers = MutableHeaders(scope=message)
+                headers["X-Request-ID"] = request_id
+                headers.update(SECURITY_HEADERS)
+            await send(message)
+
+        start = time.perf_counter()
+        with structlog.contextvars.bound_contextvars(request_id=request_id):
+            try:
+                await self.app(scope, receive, send_with_headers)
+            finally:
+                log.info(
+                    "request_finished",
+                    method=scope["method"],
+                    path=scope["path"],
+                    status_code=status_code,
+                    duration_ms=round((time.perf_counter() - start) * 1000, 2),
+                )

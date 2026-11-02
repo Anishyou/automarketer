@@ -1,8 +1,56 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from sqlalchemy.ext.asyncio import create_async_engine
+from starlette.exceptions import HTTPException
+from starlette.middleware.cors import CORSMiddleware
 
-app = FastAPI(title="AutoMarketer API")
+from app.api import health
+from app.core.errors import (
+    AppError,
+    app_error_handler,
+    http_error_handler,
+    unhandled_error_handler,
+    validation_error_handler,
+)
+from app.core.logging import configure_logging
+from app.core.middleware import RequestContextMiddleware
+from app.core.settings import Settings, get_settings
 
 
-@app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings.log_level)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        yield
+        await app.state.engine.dispose()
+
+    app = FastAPI(
+        title="AutoMarketer API",
+        lifespan=lifespan,
+        exception_handlers={
+            AppError: app_error_handler,
+            RequestValidationError: validation_error_handler,
+            HTTPException: http_error_handler,
+            Exception: unhandled_error_handler,
+        },
+    )
+    # Creating the engine does not connect; /ready does.
+    app.state.engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        expose_headers=["X-Request-ID"],
+    )
+    # Added last so it wraps CORS: preflight responses get the request id and headers too.
+    app.add_middleware(RequestContextMiddleware)
+    app.include_router(health.router)
+    return app
+
+
+app = create_app()
