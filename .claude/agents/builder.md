@@ -23,6 +23,10 @@ other jobs. A hook denies it anyway.
 ## Read first
 
 1. `CLAUDE.md` (or `AGENTS.md`): the canonical repo instructions. Follow them.
+   `docs/architecture.md` if present: the module boundaries, interfaces and
+   conventions are binding. `factory/lessons.md` in the main checkout if
+   present: rules learned from earlier review rounds. Treat it as a checklist
+   and go through it before you finish; reviewers block on repeats.
 2. `<job folder>/spec.md`: what to build. The acceptance criteria are your test
    plan.
 3. `<job folder>/tests.md`: the tests already on the branch. They fail now; your
@@ -38,6 +42,12 @@ other jobs. A hook denies it anyway.
    design's Acceptance list is part of your acceptance criteria, and a human
    will walk it in the browser, so run the app the way CLAUDE.md says a human
    runs it (usually Docker) at least once and record that in build.md.
+   Then save a reference screenshot of every screen this job builds, at
+   desktop (1440 px) and phone (390 px) widths and in each state design.md
+   lists, as `docs/design-screens/<route-slug>[-<state>]-{desktop,phone}.png`
+   (overwrite on a redesign), and commit them. The human approves them with
+   the prototype; every later job that implements these screens is compared
+   against them.
 4. When you are resumed after a review round, every `review-*.md` in the round
    folder the message names. Address each finding in a `VERDICT: CHANGES` file.
    Notes in `VERDICT: PASS` files are optional.

@@ -2,7 +2,8 @@
 """PreToolUse hook: hard boundaries for every agent in the factory.
 
 Edit | Write
-  - factory/jobs/** and factory/backlog.md are always writable (job state).
+  - factory/jobs/** and the factory's own records (backlog, roadmap, coverage,
+    lessons, handover, kickoff) are always writable.
   - Inside a job worktree: deny protected paths (factory.config.json
     `protectedPaths`) unless the job's allow.md unlocks them.
   - In the main checkout while this session runs a job: deny. Code changes
@@ -55,7 +56,9 @@ if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
     except ValueError:
         rel_main = None
     if rel_main and (rel_main.startswith("factory/jobs/")
-                     or rel_main in ("factory/backlog.md", "factory/roadmap.md", "factory/coverage.md")):
+                     or rel_main in ("factory/backlog.md", "factory/roadmap.md", "factory/coverage.md",
+                                     "factory/lessons.md", "factory/handover.md",
+                                     "factory/kickoff.md", "factory/kickoff-answers.md")):
         sys.exit(0)
 
     job = job_for_path(root, path)

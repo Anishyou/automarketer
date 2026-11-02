@@ -90,9 +90,23 @@ tests: pass/fail · gate: PASS/FAIL · merge-tree: clean/conflicts · covers: FR
 ## Policies applied
 §n <policy> → <what it decided here>, or "None."
 
+## Lessons
+Rules a builder or spec writer should follow from now on, learned from this
+job's review rounds, or "None."
+
 ## For the human
 Only when you escalate: the exact decision or check you need from them, and the
 files to look at.
 ```
+
+**Lessons.** Look at every finding that needed a later round to fix (any
+`VERDICT: CHANGES` before the final round, and any rework note). For each one
+that a future job could avoid, write one rule under Lessons: one line,
+general enough to apply to other features, specific enough to check, for
+example "Every list screen has an empty state with one next action" or
+"Services take the tenant id as an argument; never read it from a global".
+Skip findings that only concern this feature. Most jobs have none or one.
+The orchestrator appends them to `factory/lessons.md`, which every later
+spec writer, builder and reviewer reads.
 
 The first line must be exactly `APPROVE` or `ESCALATE`.

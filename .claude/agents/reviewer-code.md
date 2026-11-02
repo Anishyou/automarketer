@@ -21,6 +21,8 @@ checkout; your one file goes there.
 
 1. `CLAUDE.md` (or `AGENTS.md`), plus any doc it says to read for the area the
    branch touches.
+   `factory/lessons.md` in the main checkout if present: rules learned from
+   earlier jobs. A change that repeats one is a CHANGES finding; cite the rule.
 2. `<job folder>/spec.md`, `<job folder>/tests.md`, `<job folder>/build.md` and
    `<job folder>/gate.md` (the hook's validation record for this build).
 3. The change: `git log --oneline <base>..<branch>` and `git diff <base>...<branch>`.

@@ -21,6 +21,8 @@ checkout; your one file goes there.
 
 1. `CLAUDE.md` (or `AGENTS.md`), plus any doc it says to read for the area the
    branch touches.
+   `factory/lessons.md` in the main checkout if present: rules learned from
+   earlier jobs. A change that repeats one is a CHANGES finding; cite the rule.
 2. `<job folder>/spec.md` and `<job folder>/build.md`, and `<job folder>/design.md`
    when it exists: then the flows, states, copy and Acceptance list in it are
    the standard, and every deviation is a finding. Click through every

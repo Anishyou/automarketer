@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Run the software factory. Use when the user types /factory <feature>, /factory next, /factory plan [brief], /factory verify [milestone], /factory approve <job-id>, /factory rework <job-id> <note>, /factory allow <job-id> <path>, /factory close <job-id>, or /factory status. The session that runs it becomes the orchestrator of the plan → spec → tests → build → review → approve → PR → verify loop.
+description: Run the software factory. Use when the user types /factory <feature>, /factory next, /factory kickoff [brief], /factory plan [brief], /factory verify [milestone], /factory approve <job-id>, /factory rework <job-id> <note>, /factory allow <job-id> <path>, /factory close <job-id>, /factory handover, or /factory status. The session that runs it becomes the orchestrator of the kickoff → plan → spec → tests → build → review → approve → PR → verify → handover loop.
 ---
 
 # Factory
@@ -20,7 +20,9 @@ human: go to **Needs human**.
 ## The loop
 
 ```
-brief ─ /factory plan ─► planner ─► roadmap.md + backlog.md
+brief ─ /factory kickoff ─► architect (propose) ─► human answers ─► architect (decide) ─► architecture.md
+  │
+  └──── /factory plan ─► planner ─► roadmap.md + backlog.md
                                         │ /factory next
 feature → spec-writer → test-writer → builder → [security, (ux, ui), code] → WAIT FOR ALL
                                          ▲                                      │
@@ -31,10 +33,15 @@ feature → spec-writer → test-writer → builder → [security, (ux, ui), cod
                        human merges on GitHub → /factory close → merged
                                                         │ milestone done
                               /factory verify ─► verifier ─► coverage.md (+ gaps → backlog)
+                                                        │ product done
+                              /factory handover ─► verifier ─► handover.md (the last 10%)
+
+Every approved job feeds factory/lessons.md; every later spec, build and review reads it.
 ```
 
 | Step    | Agent (`subagent_type`) | Writes                                                  |
 | ------- | ----------------------- | ------------------------------------------------------- |
+| kickoff | `architect`             | `factory/kickoff.md`, then `docs/architecture.md`, `docs/policies.md` §Stack |
 | plan    | `planner`               | `factory/roadmap.md`, `factory/backlog.md`              |
 | spec    | `spec-writer`           | `spec.md`                                               |
 | design  | `designer`              | `design.md` (only when the feature starts with `[design]`) |
@@ -47,6 +54,7 @@ feature → spec-writer → test-writer → builder → [security, (ux, ui), cod
 |         | `reviewer-code`         | `round-N/review-code.md`                                |
 | approve | `approver`              | `decision.md`                                           |
 | verify  | `verifier`              | `verify.md`, `factory/coverage.md`                      |
+| handover| `verifier`              | `factory/handover.md`                                   |
 
 `MAX_RESUMES = 2`: after round 1 the builder can be resumed at most twice, so a
 run has at most 3 review rounds. To change the factory, edit this file and the
@@ -88,7 +96,7 @@ started or was handed.
 
 - Your session stays in the main checkout. Agents work in the job's worktree.
   The main checkout is the user's; nothing in the loop writes to it except
-  `factory/jobs/` and `factory/backlog.md`.
+  `factory/jobs/`, `factory/backlog.md` and `factory/lessons.md`.
 - Job state lives in `factory/jobs/<job-id>/` in the main checkout, never in a
   worktree. Each job has its own `job.json`, so sessions never write the same
   file.
@@ -106,6 +114,11 @@ state that never lands in a commit.
 <repo>/factory/roadmap.md                      the plan: milestones → jobs (planner writes it)
 <repo>/factory/backlog.md                      queue for /factory next (planner regenerates it from the roadmap)
 <repo>/factory/coverage.md                     the product meter (verifier writes it)
+<repo>/factory/kickoff.md                      kickoff decisions and recommendations (architect writes it)
+<repo>/factory/kickoff-answers.md              the human's kickoff answers, verbatim (you write it)
+<repo>/factory/lessons.md                      rules learned from review rounds (you append from decision.md)
+<repo>/factory/handover.md                     what's left before production (verifier writes it)
+<repo>/docs/architecture.md                    stack, module map, data model, env (architect writes it; binding)
 <repo>/docs/policies.md                        standing decisions (human writes it; agents cite it)
 <repo>/factory/jobs/<job-id>/job.json          the job's state (you write it, the dashboard reads it)
 <repo>/factory/jobs/<job-id>/spec.md
@@ -279,6 +292,12 @@ reads `none`.
 The factory never merges locally and never pushes `<base>`. A human merges on
 the git host; branch protection and CI are the last gate.
 
+0. **Lessons.** If `decision.md` has a `## Lessons` section with rules in it,
+   append each rule to `factory/lessons.md` (create it with the heading
+   `# Lessons` and the line `Rules learned from review rounds. Spec writers,
+   builders and reviewers apply them.`) as `- <rule> (<job-id>)`. Skip a rule
+   when the file already says the same thing. When the file passes 40 rules,
+   tell the user it needs pruning; don't prune it yourself.
 1. From the main checkout: `git push -u origin factory/<job-id>`. If it fails,
    set `stage: "needs-human"` and tell the user what git printed.
 2. Write the PR body to `factory/jobs/<job-id>/pr.md`:
@@ -344,12 +363,42 @@ on its backlog line with the job id.
 
 Turns the product document into the roadmap and the backlog. Default brief:
 the first of `docs/build-brief.md`, `docs/brief.md`, `BRIEF.md`, or the path
-CLAUDE.md names as the requirements source. Spawn `planner` with
+CLAUDE.md names as the requirements source. If neither `docs/architecture.md` nor an
+architecture section in the brief or CLAUDE.md exists (a new project), tell
+the user to run `/factory kickoff` first, and stop. Spawn `planner` with
 `Repo: <repo>. Brief: <path>. Plan: all` (or `Plan: milestone <name>` to
 re-plan one milestone after a verify). Wait for it, then show the user the
 planner's summary and the **Decisions needed** list verbatim, and remind them
 that answers go into `docs/policies.md`, not into the chat. Planning touches
 no code and needs no worktree.
+
+## /factory kickoff [brief path]
+
+The interactive start of a project: the human makes the technical decisions
+once, up front, with a recommendation for each, before anything is planned.
+Default brief: as for **/factory plan**. Kickoff touches no code and needs no
+worktree or job.
+
+1. Spawn `architect` with `Repo: <repo>. Brief: <path>. Kickoff: propose`.
+   Wait for it, then read `factory/kickoff.md`.
+2. Show the user the **What I understood** section and ask them to correct
+   it if it's wrong. Then ask every decision under **Decisions** with
+   AskUserQuestion, up to four per call, in order: the question is the topic
+   and its "Why it matters here" line, the options are the listed ones with
+   the recommended one first and labelled `(Recommended)`. The user can always
+   type their own answer. When AskUserQuestion isn't available, ask in plain
+   text, one decision per line, with the options and your recommendation.
+3. Write the answers verbatim to `factory/kickoff-answers.md`, one
+   `- D<n> <topic>: <answer>` line each, plus any correction to
+   **What I understood** under `## Corrections`.
+4. Spawn `architect` with `Repo: <repo>. Brief: <path>. Kickoff: decide`.
+   Wait for it. If `factory/kickoff-answers.md` now ends with `## Still open`,
+   ask those questions the same way, append the answers, and run this step
+   again.
+5. Tell the user what was written, show the `## Config to set` snippet and
+   any `## CLAUDE.md updates` from `factory/kickoff.md`, and say that once they
+   have applied the config and committed `docs/` and `CLAUDE.md`,
+   `/factory plan` is next.
 
 ## /factory verify [milestone]
 
@@ -373,6 +422,17 @@ and that has no `PASS` in `factory/coverage.md` yet.
 
 The verifier never changes code. Gaps go through the normal loop, each as a
 reviewed PR, so the product gate and the feature gate stay separate.
+
+## /factory handover
+
+The product gate after the last milestone, or whenever the user asks how
+close the product is: what's done, and the exact list of what a human still
+has to do before production. Create a job like **/factory verify** does, slug
+`handover`, `stage: "verify"`, `surfaces: "infra"`, with a worktree from
+`<base>`. Spawn `verifier` with
+`<paths> Brief: <brief path>. Mode: handover.` Wait for it, then remove the
+worktree, set `stage: "merged"` and `finished`, and show the user the first
+line and the **Before production** list of `factory/handover.md`.
 
 ## /factory approve <job-id>
 

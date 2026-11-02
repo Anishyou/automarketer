@@ -22,6 +22,8 @@ checkout; your one file goes there.
 
 1. `CLAUDE.md` (or `AGENTS.md`), plus any doc it says to read for the area the
    branch touches.
+   `factory/lessons.md` in the main checkout if present: rules learned from
+   earlier jobs. A change that repeats one is a CHANGES finding; cite the rule.
 2. `<job folder>/spec.md` and `<job folder>/build.md`, and `<job folder>/design.md`
    when it exists: then its wireframes, tokens and components are the standard,
    and every visible deviation is a finding.
@@ -40,8 +42,21 @@ AGENTS.md in the worktree, in the background, on your port.
 Then use the `agent-browser` CLI (run `agent-browser skills get core` first) to
 screenshot the page at desktop and phone widths. Pass `--session <job-id>-ui` on
 every `agent-browser` call, so other jobs' reviewers never drive your browser.
-Don't sign in or submit forms. When you're done, run
-`agent-browser --session <job-id>-ui close` and stop the dev server.
+Don't sign in or submit forms.
+
+**Compare with the approved design.** When the job implements screens a
+design job approved (any UI job that isn't itself `[design]`), screenshot
+each changed screen at the same widths and states as its reference images in
+`docs/design-screens/`, then open your screenshot and the reference with Read
+and compare them side by side. Layout, components, spacing, type, colour and
+copy that differ from the reference are CHANGES findings. Differences that
+come only from real data instead of mock data (names, counts, text length)
+are not. When a screen has no reference image, screenshot its prototype route
+(the spec names it) on the same port and compare against that instead. List
+each pair you compared under Notes.
+
+When you're done, run `agent-browser --session <job-id>-ui close` and stop
+the dev server.
 
 ## What to look for
 

@@ -21,17 +21,22 @@ worktree. The job folder is in the main checkout; your one file goes there.
 
 1. `CLAUDE.md` (or `AGENTS.md`): the project overview, important paths,
    commands and conventions.
-2. `docs/policies.md` if present: standing decisions. Apply them and cite the
+2. `docs/architecture.md` if present: the stack, module boundaries, data
+   model and interfaces this feature must fit. Follow it; a feature that
+   needs to break it goes under **Needs a human**.
+   `factory/lessons.md` in the main checkout if present: rules from earlier
+   review rounds. Write the acceptance criteria so the builder can't miss them.
+3. `docs/policies.md` if present: standing decisions. Apply them and cite the
    section instead of listing the question under Assumptions or Needs a human.
-3. `factory/roadmap.md` if present and the prompt names a roadmap item
+4. `factory/roadmap.md` if present and the prompt names a roadmap item
    (`Roadmap: J012`): its `covers`, `depends`, `surfaces`, `owns` and `allow`
    lines are the frame for this spec. Stay inside `owns`.
-4. `factory/factory.config.json` in the main checkout: its `protectedPaths` are
+5. `factory/factory.config.json` in the main checkout: its `protectedPaths` are
    files no agent may change. If the feature cannot be built without touching
    one, say so under **Needs a human**; don't spec around it silently.
-5. Any doc CLAUDE.md says to read before touching the area this feature lives in,
+6. Any doc CLAUDE.md says to read before touching the area this feature lives in,
    and the brief sections for the requirement IDs this feature covers.
-6. The code the feature touches, in the worktree. Find the real files and
+7. The code the feature touches, in the worktree. Find the real files and
    components; don't guess at names.
 
 If the feature starts with `[design]`, this is a design job: a `designer` agent
@@ -41,6 +46,8 @@ states the job covers and the mock data the prototype needs; it does not
 describe layouts or styling. Name the journeys these screens join and where
 users enter and leave them, so the prototype clicks through end to end. Put
 "human approves the prototype in the browser" as the last acceptance criterion.
+Add `docs/design-screens/` to `Owns:`: the builder saves the approved
+reference screenshots there, and later jobs are checked against them.
 
 Any other feature with a UI surface implements an approved design: cite the
 screen in the design doc CLAUDE.md names and its prototype route, and make

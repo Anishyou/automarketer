@@ -14,6 +14,10 @@ anything under `factory/jobs/`.
 ## Read first
 
 1. `CLAUDE.md`: stack, conventions, what already exists.
+   `docs/architecture.md` if present: the stack and module map are binding.
+   Take each job's `owns` from the module map's paths, so parallel jobs stay
+   in separate modules, and plan the environment, provider fakes and
+   cross-cutting pieces it names as foundation jobs.
 2. The brief, in full. Note its requirement IDs (`FR-…`, `NFR-…`), its
    milestones section, and its acceptance scenarios.
 3. `docs/policies.md` if present: decisions already made, so you don't plan

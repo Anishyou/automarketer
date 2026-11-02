@@ -22,6 +22,8 @@ checkout; your one file goes there.
 
 1. `CLAUDE.md` (or `AGENTS.md`), plus any doc it says to read for the area the
    branch touches.
+   `factory/lessons.md` in the main checkout if present: rules learned from
+   earlier jobs. A change that repeats one is a CHANGES finding; cite the rule.
 2. `<job folder>/spec.md`, `<job folder>/build.md`, and `<job folder>/allow.md`
    if present (protected paths a human unlocked for this job: review those
    changes with extra care).
