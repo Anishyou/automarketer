@@ -15,8 +15,15 @@ def database_url() -> Iterator[str]:
         return
     from testcontainers.postgres import PostgresContainer
 
-    with PostgresContainer("postgres:16", driver="asyncpg") as pg:
+    try:
+        pg = PostgresContainer("postgres:16", driver="asyncpg")
+        pg.start()
+    except Exception as exc:  # no Docker daemon: skip DB tests instead of erroring
+        pytest.skip(f"no database available: {type(exc).__name__}")
+    try:
         yield pg.get_connection_url()
+    finally:
+        pg.stop()
 
 
 @pytest.fixture
