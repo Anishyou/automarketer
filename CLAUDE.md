@@ -57,7 +57,7 @@ make build       # docker build api + next build
   `is_fallback=true`.
 - Logging: `log.info("event_name", key=value)` (structlog); never log secrets or payloads.
 - Migrations: `cd apps/api && uv run alembic revision --autogenerate -m "<slug>"`, review the file,
-  forward-only.
+  forward-only (new revisions keep the template's raising `downgrade()`).
 - Commits: short imperative one-liners, one per piece of work.
 - UI: follow `docs/DESIGN.md` (shadcn components, design tokens, copy); no one-off colours or
   components; phone width first for the review queue. Design jobs (`[design]` lines) append their
@@ -72,6 +72,8 @@ make build       # docker build api + next build
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
 - `apps/api/app/core/logging.py` — structlog JSON logging (`configure_logging`)
 - `apps/api/app/core/permissions.py` — the permission matrix
+- `apps/api/app/db/base.py` — `Base` (UUIDv7 ids, timestamps) and the `WorkspaceScoped` mixin
+- `apps/api/app/domain/` — models per aggregate; import new model modules in `app/domain/__init__.py`
 - `apps/api/app/providers/*/base.py` — provider interfaces
 - `apps/api/app/workers/queue.py` — job queue semantics
 - `apps/api/app/services/strategy/verticals.yaml` — vertical guides
