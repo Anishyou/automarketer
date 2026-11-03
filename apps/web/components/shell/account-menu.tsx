@@ -14,19 +14,27 @@ import {
 import { initials } from "@/lib/utils";
 import type { ShellUser } from "./app-shell";
 
-export function AccountMenu({ user, basePath }: { user: ShellUser; basePath: string }) {
+export function AccountMenu({
+  user,
+  basePath,
+  onSignOut,
+}: {
+  user: ShellUser;
+  basePath: string;
+  onSignOut?: () => void;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="rounded-full" aria-label="Account">
           <Avatar aria-hidden>
-            <AvatarFallback>{initials(user.name)}</AvatarFallback>
+            <AvatarFallback>{initials(user.name ?? user.email)}</AvatarFallback>
           </Avatar>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <div className="flex min-w-0 flex-col px-2 py-1.5">
-          <span className="truncate text-body font-medium">{user.name}</span>
+          {user.name && <span className="truncate text-body font-medium">{user.name}</span>}
           <span className="truncate text-caption text-muted-foreground">{user.email}</span>
         </div>
         <DropdownMenuSeparator />
@@ -36,12 +44,19 @@ export function AccountMenu({ user, basePath }: { user: ShellUser; basePath: str
             Settings
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link href={`${basePath}/auth`}>
+        {onSignOut ? (
+          <DropdownMenuItem onSelect={onSignOut}>
             <LogOut aria-hidden />
             Sign out
-          </Link>
-        </DropdownMenuItem>
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem asChild>
+            <Link href={`${basePath}/auth`}>
+              <LogOut aria-hidden />
+              Sign out
+            </Link>
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

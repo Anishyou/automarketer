@@ -59,6 +59,8 @@ make build       # docker build api + next build
   Secure cookies round-trip)). Run one file: `cd apps/api && uv run pytest tests/api/test_posts.py -q`.
 - No network in tests (`pytest-socket`); every provider has a `Fake*` in `app/providers/*/fake.py`.
 - Web: `apps/web/**/*.test.tsx` (vitest, in `make test`), `apps/web/e2e/*.spec.ts` (playwright, `make test-e2e`, CI only).
+  Playwright also starts the API (port 5110) for `e2e/auth-smoke.spec.ts`, so Postgres must be up
+  and migrated (`make migrate`) first.
 - Name tests after the acceptance criterion: `test_fr_b2_rejects_private_ip`.
 
 ## Conventions
@@ -95,6 +97,12 @@ make build       # docker build api + next build
 - `docs/DESIGN.md` — the approved design system and screens (binding for web changes)
 - `apps/web/app/prototype/`, `apps/web/mocks/` — clickable prototype and its fixtures
 - `apps/web/components/shell/` — the app shell (data in as props); `/prototype/styleguide` — the living styleguide
+- `apps/web/lib/api/` — the typed API client (`api` in `client.ts`; the only way the web calls the API).
+  `openapi.json` and `schema.d.ts` are generated: run `pnpm gen:api` in `apps/web` after any API
+  schema change; drift tests in `make test` fail otherwise. `apps/api/app/openapi_export.py` writes
+  `openapi.json`.
+- `apps/web/app/(app)/` — the session-gated shell (`GET /v1/me`; 401 → `/auth`, set once in
+  `app/providers.tsx`); `apps/web/app/(public)/auth/` — the real sign in / sign up page
 - `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
 - `apps/api/app/core/safe_http.py` — `SafeHttpClient`, `FetchError`, `FetchResponse`, `is_public_ip`;
