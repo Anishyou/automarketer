@@ -56,6 +56,10 @@ make build       # docker build api + next build
   `app/providers`; long work is a job in `app/workers/handlers`.
 - Errors: raise `AppError(code, status, message)`; never return example/fallback data without
   `is_fallback=true`.
+- Authorization: every router outside `health`/`auth` declares
+  `dependencies=[Depends(authorize(read=…, write=…))]` and gets the workspace from the `{workspace_id}`
+  path parameter. A new public route is added to `PUBLIC` in `tests/api/test_route_protection.py` in
+  the same PR. Never use `include_in_schema=False`.
 - Logging: `log.info("event_name", key=value)` (structlog); never log secrets or payloads.
 - Migrations: `cd apps/api && uv run alembic revision --autogenerate -m "<slug>"`, review the file,
   forward-only (new revisions keep the template's raising `downgrade()`).
@@ -72,8 +76,8 @@ make build       # docker build api + next build
 - `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
 - `apps/api/app/core/logging.py` — structlog JSON logging (`configure_logging`)
-- `apps/api/app/core/permissions.py` — the permission matrix
-- Auth: `apps/api/app/core/security.py` (password hashing, session tokens), `apps/api/app/db/session.py` (`get_db`), `apps/api/app/api/deps.py` (`current_user`, `auth_ip_limit`), `apps/api/app/services/auth.py` / `rate_limit.py`
+- `apps/api/app/core/permissions.py` — the permission matrix (`Permission`, `MATRIX`, `allows`)
+- Auth: `apps/api/app/core/security.py` (password hashing, session tokens), `apps/api/app/db/session.py` (`get_db`), `apps/api/app/api/deps.py` (`current_user`, `authorize`, `auth_ip_limit`), `apps/api/app/services/auth.py` / `rate_limit.py`
 - `apps/api/app/db/base.py` — `Base` (UUIDv7 ids, timestamps) and the `WorkspaceScoped` mixin
 - `apps/api/app/domain/` — models per aggregate; import new model modules in `app/domain/__init__.py`
 - `apps/api/app/providers/*/base.py` — provider interfaces

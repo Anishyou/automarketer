@@ -1,5 +1,8 @@
-"""Request dependencies: the signed-in session and user, and the per-IP auth limit."""
+"""Request dependencies: the signed-in session and user, workspace authorization and the per-IP
+auth limit."""
 
+import uuid
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -8,14 +11,16 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
+from app.core.permissions import Permission, allows
 from app.core.security import hash_token
 from app.db.session import get_db
-from app.domain.accounts import User, UserSession
-from app.services import rate_limit
+from app.domain.accounts import Membership, User, UserSession
+from app.services import rate_limit, workspaces
 
 SESSION_COOKIE = "am_session"
 AUTH_IP_LIMIT = 20
 AUTH_IP_WINDOW_SECONDS = 60
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 Db = Annotated[AsyncSession, Depends(get_db)]
 session_cookie = APIKeyCookie(name=SESSION_COOKIE, auto_error=False)
@@ -40,6 +45,31 @@ async def current_session(
 
 async def current_user(session: Annotated[UserSession, Depends(current_session)]) -> User:
     return session.user
+
+
+def authorize(read: Permission, write: Permission) -> Callable[..., Awaitable[Membership]]:
+    """Router-level dependency: the user's membership in the {workspace_id} workspace, with `read`
+    required for safe methods and `write` for the rest (FR-A3, NFR-S1)."""
+
+    async def dependency(
+        request: Request, db: Db, user: Annotated[User, Depends(current_user)]
+    ) -> Membership:
+        # Runs before path validation, so the parameter is still the raw string.
+        # Unknown, foreign and malformed ids look the same, so workspace ids can't be probed.
+        not_found = AppError("workspace_not_found", 404, "Workspace not found")
+        try:
+            workspace_id = uuid.UUID(request.path_params["workspace_id"])
+        except (KeyError, ValueError):
+            raise not_found from None
+        membership = await workspaces.membership(db, workspace_id, user.id)
+        if membership is None:
+            raise not_found
+        permission = read if request.method in SAFE_METHODS else write
+        if not allows(membership.role, permission):
+            raise AppError("forbidden", 403, "You don't have permission to do that.")
+        return membership
+
+    return dependency
 
 
 async def auth_ip_limit(request: Request, db: Db) -> None:
