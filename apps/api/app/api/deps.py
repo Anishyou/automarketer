@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.permissions import Permission, allows
 from app.core.security import hash_token
+from app.db.base import Base
 from app.db.session import get_db
 from app.domain.accounts import Membership, User, UserSession
 from app.services import rate_limit, workspaces
@@ -47,20 +48,32 @@ async def current_user(session: Annotated[UserSession, Depends(current_session)]
     return session.user
 
 
-def authorize(read: Permission, write: Permission) -> Callable[..., Awaitable[Membership]]:
+def authorize(
+    read: Permission, write: Permission, *, resource: type[Base] | None = None
+) -> Callable[..., Awaitable[Membership]]:
     """Router-level dependency: the user's membership in the {workspace_id} workspace, with `read`
-    required for safe methods and `write` for the rest (FR-A3, NFR-S1)."""
+    required for safe methods and `write` for the rest (FR-A3, NFR-S1). With `resource`, a
+    WorkspaceScoped model such as Job, the workspace is the one that owns the {job_id} row."""
+    # shortcut: one-word model names only ("Job" -> job_id); snake_case them for multi-word ones.
+    name = resource.__name__ if resource else "Workspace"
+    param = f"{name.lower()}_id"
 
     async def dependency(
         request: Request, db: Db, user: Annotated[User, Depends(current_user)]
     ) -> Membership:
         # Runs before path validation, so the parameter is still the raw string.
-        # Unknown, foreign and malformed ids look the same, so workspace ids can't be probed.
-        not_found = AppError("workspace_not_found", 404, "Workspace not found")
+        # Unknown, foreign and malformed ids look the same, so ids can't be probed.
+        not_found = AppError(f"{name.lower()}_not_found", 404, f"{name} not found")
         try:
-            workspace_id = uuid.UUID(request.path_params["workspace_id"])
+            path_id = uuid.UUID(request.path_params[param])
         except (KeyError, ValueError):
             raise not_found from None
+        workspace_id: uuid.UUID | None = path_id
+        if resource is not None:
+            owner = select(resource.__table__.c.workspace_id).where(resource.id == path_id)
+            workspace_id = await db.scalar(owner)
+        if workspace_id is None:
+            raise not_found
         membership = await workspaces.membership(db, workspace_id, user.id)
         if membership is None:
             raise not_found

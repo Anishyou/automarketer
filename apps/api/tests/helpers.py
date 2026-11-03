@@ -1,14 +1,22 @@
 """Test helpers. Names from the not-yet-written app are looked up dynamically."""
 
+import asyncio
 import importlib
+import time
+import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 from alembic.config import Config
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.settings import Settings
+
+SignIn = Callable[[str | None], Awaitable[str]]
 
 
 def make_app(**overrides: Any) -> FastAPI:
@@ -45,3 +53,84 @@ def alembic_config(url: str | None = None) -> Config:
     if url is not None:
         cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
     return cfg
+
+
+def as_(token: str) -> dict[str, str]:
+    return {"Cookie": f"am_session={token}"}
+
+
+def queue_cls() -> Any:
+    """app.workers.queue.JobQueue, imported at call time."""
+    return importlib.import_module("app.workers.queue").JobQueue
+
+
+def make_worker(engine: AsyncEngine, **kwargs: Any) -> Any:
+    """app.workers.runner.Worker(engine, **kwargs); fast polling unless told otherwise."""
+    kwargs.setdefault("poll_interval", 0.05)
+    return importlib.import_module("app.workers.runner").Worker(engine, **kwargs)
+
+
+def default_handlers() -> dict[str, Any]:
+    """A copy of the real HANDLERS registry (tests never mutate the global one)."""
+    registry: dict[str, Any] = dict(importlib.import_module("app.workers.handlers").HANDLERS)
+    return registry
+
+
+async def add_job(
+    engine: AsyncEngine,
+    workspace_id: uuid.UUID,
+    type: str = "noop",  # noqa: A002
+    payload: dict[str, Any] | None = None,
+    **kwargs: Any,
+) -> uuid.UUID:
+    """Enqueue and commit; extra kwargs go to JobQueue.enqueue. Returns the job id."""
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        job = await queue_cls().enqueue(
+            session, workspace_id=workspace_id, type=type, payload=payload or {}, **kwargs
+        )
+        await session.commit()
+        job_id: uuid.UUID = job.id
+        return job_id
+
+
+async def sql(engine: AsyncEngine, statement: str, **params: Any) -> None:
+    """Run one statement and commit."""
+    async with engine.begin() as conn:
+        await conn.execute(text(statement), params)
+
+
+async def job_row(engine: AsyncEngine, job_id: uuid.UUID) -> dict[str, Any]:
+    async with engine.connect() as conn:
+        result = await conn.execute(text("SELECT * FROM jobs WHERE id = :i"), {"i": job_id})
+        return dict(result.one()._mapping)
+
+
+async def wait_until(
+    check: Callable[[], Awaitable[Any]],
+    *,
+    timeout: float = 10.0,  # noqa: ASYNC109
+    interval: float = 0.05,
+) -> Any:
+    """Poll `check` until it returns something truthy; fail the test at the deadline."""
+    deadline = time.monotonic() + timeout
+    while True:
+        value = await check()
+        if value:
+            return value
+        if time.monotonic() > deadline:
+            raise AssertionError("condition not met before the deadline")
+        await asyncio.sleep(interval)
+
+
+async def wait_for_status(
+    engine: AsyncEngine,
+    job_id: uuid.UUID,
+    *statuses: str,
+    timeout: float = 10.0,  # noqa: ASYNC109
+) -> dict[str, Any]:
+    async def check() -> dict[str, Any] | None:
+        row = await job_row(engine, job_id)
+        return row if row["status"] in statuses else None
+
+    found: dict[str, Any] = await wait_until(check, timeout=timeout)
+    return found

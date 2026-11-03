@@ -1,6 +1,4 @@
 import uuid
-from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -8,11 +6,9 @@ from httpx import AsyncClient, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import hash_token, new_session_token
 from tests.api.test_route_protection import MUTATING, PUBLIC, SESSION_ONLY, operations
-from tests.helpers import accounts, make_app
+from tests.helpers import SignIn, make_app, queue_cls
 
-SignIn = Callable[[str | None], Awaitable[str]]
 WS = "/v1/workspaces/{}"
 FORBIDDEN = "You don't have permission to do that."
 
@@ -24,40 +20,15 @@ SCOPED_P = SCOPED or [("NONE", "NONE")]
 WRITES_P = WRITES or [("NONE", "NONE")]
 
 
-@pytest.fixture
-async def sign_in(db_session: AsyncSession, workspace: Any) -> SignIn:
-    """sign_in(role) -> session token of a new user with that role in `workspace`;
-    sign_in(None) -> a signed-in user with no membership anywhere."""
-    mod = accounts()
-
-    async def make(role: str | None) -> str:
-        u = mod.User(email=f"{uuid.uuid4().hex}@example.com")
-        db_session.add(u)
-        await db_session.flush()
-        if role is not None:
-            db_session.add(
-                mod.Membership(workspace_id=workspace.id, user_id=u.id, role=mod.Role(role))
-            )
-        token = new_session_token()
-        db_session.add(
-            mod.UserSession(
-                user_id=u.id,
-                token_hash=hash_token(token),
-                expires_at=datetime.now(UTC) + timedelta(days=14),
-            )
-        )
-        await db_session.flush()
-        return token
-
-    return make
-
-
 def as_(token: str) -> dict[str, str]:
     return {"Cookie": f"am_session={token}"}
 
 
-def fill(path: str, workspace_id: Any) -> str:
+def fill(path: str, workspace_id: Any, job_id: Any = None) -> str:
+    """Real workspace and job ids where the path asks for them, random UUIDs elsewhere."""
     out = path.replace("{workspace_id}", str(workspace_id))
+    if job_id is not None:
+        out = out.replace("{job_id}", str(job_id))
     while "{" in out:
         out = out[: out.index("{")] + str(uuid.uuid4()) + out[out.index("}") + 1 :]
     return out
@@ -75,6 +46,19 @@ async def name_of(db: AsyncSession, ws_id: Any) -> str:
 
 async def row_of(db: AsyncSession, ws_id: Any) -> Any:
     return (await db.execute(text("select * from workspaces where id = :i"), {"i": ws_id})).one()
+
+
+async def job_row(db: AsyncSession, job_id: Any) -> Any:
+    return (await db.execute(text("select * from jobs where id = :i"), {"i": job_id})).one()
+
+
+async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[Any, Any]:
+    """(job id or None, the row the operation must leave unchanged). A path with {job_id} is
+    aimed at a real job in `workspace`; every other path at the workspace row itself."""
+    if "{job_id}" not in path:
+        return None, await row_of(db, workspace.id)
+    job = await queue_cls().enqueue(db, workspace_id=workspace.id, type="noop")
+    return job.id, await job_row(db, job.id)
 
 
 class TestFR_A3:
@@ -162,6 +146,9 @@ class TestFR_A3:
     def test_fr_a3_7_parameter_list_includes_patch_workspace(self) -> None:
         assert ("PATCH", "/v1/workspaces/{workspace_id}") in WRITES
 
+    def test_fr_a3_7_parameter_list_includes_job_cancel(self) -> None:
+        assert ("POST", "/v1/jobs/{job_id}/cancel") in WRITES
+
     @pytest.mark.parametrize(("method", "path"), WRITES_P)
     async def test_fr_a3_7_viewer_gets_403_on_every_mutating_route(
         self,
@@ -173,13 +160,14 @@ class TestFR_A3:
         sign_in: SignIn,
     ) -> None:
         assert method != "NONE", "no mutating workspace-scoped operation in the OpenAPI schema"
-        before = await row_of(db_session, workspace.id)
+        job_id, before = await target_of(db_session, workspace, path)
         response = await auth_client.request(
-            method, fill(path, workspace.id), json={}, headers=as_(await sign_in("viewer"))
+            method, fill(path, workspace.id, job_id), json={}, headers=as_(await sign_in("viewer"))
         )
         assert response.status_code == 403
         assert err(response)["code"] == "forbidden"
-        assert await row_of(db_session, workspace.id) == before
+        after = await (job_row(db_session, job_id) if job_id else row_of(db_session, workspace.id))
+        assert after == before
 
 
 class TestNFR_S1:
@@ -187,19 +175,25 @@ class TestNFR_S1:
         assert SCOPED
         assert WRITES
 
+    def test_nfr_s1_8_job_routes_take_part_in_the_checks(self) -> None:
+        assert ("GET", "/v1/jobs/{job_id}") in SCOPED
+        assert ("POST", "/v1/jobs/{job_id}/cancel") in SCOPED
+
     @pytest.mark.parametrize(("method", "path"), SCOPED_P)
     async def test_nfr_s1_8_non_member_gets_404_on_every_scoped_operation(
         self,
         method: str,
         path: str,
         auth_client: AsyncClient,
+        db_session: AsyncSession,
         workspace: Any,
         sign_in: SignIn,
     ) -> None:
         assert method != "NONE", "no workspace-scoped operation in the OpenAPI schema"
         body: dict[str, Any] | None = {} if method in MUTATING else None
+        job_id, _ = await target_of(db_session, workspace, path)
         response = await auth_client.request(
-            method, fill(path, workspace.id), headers=as_(await sign_in(None)), json=body
+            method, fill(path, workspace.id, job_id), headers=as_(await sign_in(None)), json=body
         )
         assert response.status_code == 404
-        assert err(response)["code"] == "workspace_not_found"
+        assert err(response)["code"] == ("job_not_found" if job_id else "workspace_not_found")

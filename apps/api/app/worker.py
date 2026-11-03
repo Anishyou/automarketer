@@ -1,15 +1,31 @@
 """Worker entry point (`python -m app.worker`)."""
 
 import asyncio
+import signal
+
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.logging import configure_logging
 from app.core.settings import get_settings
+from app.workers.runner import Worker
 
 
 async def main() -> None:
-    configure_logging(get_settings().log_level)
-    # shortcut: idles until app/workers/queue.py exists (backlog: jobs platform job).
-    await asyncio.Event().wait()
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+    worker = Worker(engine)
+    loop = asyncio.get_running_loop()
+    # SIGTERM/SIGINT: finish the in-flight job, claim nothing new, exit 0 (NFR-R3).
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, worker.stop)
+        except NotImplementedError:  # Windows event loops have no add_signal_handler
+            signal.signal(sig, lambda *_: loop.call_soon_threadsafe(worker.stop))
+    try:
+        await worker.run()
+    finally:
+        await engine.dispose()
 
 
 if __name__ == "__main__":
