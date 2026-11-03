@@ -134,7 +134,8 @@ export function AppShell({
                 onChoose={chooseBrand}
               />
             )}
-            <div className="hidden flex-1 lg:block" />
+            {/* On phones the brand switcher fills the row; without it the spacer does. */}
+            <div className={current ? "hidden flex-1 lg:block" : "flex-1"} />
             <ThemeMenu />
             <AccountMenu user={user} basePath={basePath} onSignOut={onSignOut} />
           </header>
