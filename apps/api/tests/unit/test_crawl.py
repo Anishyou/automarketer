@@ -41,8 +41,8 @@ async def raises(site: Site, start: str = "https://example.com/", **kwargs: Any)
     return exc.value
 
 
-def padded(size: int) -> bytes:
-    head = html("/hidden-from-big")
+def padded(size: int, href: str = "/hidden-from-big") -> bytes:
+    head = html(href)
     return head + b" " * (size - len(head))
 
 
@@ -151,7 +151,7 @@ class TestFR_B1:
     async def test_fr_b1_8_page_over_2_mib_is_skipped_exactly_2_mib_is_stored(self) -> None:
         site = Site().add_html("/", "/big", "/exact")
         site.add("/big", padded(MIB2 + 1))
-        site.add("/exact", padded(MIB2))
+        site.add("/exact", padded(MIB2, "/from-exact"))
         result = await run(site)
         assert stored(result) == ["https://example.com/", "https://example.com/exact"]
         assert result.skipped["too_large"] == 1
@@ -201,7 +201,7 @@ class TestFR_B1:
         assert "secret" not in exc.message
 
     async def test_fr_b1_11_homepage_timeout_raises_timeout(self) -> None:
-        site = Site().add("/", html(), delay=0.5)
+        site = Site().add("/secret", html(), delay=0.5)
         exc = await raises(site, "https://example.com/secret", client_kwargs={"timeout": 0.2})
         assert exc.code == "timeout"
         assert "example.com" in exc.message

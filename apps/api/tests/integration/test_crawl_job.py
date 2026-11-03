@@ -239,6 +239,10 @@ class TestFR_B8:
             other_brand = await make_brand(committed.engine, other_id, HOME)
             other_job = await crawl_job(committed.engine, other_id, other_brand)
             await add_page(committed.engine, other_id, other_brand, other_job, 31)
+            # Finished, so the worker claims this test's job and not the older one.
+            await sql(
+                committed.engine, "UPDATE jobs SET status = 'succeeded' WHERE id = :i", i=other_job
+            )
             brand_id = await make_brand(committed.engine, committed.workspace_id, HOME)
             job_id = await crawl_job(committed.engine, committed.workspace_id, brand_id)
             await run_worker(committed.engine, default_site())
