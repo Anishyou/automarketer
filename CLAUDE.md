@@ -29,6 +29,8 @@ Agents pass `PORT` explicitly. Use `PROVIDERS=fake` (default in `.env.example`) 
 LLM/image/social calls happen locally. A bad env stops the API (and worker) at startup with
 `Invalid configuration:` and one line per offending variable; under `make dev-api` the reloader
 then idles, so fix the env and restart.
+`SENTRY_DSN` unset (or empty) means Sentry is off. `METRICS_TOKEN` unset means `GET /metrics`
+answers 404; when set (at least 32 characters) a scraper sends `Authorization: Bearer <token>`.
 Storage env: `STORAGE_BACKEND` (`local` default, or `s3`), `STORAGE_LOCAL_ROOT` (default under the
 temp dir), `STORAGE_SIGNING_KEY` (local signed URLs, at least 32 chars; random per process when unset),
 `PUBLIC_API_URL`, and for s3 `S3_BUCKET` (required), `S3_ENDPOINT_URL`, `S3_REGION`; AWS
@@ -98,6 +100,11 @@ make build       # docker build api + next build
 - `apps/api/app/core/safe_http.py` — `SafeHttpClient`, `FetchError`, `FetchResponse`, `is_public_ip`;
   the only outbound HTTP client
 - `apps/api/app/core/logging.py` — structlog JSON logging (`configure_logging`)
+- `apps/api/app/core/sentry.py` — `init_sentry` (api and worker) and `scrub_event` (request reduced to
+  its method, user to its id, emails and URL credentials masked; `AppError` is never reported)
+- `apps/api/app/api/metrics.py` — `GET /metrics` behind `METRICS_TOKEN` (bearer): `http_request_duration_seconds`,
+  `automarketer_jobs{type,status}`, `automarketer_queue_depth{type}`, `automarketer_queue_oldest_age_seconds`;
+  one registry per app in `app/core/metrics.py`
 - `apps/api/app/core/permissions.py` — the permission matrix (`Permission`, `MATRIX`, `allows`)
 - Auth: `apps/api/app/core/security.py` (password hashing, session tokens), `apps/api/app/db/session.py` (`get_db`), `apps/api/app/api/deps.py` (`current_user`, `authorize`, `auth_ip_limit`), `apps/api/app/services/auth.py` / `rate_limit.py`
 - `apps/api/app/db/base.py` — `Base` (UUIDv7 ids, timestamps) and the `WorkspaceScoped` mixin
