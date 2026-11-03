@@ -1,0 +1,326 @@
+import importlib
+import time
+from typing import Any
+
+import pytest
+
+from tests.fixtures.crawl_site import (
+    HTML,
+    Site,
+    default_site,
+    html,
+    many_pages_site,
+    sitemapindex,
+    urlset,
+)
+
+UA = "AutoMarketerBot/1.0 (+http://localhost:5110)"
+MIB2 = 2 * 1024 * 1024
+
+
+async def run(site: Site, start: str = "https://example.com/", **kwargs: Any) -> Any:
+    mod = importlib.import_module("app.services.brand_intake.crawl")
+    client = site.client(**kwargs.pop("client_kwargs", {}))
+    try:
+        return await mod.crawl(client, start, user_agent=UA, **kwargs)
+    finally:
+        await client.aclose()
+
+
+def stored(result: Any) -> list[str]:
+    return [p.url for p in result.pages]
+
+
+def page_hosts(site: Site) -> set[str]:
+    return {r.host for r in site.requests}
+
+
+async def raises(site: Site, start: str = "https://example.com/", **kwargs: Any) -> Any:
+    with pytest.raises(Exception) as exc:  # noqa: PT011
+        await run(site, start, **kwargs)
+    return exc.value
+
+
+def padded(size: int) -> bytes:
+    head = html("/hidden-from-big")
+    return head + b" " * (size - len(head))
+
+
+class TestFR_B1:
+    async def test_fr_b1_4_bfs_order_homepage_links_sitemap_then_deeper(self) -> None:
+        site = Site()
+        site.add_html("/", "/about", "/menu")
+        site.add_html("/about", "/deep/a")
+        site.add_html("/menu", "/deep/b")
+        for p in ("/blog/1", "/deep/a", "/deep/b"):
+            site.add_html(p)
+        site.add("/sitemap.xml", urlset("https://example.com/blog/1", "https://example.com/about"))
+        result = await run(site)
+        assert stored(result) == [
+            "https://example.com/" + p for p in ("", "about", "menu", "blog/1", "deep/a", "deep/b")
+        ]
+        assert result.stopped == "done"
+
+    async def test_fr_b1_4_page_only_the_sitemap_lists_is_stored(self) -> None:
+        site = default_site()
+        site.add_html("/only-in-sitemap")
+        site.add("/sitemap.xml", urlset("https://example.com/only-in-sitemap"))
+        assert "https://example.com/only-in-sitemap" in stored(await run(site))
+
+    async def test_fr_b1_4_robots_sitemap_line_replaces_the_default(self) -> None:
+        site = Site().add_html("/", "/about")
+        site.add_html("/about")
+        site.add_html("/mapped")
+        site.add_html("/default-only")
+        site.robots("Sitemap: https://example.com/map.xml\n")
+        site.add("/map.xml", urlset("https://example.com/mapped"))
+        site.add("/sitemap.xml", urlset("https://example.com/default-only"))
+        result = await run(site)
+        assert "/sitemap.xml" not in site.paths()
+        assert "/map.xml" in site.paths()
+        assert stored(result)[-1] == "https://example.com/mapped"
+        assert "https://example.com/default-only" not in stored(result)
+
+    async def test_fr_b1_4_sitemapindex_is_followed_one_level_and_off_site_is_dropped(self) -> None:
+        site = Site().add_html("/", "/about")
+        for p in ("/about", "/blog/1", "/blog/2"):
+            site.add_html(p)
+        site.robots("Sitemap: https://example.com/map.xml\n")
+        site.add(
+            "/map.xml", sitemapindex("https://example.com/s1.xml", "https://example.com/s2.xml")
+        )
+        site.add("/s1.xml", urlset("https://example.com/blog/1", "https://other.com/evil"))
+        site.add("/s2.xml", urlset("https://example.com/blog/2"))
+        result = await run(site)
+        assert stored(result) == [
+            "https://example.com/" + p for p in ("", "about", "blog/1", "blog/2")
+        ]
+        assert "other.com" not in page_hosts(site)
+
+    async def test_fr_b1_5_default_crawl_makes_exactly_15_page_requests(self) -> None:
+        site = many_pages_site(30)
+        result = await run(site)
+        assert len(site.page_requests()) == 15
+        assert result.fetched == 15
+        assert result.stopped == "page_limit"
+
+    async def test_fr_b1_5_max_pages_3_makes_3_requests(self) -> None:
+        site = many_pages_site(30)
+        result = await run(site, max_pages=3)
+        assert len(site.page_requests()) == 3
+        assert result.stopped == "page_limit"
+
+    async def test_fr_b1_6_subdomains_are_followed_other_sites_are_not(self) -> None:
+        site = Site().add_html(
+            "/",
+            "https://www.example.com/a",
+            "https://shop.example.com/b",
+            "https://other.com/c",
+            "https://example.co.uk/d",
+        )
+        site.add_html("/a", host="www.example.com")
+        site.add_html("/b", host="shop.example.com")
+        result = await run(site)
+        assert page_hosts(site) == {"example.com", "www.example.com", "shop.example.com"}
+        assert len(result.pages) == 3
+
+    async def test_fr_b1_6_multi_part_public_suffix(self) -> None:
+        site = Site().add_html(
+            "/", "https://shop.nori.co.uk/a", "https://other.co.uk/b", host="www.nori.co.uk"
+        )
+        site.add_html("/a", host="shop.nori.co.uk")
+        result = await run(site, "https://www.nori.co.uk/")
+        assert page_hosts(site) == {"www.nori.co.uk", "shop.nori.co.uk"}
+        assert len(result.pages) == 2
+
+    async def test_fr_b1_6_same_site_link_that_redirects_off_site_is_not_stored(self) -> None:
+        site = Site().add_html("/", "/go")
+        site.add("/go", status=302, location="https://other.com/landing")
+        site.add_html("/landing", host="other.com")
+        result = await run(site)
+        assert stored(result) == ["https://example.com/"]
+        assert result.skipped["off_site"] == 1
+
+    async def test_fr_b1_6_fragments_are_stripped_before_deduplicating(self) -> None:
+        site = Site().add_html("/", "/about#a", "/about#b", "/about")
+        site.add_html("/about")
+        result = await run(site)
+        assert stored(result) == ["https://example.com/", "https://example.com/about"]
+        assert site.paths().count("/about") == 1
+
+    async def test_fr_b1_8_page_over_2_mib_is_skipped_exactly_2_mib_is_stored(self) -> None:
+        site = Site().add_html("/", "/big", "/exact")
+        site.add("/big", padded(MIB2 + 1))
+        site.add("/exact", padded(MIB2))
+        result = await run(site)
+        assert stored(result) == ["https://example.com/", "https://example.com/exact"]
+        assert result.skipped["too_large"] == 1
+        assert "/hidden-from-big" not in site.paths()
+
+    async def test_fr_b1_9_only_html_pages_are_stored_and_followed(self) -> None:
+        site = Site().add_html("/", "/pdf", "/img", "/txt", "/missing", "/ok1", "/ok2")
+        site.add("/pdf", html("/hidden-pdf"), content_type="application/pdf")
+        site.add("/img", html("/hidden-img"), content_type="image/png")
+        site.add("/txt", html("/hidden-txt"), content_type="text/plain")
+        site.add("/missing", html("/hidden-missing"), status=404)
+        site.add("/ok1", html("/from-ok1"), content_type="text/html; charset=utf-8")
+        site.add("/ok2", html("/from-ok2"), content_type="application/xhtml+xml")
+        site.add_html("/from-ok1")
+        site.add_html("/from-ok2")
+        result = await run(site)
+        assert stored(result) == [
+            "https://example.com/" + p for p in ("", "ok1", "ok2", "from-ok1", "from-ok2")
+        ]
+        assert not [p for p in site.paths() if p.startswith("/hidden-")]
+        assert result.skipped.get("not_html", 0) + result.skipped.get("http_status", 0) == 4
+
+    async def test_fr_b1_10_slow_page_is_skipped_and_later_pages_are_fetched(self) -> None:
+        site = Site().add_html("/", "/slow", "/after")
+        site.add("/slow", html(), delay=0.5)
+        site.add_html("/after")
+        result = await run(site, client_kwargs={"timeout": 0.2})
+        assert result.skipped["fetch_error"] == 1
+        assert stored(result) == ["https://example.com/", "https://example.com/after"]
+
+    async def test_fr_b1_10_time_limit_stops_new_fetches(self) -> None:
+        site = many_pages_site(30)
+        for i in range(1, 31):
+            site.add(f"/p{i}", html(), delay=0.1)
+        started = time.monotonic()
+        result = await run(site, max_seconds=0.3)
+        assert result.stopped == "time_limit"
+        assert 0 < len(site.page_requests()) < 15
+        assert all(r.at <= started + 0.3 + 0.05 for r in site.requests)
+
+    async def test_fr_b1_11_unresolvable_host_raises_dns_error_naming_host_only(self) -> None:
+        site = Site()
+        site.unresolvable.add("nowhere.test")
+        exc = await raises(site, "https://nowhere.test/secret/path")
+        assert exc.code == "dns_error"
+        assert "nowhere.test" in exc.message
+        assert "secret" not in exc.message
+
+    async def test_fr_b1_11_homepage_timeout_raises_timeout(self) -> None:
+        site = Site().add("/", html(), delay=0.5)
+        exc = await raises(site, "https://example.com/secret", client_kwargs={"timeout": 0.2})
+        assert exc.code == "timeout"
+        assert "example.com" in exc.message
+
+    @pytest.mark.parametrize("kind", ["500", "pdf"])
+    async def test_fr_b1_11_bad_homepage_raises_homepage_unavailable(self, kind: str) -> None:
+        site = Site()
+        if kind == "500":
+            site.add("/secret", html(), status=500)
+        else:
+            site.add("/secret", html(), content_type="application/pdf")
+        exc = await raises(site, "https://example.com/secret")
+        assert exc.code == "homepage_unavailable"
+        assert exc.status == 502
+        assert exc.message == (
+            "Cannot crawl 'example.com': the home page did not return an HTML page"
+        )
+
+    async def test_fr_b1_result_keeps_fetch_order_and_page_fields(self) -> None:
+        result = await run(default_site())
+        first = result.pages[0]
+        assert (first.url, first.status_code) == ("https://example.com/", 200)
+        assert first.content_type == HTML
+        assert first.content == default_site().pages[("example.com", "/")].body
+        assert result.fetched == len(result.pages)
+
+    async def test_fr_b1_on_page_is_awaited_before_each_fetch_after_the_first(self) -> None:
+        seen: list[int] = []
+
+        async def on_page(n: int) -> None:
+            seen.append(n)
+
+        await run(default_site(), on_page=on_page)
+        assert seen[0] == 1
+        assert seen == list(range(1, len(seen) + 1))
+        assert len(seen) >= 2
+
+
+class TestNFR_C2:
+    @pytest.mark.parametrize("agent", ["AutoMarketerBot", "*"])
+    async def test_nfr_c2_7_disallowed_path_is_never_requested(self, agent: str) -> None:
+        site = Site().add_html("/", "/private/a", "/private", "/public")
+        site.add_html("/public")
+        site.add_html("/private/a")
+        site.robots(f"User-agent: {agent}\nDisallow: /private\n")
+        result = await run(site)
+        assert not [p for p in site.paths() if p.startswith("/private")]
+        assert result.skipped["robots"] >= 1
+        assert "https://example.com/public" in stored(result)
+
+    async def test_nfr_c2_7_group_for_another_bot_blocks_nothing(self) -> None:
+        site = Site().add_html("/", "/private/a")
+        site.add_html("/private/a")
+        site.robots("User-agent: OtherBot\nDisallow: /\n")
+        assert "https://example.com/private/a" in stored(await run(site))
+
+    async def test_nfr_c2_7_404_robots_allows_everything(self) -> None:
+        site = Site().add_html("/", "/private/a")
+        site.add_html("/private/a")
+        site.robots("", status=404)
+        assert "https://example.com/private/a" in stored(await run(site))
+
+    @pytest.mark.parametrize(
+        ("text", "status"), [("User-agent: *\nDisallow: /\n", 200), ("down", 503)]
+    )
+    async def test_nfr_c2_7_disallow_all_and_5xx_fail_with_robots_disallowed(
+        self, text: str, status: int
+    ) -> None:
+        site = Site().add_html("/", "/a").robots(text, status=status)
+        exc = await raises(site, "https://example.com/secret")
+        assert exc.code == "robots_disallowed"
+        assert exc.status == 422
+        assert exc.message == ("Cannot crawl 'example.com': its robots.txt does not allow it")
+        assert site.paths() == ["/robots.txt"]
+
+    async def test_nfr_c2_7_robots_is_requested_once_per_host(self) -> None:
+        site = Site().add_html(
+            "/",
+            "https://shop.example.com/a",
+            "https://shop.example.com/b",
+            "/about",
+            "/menu",
+        )
+        site.add_html("/a", host="shop.example.com")
+        site.add_html("/b", host="shop.example.com")
+        site.add_html("/about")
+        site.add_html("/menu")
+        await run(site)
+        robots = [r.host for r in site.requests if r.path == "/robots.txt"]
+        assert sorted(robots) == ["example.com", "shop.example.com"]
+
+    async def test_nfr_c2_12_every_request_carries_the_user_agent(self) -> None:
+        site = default_site()
+        site.robots("Sitemap: https://example.com/sitemap.xml\n")
+        await run(site)
+        assert {"/robots.txt", "/sitemap.xml", "/"} <= set(site.paths())
+        assert {r.headers["user-agent"] for r in site.requests} == {UA}
+
+    @pytest.mark.parametrize("kind", ["bomb", "external"])
+    async def test_nfr_c2_13_hostile_sitemap_xml_is_ignored(self, kind: str) -> None:
+        if kind == "bomb":
+            lols = "".join(
+                f'<!ENTITY l{i} "{f"&l{i - 1};" * 10}">' if i else '<!ENTITY l0 "lol">'
+                for i in range(10)
+            )
+            xml = (
+                f"<?xml version='1.0'?><!DOCTYPE urlset [{lols}]>"
+                "<urlset><url><loc>&l9;</loc></url></urlset>"
+            )
+        else:
+            xml = (
+                '<?xml version="1.0"?><!DOCTYPE urlset [<!ENTITY x SYSTEM "http://other.com/x">]>'
+                "<urlset><url><loc>&x;</loc></url></urlset>"
+            )
+        site = Site().add_html("/", "/about")
+        site.add_html("/about")
+        site.add("/sitemap.xml", xml.encode(), content_type="application/xml")
+        started = time.monotonic()
+        result = await run(site)
+        assert time.monotonic() - started < 2
+        assert stored(result) == ["https://example.com/", "https://example.com/about"]
+        assert "other.com" not in page_hosts(site)
