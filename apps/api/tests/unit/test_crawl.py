@@ -1,5 +1,6 @@
 import importlib
 import time
+import tracemalloc
 from typing import Any
 from urllib.parse import quote
 
@@ -322,6 +323,37 @@ class TestNFR_C2:
         started = time.monotonic()
         assert parsed.allowed("https://example.com/" + "a" * 2000)
         assert time.monotonic() - started < 1
+
+    def test_nfr_c2_7_hostile_robots_parses_in_bounded_time_and_memory(self) -> None:
+        robots = importlib.import_module("app.services.brand_intake.robots")
+        agents = "".join(f"User-agent: a{i}\n" for i in range(10_000))
+        rules = "".join(f"Disallow: /x{i}\n" for i in range(10_000))
+        text = agents + "User-agent: *\n" + rules  # about 300 KB, one group naming 10,001 agents
+        tracemalloc.start()
+        try:
+            started = time.monotonic()
+            parsed = robots.Robots(text, "AutoMarketerBot")
+            assert not parsed.allowed("https://example.com/x9999")
+            assert parsed.allowed("https://example.com/y")
+            elapsed = time.monotonic() - started
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert elapsed < 1
+        assert peak < 16 * 1024 * 1024
+
+    async def test_nfr_c2_7_deadline_holds_when_every_url_is_robots_blocked(self) -> None:
+        links = [f"/x{'a' * 200}{i}" for i in range(1_000)]
+        site = Site().add("/", html(*links))
+        # Every link is blocked, and each check runs a near-cap file of wildcard rules (~30 ms),
+        # so without a deadline check the loop would take about 30 s.
+        site.robots("User-agent: *\nDisallow: /x\n" + ("Disallow: /" + "*a" * 50 + "b\n") * 4_000)
+        started = time.monotonic()
+        result = await run(site, max_seconds=1.0)
+        assert result.stopped == "time_limit"
+        assert time.monotonic() - started < 2.5
+        assert 0 < result.skipped["robots"] < len(links)
+        assert site.paths() == ["/robots.txt", "/", "/sitemap.xml"]
 
     async def test_nfr_c2_7_robots_is_requested_once_per_host(self) -> None:
         site = Site().add_html(
