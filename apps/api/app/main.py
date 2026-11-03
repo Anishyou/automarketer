@@ -44,7 +44,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         },
     )
     # Creating the engine does not connect; /ready does.
-    app.state.engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+    # hide_parameters: bind values (password hashes, tokens) stay out of error text,
+    # which reaches the logs and Sentry.
+    app.state.engine = create_async_engine(
+        settings.database_url, pool_pre_ping=True, hide_parameters=True
+    )
     app.state.storage = build_storage(settings)  # no network: the S3 client connects on first use
     app.state.metrics_token = settings.metrics_token
     app.add_middleware(
