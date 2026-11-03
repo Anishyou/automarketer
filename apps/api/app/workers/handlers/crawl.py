@@ -1,0 +1,88 @@
+"""The "crawl" job (FR-B1): crawls a brand's website and stores the raw pages (FR-B8)."""
+
+import time
+import uuid
+from typing import Any
+from urllib.parse import urlsplit
+
+import structlog
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.core.safe_http import SafeHttpClient
+from app.core.settings import get_settings
+from app.domain.brands import Brand
+from app.services.brand_intake.crawl import (
+    MAX_PAGES,
+    crawl,
+    homepage_unavailable,
+    purge_expired_pages,
+    store_pages,
+)
+from app.workers.queue import JobContext
+
+log = structlog.get_logger()
+
+
+class CrawlPayload(BaseModel):
+    brand_id: uuid.UUID
+
+
+async def run(
+    ctx: JobContext, payload: dict[str, Any], *, client: SafeHttpClient | None = None
+) -> dict[str, Any]:
+    p = CrawlPayload.model_validate(payload)
+    started = time.monotonic()
+    async with AsyncSession(ctx.queue.engine) as db:
+        purged = await purge_expired_pages(db)  # every workspace, until the NFR-S8 cleanup job
+        await db.commit()
+        if purged:
+            log.info("crawl_pages_purged", count=purged)
+        url = await db.scalar(
+            select(Brand.website_url).where(
+                Brand.id == p.brand_id, Brand.workspace_id == ctx.workspace_id
+            )
+        )
+    if url is None:
+        raise AppError("brand_not_found", 404, "Brand not found")
+    host = urlsplit(url).hostname or ""
+
+    async def on_page(fetched: int) -> None:
+        await ctx.raise_if_cancelled()
+        await ctx.set_progress(min(99, round(100 * fetched / MAX_PAGES)))
+
+    user_agent = f"AutoMarketerBot/1.0 (+{get_settings().public_api_url})"
+    http = client or SafeHttpClient()
+    try:
+        result = await crawl(http, url, user_agent=user_agent, on_page=on_page)
+    finally:
+        if client is None:
+            await http.aclose()
+    if not result.pages:
+        raise homepage_unavailable(host)
+    async with AsyncSession(ctx.queue.engine) as db:
+        await store_pages(
+            db,
+            workspace_id=ctx.workspace_id,
+            brand_id=p.brand_id,
+            job_id=ctx.job_id,
+            pages=result.pages,
+        )
+    log.info(
+        "crawl_finished",
+        job_id=str(ctx.job_id),
+        brand_id=str(p.brand_id),
+        host=host,
+        pages=len(result.pages),
+        fetched=result.fetched,
+        stopped=result.stopped,
+        duration_ms=round((time.monotonic() - started) * 1000),
+    )
+    return {
+        "pages": len(result.pages),
+        "fetched": result.fetched,
+        "skipped": dict(result.skipped),
+        "stopped": result.stopped,
+    }
