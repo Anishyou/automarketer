@@ -1,0 +1,286 @@
+"""The brand-intake crawler (FR-B1, NFR-C2) and its raw page store with the 30-day purge (FR-B8).
+
+Same-site breadth-first crawl from the home page: home page links first, then sitemap URLs,
+then deeper links. robots.txt is checked per origin (RFC 9309) and every request carries the
+bot's user agent. All fetches go through SafeHttpClient.
+"""
+
+import time
+import uuid
+import xml.etree.ElementTree as ET  # noqa: S405  (safe on 3.12's expat, see _sitemap_urls)
+from collections import Counter, deque
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any, cast
+from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
+
+import tldextract
+from bs4 import BeautifulSoup
+from sqlalchemy import CursorResult, delete, func
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.core.safe_http import FetchError, FetchResponse, SafeHttpClient
+from app.domain.brands import CrawlPage
+
+MAX_PAGES = 15
+MAX_SECONDS = 60.0  # NFR-P3
+MAX_URL_LENGTH = 2048
+MAX_SITEMAPS = 3
+ROBOTS_MAX_BYTES = 512 * 1024
+ROBOTS_AGENT = "AutoMarketerBot"
+DISALLOW_ALL = ["User-agent: *", "Disallow: /"]
+HTML_TYPES = {"text/html", "application/xhtml+xml"}
+RAW_PAGE_RETENTION = timedelta(days=30)
+
+# The bundled Public Suffix List snapshot: no download and no disk cache.
+_extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
+
+
+@dataclass(frozen=True)
+class CrawledPage:
+    url: str
+    status_code: int
+    content_type: str
+    content: bytes
+
+
+@dataclass
+class CrawlResult:
+    pages: list[CrawledPage]
+    fetched: int  # page requests, whatever their outcome
+    skipped: Counter[str] = field(default_factory=Counter)
+    stopped: str = "done"  # done | page_limit | time_limit
+
+
+class _OutOfTime(Exception):
+    """No new fetch may start: the crawl's time budget is spent."""
+
+
+def robots_disallowed(host: str) -> AppError:
+    return AppError(
+        "robots_disallowed", 422, f"Cannot crawl '{host}': its robots.txt does not allow it"
+    )
+
+
+def homepage_unavailable(host: str) -> AppError:
+    return AppError(
+        "homepage_unavailable",
+        502,
+        f"Cannot crawl '{host}': the home page did not return an HTML page",
+    )
+
+
+def _site(host: str) -> str:
+    """The registrable domain; the host itself for an IP or a host without a public suffix."""
+    return _extract(host).top_domain_under_public_suffix or host
+
+
+def _same_site(base: str, href: str, site: str) -> str | None:
+    """`href` resolved against `base`, without its fragment, if it is an http(s) URL on `site`."""
+    try:
+        url = urldefrag(urljoin(base, href.strip())).url
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or len(url) > MAX_URL_LENGTH or not parts.hostname:
+        return None
+    return url if _site(parts.hostname) == site else None
+
+
+def _origin(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def _is_html(response: FetchResponse) -> bool:
+    media = response.headers.get("content-type", "").split(";")[0].strip().lower()
+    return response.status == 200 and media in HTML_TYPES
+
+
+def _links(page: FetchResponse) -> list[str]:
+    soup = BeautifulSoup(page.content, "lxml")
+    hrefs = (a.get("href") for a in soup.select("a[href]"))
+    return [h for h in hrefs if isinstance(h, str)]
+
+
+def _sitemap_urls(content: bytes) -> tuple[str, list[str]]:
+    """The root element's local name (urlset or sitemapindex) and its <loc> values."""
+    # Safe: Python 3.12's expat (>= 2.4.1) rejects entity-expansion bombs and never fetches
+    # external entities.
+    root = ET.fromstring(content)  # noqa: S314
+    locs = [el.text.strip() for el in root.iter() if _local(el.tag) == "loc" and el.text]
+    return _local(root.tag), locs
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]  # without the {namespace}
+
+
+async def crawl(
+    client: SafeHttpClient,
+    start_url: str,
+    *,
+    user_agent: str,
+    max_pages: int = MAX_PAGES,
+    max_seconds: float = MAX_SECONDS,
+    on_page: Callable[[int], Awaitable[None]] | None = None,
+) -> CrawlResult:
+    """Raises the home page's FetchError, robots_disallowed or homepage_unavailable; any other
+    page that fails is skipped and counted in `skipped`."""
+    deadline = time.monotonic() + max_seconds
+    headers = {"User-Agent": user_agent}
+    start_host = urlsplit(start_url).hostname or ""
+    start_origin = _origin(start_url)
+    robots: dict[str, RobotFileParser] = {}
+    result = CrawlResult(pages=[], fetched=0)
+
+    async def get(url: str, max_bytes: int | None = None) -> FetchResponse:
+        if time.monotonic() >= deadline:
+            raise _OutOfTime
+        return await client.get(url, headers=headers, max_bytes=max_bytes)
+
+    async def rules(origin: str) -> RobotFileParser:
+        """robots.txt for an origin, fetched the first time it is seen (RFC 9309)."""
+        if origin in robots:
+            return robots[origin]
+        parser = robots[origin] = RobotFileParser()
+        try:
+            response = await get(f"{origin}/robots.txt", ROBOTS_MAX_BYTES)
+        except FetchError:
+            if origin == start_origin:
+                raise  # the site is unreachable
+            parser.parse(DISALLOW_ALL)
+            return parser
+        if 200 <= response.status < 300:
+            parser.parse(response.content.decode("utf-8", "replace").splitlines())
+        else:  # 4xx: no rules, so everything is allowed; 5xx and the rest: nothing is
+            parser.parse([] if 400 <= response.status < 500 else DISALLOW_ALL)
+        return parser
+
+    async def allowed(url: str) -> bool:
+        return (await rules(_origin(url))).can_fetch(ROBOTS_AGENT, url)
+
+    async def sitemap_entries(site: str) -> list[str | None]:
+        """<loc> URLs from the start host's sitemaps, one <sitemapindex> level deep."""
+        listed = (await rules(start_origin)).site_maps() or [f"{start_origin}/sitemap.xml"]
+        todo = deque((url, True) for url in listed)
+        found: list[str | None] = []
+        documents = 0
+        while todo and documents < MAX_SITEMAPS:
+            url, top = todo.popleft()
+            if _same_site(url, "", site) is None:
+                continue
+            documents += 1
+            try:
+                response = await get(url)
+                if not 200 <= response.status < 300:
+                    continue
+                kind, locs = _sitemap_urls(response.content)
+            except (FetchError, ET.ParseError, LookupError, ValueError):
+                continue  # a broken sitemap is skipped, the crawl goes on
+            if kind == "sitemapindex" and top:
+                todo.extend((loc, False) for loc in locs)
+            elif kind == "urlset":
+                found.extend(_same_site(url, loc, site) for loc in locs)
+        return found
+
+    try:
+        if not await allowed(start_url):
+            raise robots_disallowed(start_host)
+        home = await get(start_url)
+        result.fetched = 1
+        if not await allowed(home.url):
+            raise robots_disallowed(start_host)
+        if not _is_html(home):
+            raise homepage_unavailable(start_host)
+        site = _site(urlsplit(home.url).hostname or start_host)
+        stored: set[str] = set()
+        seen = {urldefrag(start_url).url}
+        frontier: deque[str] = deque()
+
+        def store(page: FetchResponse) -> None:
+            content_type = page.headers.get("content-type", "")[:255]
+            result.pages.append(CrawledPage(page.url, page.status, content_type, page.content))
+            stored.add(urldefrag(page.url).url)
+            enqueue(_same_site(page.url, href, site) for href in _links(page))
+
+        def enqueue(urls: Iterable[str | None]) -> None:
+            for url in urls:
+                if url is not None and url not in seen:
+                    seen.add(url)
+                    frontier.append(url)
+
+        seen.add(urldefrag(home.url).url)
+        store(home)
+        enqueue(await sitemap_entries(site))
+
+        while frontier:
+            if result.fetched >= max_pages:
+                result.stopped = "page_limit"
+                break
+            url = frontier.popleft()
+            if not await allowed(url):
+                result.skipped["robots"] += 1
+                continue
+            if on_page is not None:
+                await on_page(result.fetched)
+            response: FetchResponse | None = None
+            try:
+                response = await get(url)
+            except FetchError as exc:
+                result.skipped["too_large" if exc.code == "too_large" else "fetch_error"] += 1
+            result.fetched += 1
+            if response is None:
+                continue
+            final = urldefrag(response.url).url
+            if _same_site(final, "", site) is None:
+                result.skipped["off_site"] += 1
+            elif not await allowed(final):
+                result.skipped["robots"] += 1
+            elif final in stored:
+                result.skipped["duplicate"] += 1
+            elif not _is_html(response):
+                result.skipped["http_status" if response.status != 200 else "not_html"] += 1
+            else:
+                seen.add(final)
+                store(response)
+    except _OutOfTime:
+        result.stopped = "time_limit"
+    return result
+
+
+async def store_pages(
+    db: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    job_id: uuid.UUID,
+    pages: list[CrawledPage],
+) -> None:
+    """Replaces the job's stored pages in one transaction, so a rerun leaves one set (NFR-R1)."""
+    await db.execute(delete(CrawlPage).where(CrawlPage.job_id == job_id))
+    db.add_all(
+        CrawlPage(
+            workspace_id=workspace_id,
+            brand_id=brand_id,
+            job_id=job_id,
+            position=i,
+            url=page.url,
+            status_code=page.status_code,
+            content_type=page.content_type,
+            content=page.content,
+        )
+        for i, page in enumerate(pages)
+    )
+    await db.commit()
+
+
+async def purge_expired_pages(db: AsyncSession) -> int:
+    """Deletes raw pages older than RAW_PAGE_RETENTION in every workspace (no commit)."""
+    result = await db.execute(
+        delete(CrawlPage).where(CrawlPage.created_at < func.now() - RAW_PAGE_RETENTION)
+    )
+    return cast(CursorResult[Any], result).rowcount
