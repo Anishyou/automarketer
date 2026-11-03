@@ -57,7 +57,8 @@ class LocalDiskStorage(Storage):
     def verify(self, key: str, expires: int, sig: str) -> bool:
         if expires < time.time():
             return False
-        return hmac.compare_digest(self._sign(key, expires), sig)
+        # Bytes: compare_digest raises TypeError on non-ASCII str, and sig is untrusted input.
+        return hmac.compare_digest(self._sign(key, expires).encode(), sig.encode())
 
     def _sign(self, key: str, expires: int) -> str:
         message = f"{key}\n{expires}".encode()

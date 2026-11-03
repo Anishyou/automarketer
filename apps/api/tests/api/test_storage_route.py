@@ -56,6 +56,7 @@ class TestFR_C5:
             "changed_expires": with_query(url, expires=str(int(expires) + 1)),
             "expired": request_target(short),
             "other_key": request_target(url).replace(VALID_KEY, OTHER_KEY),
+            "non_ascii_sig": with_query(url, sig="é"),
             "traversal": f"/v1/storage/..%2F..%2Fsecret.txt?expires={FAR_FUTURE}&sig={sig}",
         }
         messages = set()
