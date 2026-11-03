@@ -6,6 +6,8 @@ import ipaddress
 import json
 import socket
 import time
+import tracemalloc
+import zlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -118,6 +120,10 @@ NOT_PUBLIC = [
     "::ffff:169.254.169.254",
     "64:ff9b::7f00:1",
     "64:ff9b::a9fe:a9fe",
+    # deprecated IPv6 forms Python calls global
+    "::7f00:1",
+    "::ffff:0:7f00:1",
+    "fec0::1",
 ]
 PUBLIC = [
     "93.184.216.34",
@@ -244,6 +250,11 @@ def body(content: Any, **headers: str) -> Callable[[httpx.Request], httpx.Respon
     return lambda r: httpx.Response(200, content=content, headers=headers)
 
 
+def wire(content: bytes, **headers: str) -> Callable[[httpx.Request], httpx.Response]:
+    """A body httpx has not read or decoded yet, as from a real connection."""
+    return lambda r: httpx.Response(200, headers=headers, stream=httpx.ByteStream(content))
+
+
 class TestNFR_S3:
     def test_nfr_s3_1_exports(self) -> None:
         m = sh()
@@ -333,6 +344,46 @@ class TestNFR_S3:
         rec = Rec(body(packed, **{"Content-Encoding": "gzip"}))
         async with client(rec, max_bytes=1000) as c:
             await expect_error(c.get("http://example.com/"), "too_large", 502)
+
+    async def test_nfr_s3_8_bomb_never_inflates_past_cap(self) -> None:
+        packer = zlib.compressobj(9, zlib.DEFLATED, 31)
+        zeros = bytes(1024 * 1024)
+        inner = b"".join(packer.compress(zeros) for _ in range(256)) + packer.flush()
+        single = inner  # 256 MiB of zeros, about 250 KB on the wire
+        stacked = gzip.compress(inner)  # a few KB on the wire
+        cases = [(single, "gzip", 1_000_000), (stacked, "gzip, gzip", 1_000_000)]
+        for packed, coding, cap in cases:
+            rec = Rec(wire(packed, **{"Content-Encoding": coding}))
+            tracemalloc.start()
+            try:
+                async with client(rec, max_bytes=cap) as c:
+                    await expect_error(c.get("http://example.com/"), "too_large", 502)
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+            assert peak < 20 * 1024 * 1024, (coding, peak)
+
+    async def test_nfr_s3_8_deflate_decoded_and_corrupt_body_is_connection(self) -> None:
+        rec = Rec(wire(zlib.compress(b"hello"), **{"Content-Encoding": "deflate"}))
+        async with client(rec) as c:
+            res = await c.get("http://example.com/")
+        assert res.content == b"hello"
+        assert rec.requests[0].headers["accept-encoding"] == "gzip, deflate"
+        rec = Rec(wire(b"not gzip", **{"Content-Encoding": "gzip"}))
+        async with client(rec) as c:
+            err = await expect_error(c.get("http://example.com/"), "connection", 502)
+        assert err.__cause__ is None
+
+    async def test_nfr_s3_cookies_not_kept_between_requests(self) -> None:
+        def respond(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, headers={"Set-Cookie": "sid=a-site-session"})
+
+        rec = Rec(respond)
+        resolve = Resolve({"a.test": [PUB], "b.test": [PUB]})
+        async with client(rec, resolve) as c:
+            await c.get("http://a.test/")
+            await c.get("http://b.test/")
+        assert "cookie" not in rec.requests[1].headers
 
     async def test_nfr_s3_8_exact_cap_succeeds(self) -> None:
         rec = Rec(body(b"x" * 1000))

@@ -8,6 +8,7 @@ import asyncio
 import ipaddress
 import socket
 import time
+import zlib
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -30,6 +31,10 @@ Resolver = Callable[[str, int], Awaitable[list[str]]]
 
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
+# Deprecated forms Python still calls global: IPv4-compatible, IPv4-translated, site-local.
+LEGACY_V6 = tuple(ipaddress.ip_network(n) for n in ("::/96", "::ffff:0:0:0/96", "fec0::/10"))
+# Only these codings are decoded, with a bounded zlib stream (wbits 47 reads gzip and zlib).
+ZLIB_CODINGS = {"gzip", "x-gzip", "deflate"}
 
 # code -> (status, message); messages name the host only, never the IP, path, query or body.
 _ERRORS = {
@@ -64,6 +69,8 @@ def is_public_ip(ip: IPv4Address | IPv6Address) -> bool:
             ip = ip.ipv4_mapped
         elif ip in NAT64:
             ip = IPv4Address(int(ip) & 0xFFFFFFFF)
+        elif any(ip in net for net in LEGACY_V6):
+            return False
     return ip.is_global and not ip.is_multicast
 
 
@@ -141,9 +148,7 @@ class SafeHttpClient:
                     redirects += 1
                     target, host = _parse(location, base=target)
                 content = await _read(response, cap, host)
-        except TimeoutError:
-            raise FetchError("timeout", host) from None
-        except httpx.TimeoutException:
+        except (TimeoutError, httpx.TimeoutException):
             raise FetchError("timeout", host) from None
         except httpx.TransportError:
             raise FetchError("connection", host) from None
@@ -162,9 +167,11 @@ class SafeHttpClient:
     ) -> httpx.Response:
         ip = await self._vet(host, url.port or (443 if url.scheme == "https" else 80))
         await self._wait_turn(host)
-        sent = httpx.Headers({"User-Agent": USER_AGENT})
+        sent = httpx.Headers({"User-Agent": USER_AGENT, "Accept-Encoding": "gzip, deflate"})
         sent.update(headers or {})
         sent["Host"] = url.netloc.decode("ascii")
+        # No cookie jar: pinned requests key cookies by IP, which would leak them across sites.
+        self._client.cookies.clear()
         request = self._client.build_request(
             "GET",
             url.copy_with(host=ip),
@@ -199,18 +206,43 @@ class SafeHttpClient:
 
 
 async def _read(response: httpx.Response, cap: int, host: str) -> bytes:
-    """Reads the body, counting decoded bytes so a compressed bomb is caught too."""
+    """Reads at most cap decoded bytes; the decoder never inflates past the cap (gzip bombs)."""
     try:
         length = response.headers.get("content-length", "")
-        if length.isdigit() and int(length) > cap:
+        if length.isascii() and length.isdigit() and int(length) > cap:
             raise FetchError("too_large", host)
-        chunks: list[bytes] = []
-        size = 0
-        async for chunk in response.aiter_bytes():
-            size += len(chunk)
-            if size > cap:
+        coding = response.headers.get("content-encoding", "identity").strip().lower()
+        if coding not in ZLIB_CODINGS and coding != "identity":
+            raise FetchError("too_large", host)  # stacked or unrequested codings: no bounded decode
+        if response.is_stream_consumed:
+            # Built in memory (a MockTransport content=...), so not from the network and decoded.
+            if len(response.content) > cap:
                 raise FetchError("too_large", host)
-            chunks.append(chunk)
+            return response.content
+        decoder = zlib.decompressobj(47) if coding in ZLIB_CODINGS else None
+        chunks: list[bytes] = []
+        size = raw = 0
+        async for chunk in response.aiter_raw():
+            raw += len(chunk)
+            if raw > cap:
+                raise FetchError("too_large", host)
+            while chunk:
+                if decoder is None:
+                    piece, chunk = chunk, b""
+                else:
+                    piece = decoder.decompress(chunk, cap - size + 1)
+                    chunk = decoder.unconsumed_tail
+                size += len(piece)
+                if size > cap:
+                    raise FetchError("too_large", host)
+                chunks.append(piece)
+        if decoder is not None:
+            piece = decoder.flush(cap - size + 1)
+            if size + len(piece) > cap:
+                raise FetchError("too_large", host)
+            chunks.append(piece)
         return b"".join(chunks)
+    except zlib.error:
+        raise FetchError("connection", host) from None
     finally:
         await response.aclose()
