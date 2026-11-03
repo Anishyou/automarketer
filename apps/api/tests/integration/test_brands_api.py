@@ -52,9 +52,19 @@ class TestFR_B1:
             {"url": "ftp://example.com"},
             {"url": "javascript:alert(1)"},
             {"url": LONG_URL},
+            {"url": "https://example.com/" + "é" * 1000},
+            {"url": "https://a.com?" + "q" * 2034},
             {},
         ],
-        ids=["no_scheme", "ftp", "javascript", "too_long", "empty"],
+        ids=[
+            "no_scheme",
+            "ftp",
+            "javascript",
+            "too_long",
+            "long_after_encoding",
+            "long_after_adding_slash",
+            "empty",
+        ],
     )
     async def test_fr_b1_2_invalid_body_gets_422_and_adds_no_rows(
         self,

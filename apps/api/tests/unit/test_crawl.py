@@ -1,6 +1,7 @@
 import importlib
 import time
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 
@@ -276,6 +277,43 @@ class TestNFR_C2:
         assert exc.status == 422
         assert exc.message == ("Cannot crawl 'example.com': its robots.txt does not allow it")
         assert site.paths() == ["/robots.txt"]
+
+    @pytest.mark.parametrize(
+        ("rules", "blocked", "allowed"),
+        [
+            ("User-agent: *\nAllow: /\nDisallow: /admin\n", "/admin", "/ok"),
+            ("User-agent: *\nDisallow: /*?sort=\n", "/shop?sort=1", "/shop"),
+            ("User-agent: *\nDisallow: /*.pdf$\n", "/a.pdf", "/a.pdf?x=1"),
+            ("User-agent: *\nDisallow: /shop\nAllow: /shop/public\n", "/shop/x", "/shop/public/x"),
+            (
+                "User-agent: *\nDisallow: /\n\nUser-agent: AutoMarketerBot\nDisallow: /private\n",
+                "/private/a",
+                "/public",
+            ),
+            ("User-agent: *\nDisallow: /caf%C3%A9\n", "/café", "/menu"),
+            ("User-agent: *\nDisallow: /café\n", "/caf%C3%A9", "/menu"),
+        ],
+        ids=[
+            "longest_match_wins",
+            "wildcard",
+            "end_anchor",
+            "allow_beats_shorter_disallow",
+            "own_group_beats_star",
+            "percent_encoded_rule",
+            "utf8_rule",
+        ],
+    )
+    async def test_nfr_c2_7_rules_match_as_rfc_9309_says(
+        self, rules: str, blocked: str, allowed: str
+    ) -> None:
+        site = Site().add_html("/", blocked, allowed)
+        site.add_html(quote(blocked, safe="/?=%"))
+        site.add_html(allowed)
+        site.robots(rules)
+        result = await run(site)
+        assert quote(blocked, safe="/?=%") not in site.paths()
+        assert allowed in site.paths()
+        assert result.skipped["robots"] == 1
 
     async def test_nfr_c2_7_robots_is_requested_once_per_host(self) -> None:
         site = Site().add_html(
