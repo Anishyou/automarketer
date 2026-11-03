@@ -29,6 +29,10 @@ Agents pass `PORT` explicitly. Use `PROVIDERS=fake` (default in `.env.example`) 
 LLM/image/social calls happen locally. A bad env stops the API (and worker) at startup with
 `Invalid configuration:` and one line per offending variable; under `make dev-api` the reloader
 then idles, so fix the env and restart.
+Storage env: `STORAGE_BACKEND` (`local` default, or `s3`), `STORAGE_LOCAL_ROOT` (default under the
+temp dir), `STORAGE_SIGNING_KEY` (local signed URLs; random per process when unset),
+`PUBLIC_API_URL`, and for s3 `S3_BUCKET` (required), `S3_ENDPOINT_URL`, `S3_REGION`; AWS
+credentials come from the standard `AWS_*` env vars.
 
 How a human runs it (design sign-off): `docker compose up web` → http://localhost:5111/prototype
 (hot reload from the worktree; no API needed).
@@ -87,6 +91,7 @@ make build       # docker build api + next build
 - `apps/api/app/db/base.py` — `Base` (UUIDv7 ids, timestamps) and the `WorkspaceScoped` mixin
 - `apps/api/app/domain/` — models per aggregate; import new model modules in `app/domain/__init__.py`
 - `apps/api/app/providers/*/base.py` — provider interfaces
+- `apps/api/app/providers/storage/` — object storage (`Storage`, `asset_key`/`validate_key`, `build_storage`); storage keys come only from `asset_key`, never from a supplied name
 - `apps/api/app/workers/queue.py` — job queue semantics (`JobQueue`, `JobContext`, `backoff_seconds`)
 - `apps/api/app/workers/runner.py` — the worker loop (`Worker`: claim, heartbeat, retry, graceful stop)
 - `apps/api/app/workers/handlers/` — job handlers by type (`HANDLERS`; `noop` is the reference)
