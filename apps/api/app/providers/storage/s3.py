@@ -29,7 +29,13 @@ class S3Storage(Storage):
             "s3",
             endpoint_url=self._endpoint_url,
             region_name=self._region,
-            config=Config(signature_version="s3v4"),
+            # Short connect timeout and few retries: a /ready check that gives up after 2 s must not
+            # leave threads stuck on an unreachable endpoint. Reads keep the default for big media.
+            config=Config(
+                signature_version="s3v4",
+                connect_timeout=2,
+                retries={"mode": "standard", "max_attempts": 2},
+            ),
         )
 
     async def put(self, key: str, data: bytes) -> None:
