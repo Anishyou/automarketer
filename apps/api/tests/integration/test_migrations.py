@@ -1,14 +1,16 @@
 import asyncio
 import uuid
 
+import pytest
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from alembic import command
-from tests.helpers import alembic_config
+from tests.helpers import accounts, alembic_config
 
 
 class TestNFR_R8:
@@ -42,6 +44,7 @@ class TestNFR_R8:
                             "memberships",
                             "sessions",
                             "rate_limits",
+                            "jobs",
                         ):
                             found = await conn.execute(
                                 text("SELECT to_regclass(:t)"), {"t": f"public.{table}"}
@@ -56,3 +59,57 @@ class TestNFR_R8:
                     await conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
         finally:
             await admin.dispose()
+
+    async def test_fr_k1_1_jobs_table_has_the_columns_and_indexes(
+        self, db_session: AsyncSession
+    ) -> None:
+        cols = await db_session.execute(
+            text("SELECT column_name FROM information_schema.columns WHERE table_name = 'jobs'")
+        )
+        assert {r[0] for r in cols} == {
+            "id",
+            "created_at",
+            "updated_at",
+            "workspace_id",
+            "type",
+            "payload",
+            "status",
+            "attempts",
+            "max_attempts",
+            "run_after",
+            "locked_by",
+            "locked_until",
+            "progress",
+            "result",
+            "error",
+            "cancel_requested",
+            "dedupe_key",
+        }
+        defs = [
+            r[0]
+            for r in await db_session.execute(
+                text("SELECT indexdef FROM pg_indexes WHERE tablename = 'jobs'")
+            )
+        ]
+        dedupe = [d for d in defs if "dedupe_key" in d]
+        assert len(dedupe) == 1
+        assert "UNIQUE" in dedupe[0]
+        assert "(workspace_id, dedupe_key)" in dedupe[0]
+        assert "dedupe_key IS NOT NULL" in dedupe[0]
+        assert any("(status, run_after)" in d for d in defs)
+
+    async def test_fr_k1_1_status_is_checked_in_the_database(
+        self, db_session: AsyncSession
+    ) -> None:
+        ws = accounts().Workspace(name="Check")
+        db_session.add(ws)
+        await db_session.flush()
+        with pytest.raises(IntegrityError):
+            async with db_session.begin_nested():
+                await db_session.execute(
+                    text(
+                        "INSERT INTO jobs (id, workspace_id, type, status) "
+                        "VALUES (:i, :w, 'x', 'bogus')"
+                    ),
+                    {"i": uuid.uuid4(), "w": ws.id},
+                )
