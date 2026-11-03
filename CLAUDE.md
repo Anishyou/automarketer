@@ -77,6 +77,10 @@ make build       # docker build api + next build
 - Call LLMs only through `ProviderRegistry.structured()` (this is the `TextProvider.structured()`
   FR-B4 refers to); it records a `UsageRecord` per call; add a model to `PRICES` before using it.
 - Logging: `log.info("event_name", key=value)` (structlog); never log secrets or payloads.
+- Outbound HTTP: fetch every external URL with `SafeHttpClient` (SSRF guard on every hop, ≤ 5
+  redirects, size/time caps, per-host rate); never import `httpx` or another HTTP client elsewhere
+  in `app/`. Tests pass a fake `resolver` (hosts → public IPs such as `93.184.216.34`) and an
+  `httpx.MockTransport`.
 - Migrations: `cd apps/api && uv run alembic revision --autogenerate -m "<slug>"`, review the file,
   forward-only (new revisions keep the template's raising `downgrade()`).
 - Commits: short imperative one-liners, one per piece of work.
@@ -91,6 +95,8 @@ make build       # docker build api + next build
 - `apps/web/components/shell/` — the app shell (data in as props); `/prototype/styleguide` — the living styleguide
 - `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
+- `apps/api/app/core/safe_http.py` — `SafeHttpClient`, `FetchError`, `FetchResponse`, `is_public_ip`;
+  the only outbound HTTP client
 - `apps/api/app/core/logging.py` — structlog JSON logging (`configure_logging`)
 - `apps/api/app/core/permissions.py` — the permission matrix (`Permission`, `MATRIX`, `allows`)
 - Auth: `apps/api/app/core/security.py` (password hashing, session tokens), `apps/api/app/db/session.py` (`get_db`), `apps/api/app/api/deps.py` (`current_user`, `authorize`, `auth_ip_limit`), `apps/api/app/services/auth.py` / `rate_limit.py`
