@@ -2,6 +2,7 @@ import re
 import time
 import uuid
 
+import sentry_sdk
 import structlog
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -33,6 +34,8 @@ class RequestContextMiddleware:
         request_id = inbound if REQUEST_ID_RE.fullmatch(inbound) else str(uuid.uuid4())
         # request.state reads scope["state"], so the error handlers see the id too.
         scope.setdefault("state", {})["request_id"] = request_id
+        # On the per-request scope Sentry's ASGI integration opens, so an event joins the logs.
+        sentry_sdk.set_tag("request_id", request_id)
         status_code = 500  # unless a response starts, an exception escaped to the 500 handler
 
         async def send_with_headers(message: Message) -> None:

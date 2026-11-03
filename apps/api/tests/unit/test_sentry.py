@@ -74,6 +74,20 @@ class TestNFR_O5:
         if type(exc.value).__name__ == "ConfigError":
             assert "SENTRY_DSN" in text
 
+    def test_nfr_o5_2_dsn_error_never_echoes_its_parts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # sentry_sdk's BadDsn would repeat the project part: "Invalid project in DSN ('...')".
+        monkeypatch.setenv("SENTRY_DSN", "https://key@example.invalid/secret-project")
+        with pytest.raises(Exception) as exc:  # noqa: PT011
+            get_settings()
+        assert "SENTRY_DSN" in str(exc.value)
+        assert "secret-project" not in str(exc.value)
+
+    def test_nfr_o5_2_empty_dsn_means_sentry_is_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("SENTRY_DSN", "")
+        assert get_settings().sentry_dsn is None
+
     def test_nfr_o5_3_scrub_event_strips_request_user_and_secrets(self) -> None:
         result = sentry_mod().scrub_event(event_with_secrets(), {})
         assert result is not None

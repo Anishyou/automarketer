@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import Field, SecretStr, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sentry_sdk.utils import BadDsn, Dsn
 
 from app.providers.pricing import PRICES
 
@@ -37,6 +38,8 @@ class Settings(BaseSettings):
     text_model: str = "gpt-4o-mini"
     text_fallback_provider: Literal["openai"] | None = None
     text_fallback_model: str | None = Field(None, validate_default=True)
+    sentry_dsn: SecretStr | None = None
+    metrics_token: SecretStr | None = Field(None, min_length=32)
 
     @field_validator("database_url")
     @classmethod
@@ -97,6 +100,18 @@ class Settings(BaseSettings):
             raise ValueError("is required when TEXT_FALLBACK_PROVIDER is set")
         if provider is not None and (provider, value) not in PRICES:
             raise ValueError("is not priced for TEXT_FALLBACK_PROVIDER in app/providers/pricing.py")
+        return value
+
+    @field_validator("sentry_dsn")
+    @classmethod
+    def _valid_dsn(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None or not value.get_secret_value():
+            return None  # an empty SENTRY_DSN= means Sentry is off, like an unset one
+        try:
+            Dsn(value.get_secret_value())
+        except BadDsn:
+            # A fixed message: BadDsn repeats parts of the DSN.
+            raise ValueError("is not a valid Sentry DSN") from None
         return value
 
 

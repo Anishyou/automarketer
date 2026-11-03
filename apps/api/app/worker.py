@@ -6,6 +6,7 @@ import signal
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.logging import configure_logging
+from app.core.sentry import init_sentry
 from app.core.settings import get_settings
 from app.workers.runner import Worker
 
@@ -13,6 +14,7 @@ from app.workers.runner import Worker
 async def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level)
+    init_sentry(settings, "worker")
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     worker = Worker(engine)
     loop = asyncio.get_running_loop()
