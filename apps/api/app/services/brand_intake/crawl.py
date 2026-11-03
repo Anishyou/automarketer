@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, cast
 from urllib.parse import urldefrag, urljoin, urlsplit
-from urllib.robotparser import RobotFileParser
 
 import tldextract
 from bs4 import BeautifulSoup
@@ -24,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.safe_http import FetchError, FetchResponse, SafeHttpClient
 from app.domain.brands import CrawlPage
+from app.services.brand_intake.robots import Robots
 
 MAX_PAGES = 15
 MAX_SECONDS = 60.0  # NFR-P3
@@ -31,7 +31,7 @@ MAX_URL_LENGTH = 2048
 MAX_SITEMAPS = 3
 ROBOTS_MAX_BYTES = 512 * 1024
 ROBOTS_AGENT = "AutoMarketerBot"
-DISALLOW_ALL = ["User-agent: *", "Disallow: /"]
+DISALLOW_ALL = "User-agent: *\nDisallow: /"
 HTML_TYPES = {"text/html", "application/xhtml+xml"}
 RAW_PAGE_RETENTION = timedelta(days=30)
 
@@ -134,7 +134,7 @@ async def crawl(
     headers = {"User-Agent": user_agent}
     start_host = urlsplit(start_url).hostname or ""
     start_origin = _origin(start_url)
-    robots: dict[str, RobotFileParser] = {}
+    robots: dict[str, Robots] = {}
     result = CrawlResult(pages=[], fetched=0)
 
     async def get(url: str, max_bytes: int | None = None) -> FetchResponse:
@@ -142,30 +142,30 @@ async def crawl(
             raise _OutOfTime
         return await client.get(url, headers=headers, max_bytes=max_bytes)
 
-    async def rules(origin: str) -> RobotFileParser:
+    async def rules(origin: str) -> Robots:
         """robots.txt for an origin, fetched the first time it is seen (RFC 9309)."""
         if origin in robots:
             return robots[origin]
-        parser = robots[origin] = RobotFileParser()
         try:
             response = await get(f"{origin}/robots.txt", ROBOTS_MAX_BYTES)
         except FetchError:
             if origin == start_origin:
                 raise  # the site is unreachable
-            parser.parse(DISALLOW_ALL)
-            return parser
-        if 200 <= response.status < 300:
-            parser.parse(response.content.decode("utf-8", "replace").splitlines())
-        else:  # 4xx: no rules, so everything is allowed; 5xx and the rest: nothing is
-            parser.parse([] if 400 <= response.status < 500 else DISALLOW_ALL)
-        return parser
+            text = DISALLOW_ALL
+        else:
+            if 200 <= response.status < 300:
+                text = response.content.decode("utf-8", "replace")
+            else:  # 4xx: no rules, so everything is allowed; 5xx and the rest: nothing is
+                text = "" if 400 <= response.status < 500 else DISALLOW_ALL
+        robots[origin] = Robots(text, ROBOTS_AGENT)
+        return robots[origin]
 
     async def allowed(url: str) -> bool:
-        return (await rules(_origin(url))).can_fetch(ROBOTS_AGENT, url)
+        return (await rules(_origin(url))).allowed(url)
 
     async def sitemap_entries(site: str) -> list[str | None]:
         """<loc> URLs from the start host's sitemaps, one <sitemapindex> level deep."""
-        listed = (await rules(start_origin)).site_maps() or [f"{start_origin}/sitemap.xml"]
+        listed = (await rules(start_origin)).sitemaps or [f"{start_origin}/sitemap.xml"]
         todo = deque((url, True) for url in listed)
         found: list[str | None] = []
         documents = 0

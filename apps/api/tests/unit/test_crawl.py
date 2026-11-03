@@ -290,7 +290,7 @@ class TestNFR_C2:
                 "/private/a",
                 "/public",
             ),
-            ("User-agent: *\nDisallow: /caf%C3%A9\n", "/café", "/menu"),
+            ("User-agent: *\nDisallow: /caf%C3%A9\n", "/caf%c3%a9", "/menu"),
             ("User-agent: *\nDisallow: /café\n", "/caf%C3%A9", "/menu"),
         ],
         ids=[
@@ -314,6 +314,14 @@ class TestNFR_C2:
         assert quote(blocked, safe="/?=%") not in site.paths()
         assert allowed in site.paths()
         assert result.skipped["robots"] == 1
+
+    def test_nfr_c2_7_hostile_wildcard_rules_stay_fast(self) -> None:
+        robots = importlib.import_module("app.services.brand_intake.robots")
+        rule = "Disallow: /" + "*a" * 1000 + "b\n"
+        parsed = robots.Robots("User-agent: *\n" + rule * 200, "AutoMarketerBot")
+        started = time.monotonic()
+        assert parsed.allowed("https://example.com/" + "a" * 2000)
+        assert time.monotonic() - started < 1
 
     async def test_nfr_c2_7_robots_is_requested_once_per_host(self) -> None:
         site = Site().add_html(
