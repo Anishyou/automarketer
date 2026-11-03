@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
 
-from app.api import auth, health, jobs, storage, workspaces
+from app.api import auth, health, jobs, metrics, storage, workspaces
 from app.core.errors import (
     AppError,
     app_error_handler,
@@ -16,7 +16,9 @@ from app.core.errors import (
     validation_error_handler,
 )
 from app.core.logging import configure_logging
+from app.core.metrics import instrument
 from app.core.middleware import RequestContextMiddleware
+from app.core.sentry import init_sentry
 from app.core.settings import Settings, get_settings
 from app.providers.storage import build_storage
 
@@ -24,6 +26,7 @@ from app.providers.storage import build_storage
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
+    init_sentry(settings, "api")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -43,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Creating the engine does not connect; /ready does.
     app.state.engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     app.state.storage = build_storage(settings)  # no network: the S3 client connects on first use
+    app.state.metrics_token = settings.metrics_token
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -51,7 +55,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     # Added last so it wraps CORS: preflight responses get the request id and headers too.
     app.add_middleware(RequestContextMiddleware)
+    instrument(app)
     app.include_router(health.router)
+    app.include_router(metrics.router)
     app.include_router(auth.router)
     app.include_router(workspaces.router)
     app.include_router(jobs.router)
