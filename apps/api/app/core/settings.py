@@ -1,8 +1,10 @@
 import re
+import tempfile
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
-from pydantic import ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # scheme://host[:port] with nothing after it: no path, trailing slash, query or wildcard.
@@ -20,6 +22,14 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     providers: Literal["fake", "real"] = "fake"
     cors_origins: list[str] = ["http://localhost:5111"]
+    storage_backend: Literal["local", "s3"] = "local"
+    # A temp dir: nothing assumes local disk outside temp dirs (NFR-P4).
+    storage_local_root: Path = Path(tempfile.gettempdir()) / "automarketer-storage"
+    storage_signing_key: SecretStr | None = Field(None, min_length=32)
+    public_api_url: str = "http://localhost:5110"
+    s3_bucket: str = Field("", validate_default=True)
+    s3_endpoint_url: str | None = None
+    s3_region: str = "us-east-1"
 
     @field_validator("database_url")
     @classmethod
@@ -36,6 +46,21 @@ class Settings(BaseSettings):
                 "every entry must be an exact origin, http(s)://host[:port], "
                 'with no path, trailing slash or "*"'
             )
+        return value
+
+    @field_validator("public_api_url")
+    @classmethod
+    def _exact_public_origin(cls, value: str) -> str:
+        if not ORIGIN_RE.fullmatch(value):
+            raise ValueError("must be http(s)://host[:port], with no path or trailing slash")
+        return value
+
+    # A field validator, not a model validator, so the ConfigError line names S3_BUCKET.
+    @field_validator("s3_bucket")
+    @classmethod
+    def _bucket_for_s3(cls, value: str, info: ValidationInfo) -> str:
+        if info.data.get("storage_backend") == "s3" and not value:
+            raise ValueError("is required when STORAGE_BACKEND is s3")
         return value
 
 

@@ -12,6 +12,7 @@ MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 PUBLIC = {
     ("GET", "/health"),
     ("GET", "/ready"),
+    ("GET", "/v1/storage/{key}"),
     ("POST", "/v1/auth/signup"),
     ("POST", "/v1/auth/login"),
 }

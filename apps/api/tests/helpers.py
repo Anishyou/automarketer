@@ -134,3 +134,28 @@ async def wait_for_status(
 
     found: dict[str, Any] = await wait_until(check, timeout=timeout)
     return found
+
+
+def storage_mod(name: str) -> Any:
+    """app.providers.storage[.<name>], imported at call time (base, keys, local, s3)."""
+    return importlib.import_module("app.providers.storage" + (f".{name}" if name else ""))
+
+
+WS_ID = uuid.UUID("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b")
+BRAND_ID = uuid.UUID("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c")
+ASSET_ID = uuid.UUID("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5d")
+VALID_KEY = f"ws/{WS_ID}/brand/{BRAND_ID}/asset/{ASSET_ID}.jpg"
+
+# Every key validate_key must reject (spec AC 2); the storage classes must reject them too.
+BAD_KEYS: dict[str, str] = {
+    "relative_traversal": "../etc/passwd",
+    "absolute_path": "/etc/passwd",
+    "dotdot_inside_prefix": "ws/../../x",
+    "dotdot_workspace": f"ws/../brand/{BRAND_ID}/asset/{ASSET_ID}.jpg",
+    "dotdot_brand": f"ws/{WS_ID}/brand/../asset/{ASSET_ID}.jpg",
+    "dotdot_asset": f"ws/{WS_ID}/brand/{BRAND_ID}/asset/...jpg",
+    "backslash": VALID_KEY.replace("/asset/", "\\asset\\"),
+    "nul": VALID_KEY.replace(".jpg", "\x00.jpg"),
+    "trailing_newline": VALID_KEY + "\n",
+    "uppercase_uuids": f"ws/{str(WS_ID).upper()}/brand/{BRAND_ID}/asset/{ASSET_ID}.jpg",
+}

@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Awaitable
 
 import structlog
 from fastapi import APIRouter, Request
@@ -19,13 +20,27 @@ async def health() -> dict[str, str]:
 
 @router.get("/ready")
 async def ready(request: Request) -> dict[str, object]:
-    # shortcut: database only; storage (V0-06) and queue (V0-05) checks land with their jobs.
-    engine: AsyncEngine = request.app.state.engine
+    # shortcut: the queue check (V0-05) is still pending; it lands with its own job.
+    checks = {
+        "database": await _check("database", _ping(request.app.state.engine)),
+        "storage": await _check("storage", request.app.state.storage.check()),
+    }
+    if "fail" in checks.values():
+        raise AppError("not_ready", 503, "Not ready", {"checks": checks})
+    return {"status": "ok", "checks": checks}
+
+
+async def _ping(engine: AsyncEngine) -> None:
+    async with engine.connect() as conn:
+        await conn.execute(text("SELECT 1"))
+
+
+async def _check(name: str, probe: Awaitable[None]) -> str:
     try:
-        async with asyncio.timeout(2), engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
+        async with asyncio.timeout(2):
+            await probe
     except Exception as exc:
-        # Type name only: the error text can carry the host or URL.
-        log.warning("ready_check_failed", check="database", error=type(exc).__name__)
-        raise AppError("not_ready", 503, "Not ready", {"checks": {"database": "fail"}}) from None
-    return {"status": "ok", "checks": {"database": "ok"}}
+        # Type name only: the error text can carry the host, URL or bucket.
+        log.warning("ready_check_failed", check=name, error=type(exc).__name__)
+        return "fail"
+    return "ok"
