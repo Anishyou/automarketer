@@ -134,3 +134,12 @@ class TestNFR_P4:
         with pytest.raises(config_error()) as exc:
             get_settings()
         assert "STORAGE_BACKEND" in str(exc.value)
+
+    def test_nfr_p4_15_short_signing_key_is_rejected_and_named(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("STORAGE_SIGNING_KEY", "short")
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert "STORAGE_SIGNING_KEY" in str(exc.value)
+        assert "short" not in str(exc.value)

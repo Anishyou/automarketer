@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     storage_backend: Literal["local", "s3"] = "local"
     # A temp dir: nothing assumes local disk outside temp dirs (NFR-P4).
     storage_local_root: Path = Path(tempfile.gettempdir()) / "automarketer-storage"
-    storage_signing_key: SecretStr | None = None
+    storage_signing_key: SecretStr | None = Field(None, min_length=32)
     public_api_url: str = "http://localhost:5110"
     s3_bucket: str = Field("", validate_default=True)
     s3_endpoint_url: str | None = None

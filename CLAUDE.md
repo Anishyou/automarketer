@@ -30,7 +30,7 @@ LLM/image/social calls happen locally. A bad env stops the API (and worker) at s
 `Invalid configuration:` and one line per offending variable; under `make dev-api` the reloader
 then idles, so fix the env and restart.
 Storage env: `STORAGE_BACKEND` (`local` default, or `s3`), `STORAGE_LOCAL_ROOT` (default under the
-temp dir), `STORAGE_SIGNING_KEY` (local signed URLs; random per process when unset),
+temp dir), `STORAGE_SIGNING_KEY` (local signed URLs, at least 32 chars; random per process when unset),
 `PUBLIC_API_URL`, and for s3 `S3_BUCKET` (required), `S3_ENDPOINT_URL`, `S3_REGION`; AWS
 credentials come from the standard `AWS_*` env vars.
 
