@@ -4,7 +4,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, HttpUrl, UrlConstraints
+from pydantic import AfterValidator, BaseModel, HttpUrl, UrlConstraints
 
 from app.api.deps import Db, authorize
 from app.core.permissions import Permission
@@ -16,8 +16,15 @@ router = APIRouter(
 )
 
 
+def _fits_column(url: HttpUrl) -> HttpUrl:
+    # Normalising (percent-encoding, the added "/") can lengthen the URL past the raw-input check.
+    if len(str(url)) > 2048:
+        raise ValueError("URL should have at most 2048 characters")
+    return url
+
+
 class BrandFromUrlIn(BaseModel):
-    url: Annotated[HttpUrl, UrlConstraints(max_length=2048)]
+    url: Annotated[HttpUrl, UrlConstraints(max_length=2048), AfterValidator(_fits_column)]
 
 
 class BrandCreatedOut(BaseModel):
