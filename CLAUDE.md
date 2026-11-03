@@ -33,6 +33,10 @@ Storage env: `STORAGE_BACKEND` (`local` default, or `s3`), `STORAGE_LOCAL_ROOT` 
 temp dir), `STORAGE_SIGNING_KEY` (local signed URLs, at least 32 chars; random per process when unset),
 `PUBLIC_API_URL`, and for s3 `S3_BUCKET` (required), `S3_ENDPOINT_URL`, `S3_REGION`; AWS
 credentials come from the standard `AWS_*` env vars.
+Provider env: `PROVIDERS` (`fake` default, or `real`), `OPENAI_API_KEY` (required with `real`),
+`TEXT_PROVIDER` (`openai`), `TEXT_MODEL` (default `gpt-4o-mini`, must be priced),
+`TEXT_FALLBACK_PROVIDER` and `TEXT_FALLBACK_MODEL` (set both or neither); `fake` ignores the `TEXT_*`
+variables.
 
 How a human runs it (design sign-off): `docker compose up web` → http://localhost:5111/prototype
 (hot reload from the worktree; no API needed).
@@ -70,6 +74,8 @@ make build       # docker build api + next build
   transaction (it never commits); a job type is a handler in `app/workers/handlers/` registered in
   `HANDLERS`. Handlers must be idempotent (NFR-R1), use `dedupe_key` for one-per-thing jobs, and
   call `ctx.raise_if_cancelled()` between steps.
+- Call LLMs only through `ProviderRegistry.structured()` (this is the `TextProvider.structured()`
+  FR-B4 refers to); it records a `UsageRecord` per call; add a model to `PRICES` before using it.
 - Logging: `log.info("event_name", key=value)` (structlog); never log secrets or payloads.
 - Migrations: `cd apps/api && uv run alembic revision --autogenerate -m "<slug>"`, review the file,
   forward-only (new revisions keep the template's raising `downgrade()`).
@@ -92,6 +98,9 @@ make build       # docker build api + next build
 - `apps/api/app/domain/` — models per aggregate; import new model modules in `app/domain/__init__.py`
 - `apps/api/app/providers/*/base.py` — provider interfaces
 - `apps/api/app/providers/storage/` — object storage (`Storage`, `asset_key`/`validate_key`, `build_storage`); storage keys come only from `asset_key`, never from a supplied name
+- `apps/api/app/providers/registry.py` — `ProviderRegistry` (routing, usage records, failover, one retry on invalid output), `build_registry`, `Route`
+- `apps/api/app/providers/pricing.py` — `PRICES` per (provider, model) and `cost_usd`
+- `apps/api/app/providers/text/` — `TextProvider`, `ProviderError` (base), `FakeTextProvider` and its `CANNED` outputs (fake), `OpenAITextProvider` (openai)
 - `apps/api/app/workers/queue.py` — job queue semantics (`JobQueue`, `JobContext`, `backoff_seconds`)
 - `apps/api/app/workers/runner.py` — the worker loop (`Worker`: claim, heartbeat, retry, graceful stop)
 - `apps/api/app/workers/handlers/` — job handlers by type (`HANDLERS`; `noop` is the reference)
