@@ -22,7 +22,7 @@ import { AccountMenu } from "./account-menu";
 import { BrandSwitcher } from "./brand-switcher";
 import { ThemeMenu } from "./theme-menu";
 
-export type ShellUser = { name: string; email: string; role: string };
+export type ShellUser = { name?: string; email: string; role: string };
 export type ShellWorkspace = { id: string; name: string };
 export type ShellBrand = {
   id: string;
@@ -53,8 +53,10 @@ const moreKeys = ["brands", "settings"];
 const tabItem =
   "flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 text-caption font-medium text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-link";
 
-function hrefFor(key: Destination["key"], basePath: string, brandId: string) {
-  return brandScoped.includes(key) ? `${basePath}/brands/${brandId}/${key}` : `${basePath}/${key}`;
+function hrefFor(key: Destination["key"], basePath: string, brandId: string | undefined) {
+  if (!brandScoped.includes(key)) return `${basePath}/${key}`;
+  // With no brand yet, the brand sections lead to the brand list.
+  return brandId ? `${basePath}/brands/${brandId}/${key}` : `${basePath}/brands`;
 }
 
 // The destination the path belongs to, or null (the prototype index, the styleguide).
@@ -70,22 +72,24 @@ export function AppShell({
   workspaces,
   brands,
   basePath,
+  onSignOut,
   children,
 }: {
   user: ShellUser;
   workspaces: ShellWorkspace[];
   brands: ShellBrand[];
   basePath: string;
+  onSignOut?: () => void;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const path = pathname.startsWith(basePath) ? pathname.slice(basePath.length) : pathname;
   const urlBrand = path.match(/^\/brands\/([^/]+)(\/.*)?$/);
-  const [pickedId, setPickedId] = React.useState(brands[0].id);
+  const [pickedId, setPickedId] = React.useState(brands[0]?.id);
   const [moreOpen, setMoreOpen] = React.useState(false);
 
-  const current = urlBrand
+  const current: ShellBrand | undefined = urlBrand
     ? (brands.find((b) => b.id === urlBrand[1]) ?? brands[0])
     : (brands.find((b) => b.id === pickedId) ?? brands[0]);
   const active = currentKey(path);
@@ -97,7 +101,7 @@ export function AppShell({
   };
 
   const link = (d: Destination) => ({
-    href: hrefFor(d.key, basePath, current.id),
+    href: hrefFor(d.key, basePath, current?.id),
     "aria-current": d.key === active ? ("page" as const) : undefined,
   });
 
@@ -122,15 +126,17 @@ export function AppShell({
             >
               AutoMarketer
             </Link>
-            <BrandSwitcher
-              workspaces={workspaces}
-              brands={brands}
-              current={current}
-              onChoose={chooseBrand}
-            />
+            {current && (
+              <BrandSwitcher
+                workspaces={workspaces}
+                brands={brands}
+                current={current}
+                onChoose={chooseBrand}
+              />
+            )}
             <div className="hidden flex-1 lg:block" />
             <ThemeMenu />
-            <AccountMenu user={user} basePath={basePath} />
+            <AccountMenu user={user} basePath={basePath} onSignOut={onSignOut} />
           </header>
           <div className="flex flex-1">
             <nav
