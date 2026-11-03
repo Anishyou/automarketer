@@ -13,11 +13,12 @@ from collections import Counter, deque
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import timedelta
+from email.message import Message
+from html.parser import HTMLParser
 from typing import Any, cast
 from urllib.parse import urldefrag, urljoin, urlsplit
 
 import tldextract
-from bs4 import BeautifulSoup
 from sqlalchemy import CursorResult, delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +31,10 @@ MAX_PAGES = 15
 MAX_SECONDS = 60.0  # NFR-P3
 MAX_URL_LENGTH = 2048
 MAX_SITEMAPS = 3
+MAX_ORIGINS = 5  # distinct scheme://host:port per crawl, the start origin included
+QUEUE_FACTOR = 10  # at most QUEUE_FACTOR * max_pages URLs are ever queued
+MAX_HREFS_PER_PAGE = 1000
+LINK_CHUNK = 64 * 1024  # characters of HTML parsed between deadline checks
 ROBOTS_MAX_BYTES = 512 * 1024
 ROBOTS_AGENT = "AutoMarketerBot"
 DISALLOW_ALL = "User-agent: *\nDisallow: /"
@@ -101,10 +106,27 @@ def _is_html(response: FetchResponse) -> bool:
     return response.status == 200 and media in HTML_TYPES
 
 
-def _links(page: FetchResponse) -> list[str]:
-    soup = BeautifulSoup(page.content, "lxml")
-    hrefs = (a.get("href") for a in soup.select("a[href]"))
-    return [h for h in hrefs if isinstance(h, str)]
+class _Hrefs(HTMLParser):
+    """Collects <a href> values as HTML is fed in. Streaming, unlike a parsed tree, keeps a
+    hostile page's memory and time bounded and lets link reading stop early."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a" and (href := dict(attrs).get("href")) is not None:
+            self.found.append(href)
+
+
+def _text(page: FetchResponse) -> str:
+    """The page decoded with its Content-Type charset, else UTF-8."""
+    message = Message()
+    message["content-type"] = page.headers.get("content-type", "")
+    try:
+        return page.content.decode(message.get_content_charset() or "utf-8", "replace")
+    except LookupError:  # an unknown charset name
+        return page.content.decode("utf-8", "replace")
 
 
 def _sitemap_urls(content: bytes) -> tuple[str, list[str]]:
@@ -158,7 +180,7 @@ async def crawl(
             text = DISALLOW_ALL
         else:
             if 200 <= response.status < 300:
-                text = response.content.decode("utf-8", "replace")
+                text = response.content.decode("utf-8-sig", "replace")  # a BOM would hide line 1
             else:  # 4xx: no rules, so everything is allowed; 5xx and the rest: nothing is
                 text = "" if 400 <= response.status < 500 else DISALLOW_ALL
         robots[origin] = Robots(text, ROBOTS_AGENT)
@@ -166,6 +188,10 @@ async def crawl(
 
     async def allowed(url: str) -> bool:
         return (await rules(_origin(url))).allowed(url)
+
+    def origin_over_cap(url: str) -> bool:
+        """A new origin past MAX_ORIGINS: wildcard DNS must not mean one robots fetch per host."""
+        return _origin(url) not in robots and len(robots) >= MAX_ORIGINS
 
     async def sitemap_entries(site: str) -> list[str | None]:
         """<loc> URLs from the start host's sitemaps, one <sitemapindex> level deep."""
@@ -204,21 +230,33 @@ async def crawl(
         stored: set[str] = set()
         seen = {urldefrag(start_url).url}
         frontier: deque[str] = deque()
+        max_queued = QUEUE_FACTOR * max_pages
 
-        def store(page: FetchResponse) -> None:
+        async def store(page: FetchResponse) -> None:
             content_type = page.headers.get("content-type", "")[:255]
             result.pages.append(CrawledPage(page.url, page.status, content_type, page.content))
             stored.add(urldefrag(page.url).url)
-            enqueue(_same_site(page.url, href, site) for href in _links(page))
+            parser, text, read = _Hrefs(), _text(page), 0
+            for start in range(0, len(text), LINK_CHUNK):
+                parser.feed(text[start : start + LINK_CHUNK])
+                hrefs, parser.found = parser.found[: MAX_HREFS_PER_PAGE - read], []
+                read += len(hrefs)
+                enqueue(_same_site(page.url, href, site) for href in hrefs)
+                if read >= MAX_HREFS_PER_PAGE or len(seen) >= max_queued:
+                    return  # the rest of the page can add nothing
+                check_time()
+                await asyncio.sleep(0)  # parsing is CPU-only: let the job heartbeat run
 
         def enqueue(urls: Iterable[str | None]) -> None:
             for url in urls:
+                if len(seen) >= max_queued:
+                    return
                 if url is not None and url not in seen:
                     seen.add(url)
                     frontier.append(url)
 
         seen.add(urldefrag(home.url).url)
-        store(home)
+        await store(home)
         enqueue(await sitemap_entries(site))
 
         while frontier:
@@ -227,6 +265,9 @@ async def crawl(
                 break
             check_time()  # robots-blocked URLs never reach get()
             url = frontier.popleft()
+            if origin_over_cap(url):
+                result.skipped["origin_limit"] += 1
+                continue
             if not await allowed(url):
                 result.skipped["robots"] += 1
                 await asyncio.sleep(0)  # rule checks are CPU-only: let the job heartbeat run
@@ -244,6 +285,8 @@ async def crawl(
             final = urldefrag(response.url).url
             if _same_site(final, "", site) is None:
                 result.skipped["off_site"] += 1
+            elif origin_over_cap(final):
+                result.skipped["origin_limit"] += 1
             elif not await allowed(final):
                 result.skipped["robots"] += 1
             elif final in stored:
@@ -252,7 +295,7 @@ async def crawl(
                 result.skipped["http_status" if response.status != 200 else "not_html"] += 1
             else:
                 seen.add(final)
-                store(response)
+                await store(response)
     except _OutOfTime:
         result.stopped = "time_limit"
     return result
