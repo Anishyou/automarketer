@@ -5,6 +5,7 @@ then deeper links. robots.txt is checked per origin (RFC 9309) and every request
 bot's user agent. All fetches go through SafeHttpClient.
 """
 
+import asyncio
 import time
 import uuid
 import xml.etree.ElementTree as ET  # noqa: S405  (safe on 3.12's expat, see _sitemap_urls)
@@ -137,9 +138,12 @@ async def crawl(
     robots: dict[str, Robots] = {}
     result = CrawlResult(pages=[], fetched=0)
 
-    async def get(url: str, max_bytes: int | None = None) -> FetchResponse:
+    def check_time() -> None:
         if time.monotonic() >= deadline:
             raise _OutOfTime
+
+    async def get(url: str, max_bytes: int | None = None) -> FetchResponse:
+        check_time()
         return await client.get(url, headers=headers, max_bytes=max_bytes)
 
     async def rules(origin: str) -> Robots:
@@ -221,9 +225,11 @@ async def crawl(
             if result.fetched >= max_pages:
                 result.stopped = "page_limit"
                 break
+            check_time()  # robots-blocked URLs never reach get()
             url = frontier.popleft()
             if not await allowed(url):
                 result.skipped["robots"] += 1
+                await asyncio.sleep(0)  # rule checks are CPU-only: let the job heartbeat run
                 continue
             if on_page is not None:
                 await on_page(result.fetched)
