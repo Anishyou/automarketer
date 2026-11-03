@@ -51,3 +51,33 @@ class TestNFR_S7:
         exposed = simple.headers["Access-Control-Expose-Headers"].lower()
         assert "retry-after" in exposed
         assert "x-request-id" in exposed
+
+
+class TestFR_M1:
+    async def test_fr_m1_preflight_allows_json_post_with_credentials(self) -> None:
+        async with client_for(make_app()) as c:
+            r = await c.options(
+                "/v1/auth/login",
+                headers={
+                    "Origin": ALLOWED,
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+        assert r.status_code == 200
+        assert r.headers["Access-Control-Allow-Origin"] == ALLOWED
+        assert r.headers["Access-Control-Allow-Credentials"] == "true"
+        assert "POST" in r.headers["Access-Control-Allow-Methods"]
+        assert "content-type" in r.headers["Access-Control-Allow-Headers"].lower()
+
+    async def test_fr_m1_preflight_rejects_unknown_origin(self) -> None:
+        async with client_for(make_app()) as c:
+            r = await c.options(
+                "/v1/auth/login",
+                headers={
+                    "Origin": "https://evil.example",
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+        assert "Access-Control-Allow-Origin" not in r.headers

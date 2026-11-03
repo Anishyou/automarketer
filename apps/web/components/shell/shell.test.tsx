@@ -260,3 +260,65 @@ describe("FR-M3 ac9 brand switcher", () => {
     await waitFor(() => expect(switcher()).toHaveFocus());
   });
 });
+
+describe("FR-M5 shell with API data", () => {
+  const mountReal = async (props: Record<string, unknown>, pathname = "/brands") => {
+    nav.pathname = pathname;
+    // @ts-ignore module is built by this job
+    const { AppShell } = (await import("@/components/shell/app-shell")) as {
+      AppShell: ComponentType<Record<string, unknown>>;
+    };
+    return render(
+      createElement(
+        AppShell,
+        {
+          user: { email: "ada@example.com", role: "owner" },
+          workspaces: [{ id: "w1", name: "Ada workspace" }],
+          brands: [],
+          basePath: "",
+          ...props,
+        },
+        createElement("p", null, "page body"),
+      ),
+    );
+  };
+
+  test("ac11_zero_brands_hides_switcher_and_points_brand_scoped_links_at_brands", async () => {
+    await mountReal({});
+    expect(screen.queryByRole("button", { name: /Switch brand/ })).toBeNull();
+    for (const name of ["Calendar", "Assets", "Analytics"]) {
+      expect(hrefOf(sidebar(), name)).toBe("/brands");
+    }
+    expect(hrefOf(sidebar(), "Review")).toBe("/review");
+    expect(hrefOf(sidebar(), "Settings")).toBe("/settings");
+  });
+
+  test("ac11_user_without_a_name_shows_only_the_email_and_email_initial", async () => {
+    await mountReal({});
+    const trigger = screen.getByRole("button", { name: "Account" });
+    expect(trigger).toHaveTextContent("A");
+    open(trigger);
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("ada@example.com")).toBeInTheDocument();
+    expect(menu).not.toHaveTextContent(/undefined/);
+  });
+
+  test("ac12_sign_out_item_calls_on_sign_out", async () => {
+    const onSignOut = vi.fn();
+    await mountReal({ onSignOut });
+    open(screen.getByRole("button", { name: "Account" }));
+    const menu = await screen.findByRole("menu");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /Sign out/ }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  test("ac12_without_on_sign_out_sign_out_is_a_link_to_the_prototype_auth", async () => {
+    await mountShell("/prototype");
+    open(screen.getByRole("button", { name: "Account" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: /Sign out/ })).toHaveAttribute(
+      "href",
+      "/prototype/auth",
+    );
+  });
+});
