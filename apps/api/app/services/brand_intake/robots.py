@@ -4,6 +4,7 @@ Not urllib.robotparser: its can_fetch takes the first matching rule in file orde
 and `$` literally, so `Allow: /` before `Disallow: /admin` allows /admin.
 """
 
+import re
 from urllib.parse import quote, unquote, urlsplit
 
 # Reserved characters keep their meaning; everything else gets one percent-encoding.
@@ -55,7 +56,8 @@ class Robots:
             if key == "user-agent":
                 if in_rules:  # a user-agent line after rules starts a new group
                     for_us = for_star = in_rules = False
-                name = value.lower()
+                # The product token: `AutoMarketerBot/1.0` names AutoMarketerBot.
+                name = re.split(r"[/\s]", value, maxsplit=1)[0].lower()
                 for_us |= name == agent
                 for_star |= name == "*"
                 named_us |= name == agent  # our groups are merged, even when they are empty
