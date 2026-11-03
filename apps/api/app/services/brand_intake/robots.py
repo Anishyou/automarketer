@@ -42,26 +42,34 @@ class Robots:
     """The rules of one robots.txt for one crawler: its own group, else the `*` group."""
 
     def __init__(self, text: str, agent: str) -> None:
-        groups: dict[str, list[tuple[str, bool]]] = {}
-        agents: list[str] = []
-        in_rules = False
+        # Only the rules of groups naming us or `*` are kept, each once: work and memory stay
+        # linear in the file size however many agents a group names.
+        agent = agent.lower()
+        ours: list[tuple[str, bool]] = []
+        star: list[tuple[str, bool]] = []
+        named_us = for_us = for_star = in_rules = False
         self.sitemaps: list[str] = []
         for line in text.splitlines():
             key, _, value = line.split("#", 1)[0].partition(":")
             key, value = key.strip().lower(), value.strip()
             if key == "user-agent":
                 if in_rules:  # a user-agent line after rules starts a new group
-                    agents, in_rules = [], False
-                agents.append(value.lower())
-                groups.setdefault(value.lower(), [])  # groups for one agent are merged
+                    for_us = for_star = in_rules = False
+                name = value.lower()
+                for_us |= name == agent
+                for_star |= name == "*"
+                named_us |= name == agent  # our groups are merged, even when they are empty
             elif key in ("allow", "disallow"):
                 in_rules = True
-                for name in agents:
-                    if value:  # an empty Disallow matches nothing
-                        groups[name].append((_norm(value), key == "allow"))
+                if value and (for_us or for_star):  # an empty Disallow matches nothing
+                    rule = (_norm(value), key == "allow")
+                    if for_us:
+                        ours.append(rule)
+                    if for_star:
+                        star.append(rule)
             elif key == "sitemap" and value:
                 self.sitemaps.append(value)
-        self._rules = groups.get(agent.lower(), groups.get("*", []))
+        self._rules = ours if named_us else star
 
     def allowed(self, url: str) -> bool:
         """The longest matching rule wins and Allow wins a tie; no match allows."""
