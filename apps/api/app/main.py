@@ -55,6 +55,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+        allow_headers=["Content-Type"],
         expose_headers=["X-Request-ID", "Retry-After"],
     )
     # Added last so it wraps CORS: preflight responses get the request id and headers too.
