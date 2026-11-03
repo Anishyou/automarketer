@@ -7,6 +7,8 @@ from typing import Literal
 from pydantic import Field, SecretStr, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.providers.pricing import PRICES
+
 # scheme://host[:port] with nothing after it: no path, trailing slash, query or wildcard.
 ORIGIN_RE = re.compile(r"https?://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*(:\d{1,5})?")
 
@@ -30,6 +32,11 @@ class Settings(BaseSettings):
     s3_bucket: str = Field("", validate_default=True)
     s3_endpoint_url: str | None = None
     s3_region: str = "us-east-1"
+    openai_api_key: SecretStr | None = Field(None, validate_default=True)
+    text_provider: Literal["openai"] = "openai"
+    text_model: str = "gpt-4o-mini"
+    text_fallback_provider: Literal["openai"] | None = None
+    text_fallback_model: str | None = Field(None, validate_default=True)
 
     @field_validator("database_url")
     @classmethod
@@ -61,6 +68,35 @@ class Settings(BaseSettings):
     def _bucket_for_s3(cls, value: str, info: ValidationInfo) -> str:
         if info.data.get("storage_backend") == "s3" and not value:
             raise ValueError("is required when STORAGE_BACKEND is s3")
+        return value
+
+    @field_validator("openai_api_key")
+    @classmethod
+    def _key_for_real(cls, value: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
+        if info.data.get("providers") == "real" and not value:
+            raise ValueError("is required when PROVIDERS is real")
+        return value
+
+    # Each check is skipped when the provider is missing from info.data: it failed on its own line.
+    @field_validator("text_model")
+    @classmethod
+    def _priced_model(cls, value: str, info: ValidationInfo) -> str:
+        if "text_provider" in info.data and (info.data["text_provider"], value) not in PRICES:
+            raise ValueError("is not priced for TEXT_PROVIDER in app/providers/pricing.py")
+        return value
+
+    @field_validator("text_fallback_model")
+    @classmethod
+    def _fallback_model(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if "text_fallback_provider" not in info.data:
+            return value
+        provider = info.data["text_fallback_provider"]
+        if provider is None and value is not None:
+            raise ValueError("needs TEXT_FALLBACK_PROVIDER")
+        if provider is not None and value is None:
+            raise ValueError("is required when TEXT_FALLBACK_PROVIDER is set")
+        if provider is not None and (provider, value) not in PRICES:
+            raise ValueError("is not priced for TEXT_FALLBACK_PROVIDER in app/providers/pricing.py")
         return value
 
 
