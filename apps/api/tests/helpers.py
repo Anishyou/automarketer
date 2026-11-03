@@ -8,9 +8,11 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+import sentry_sdk
 from alembic.config import Config
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sentry_sdk.transport import Transport
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -159,3 +161,43 @@ BAD_KEYS: dict[str, str] = {
     "trailing_newline": VALID_KEY + "\n",
     "uppercase_uuids": f"ws/{str(WS_ID).upper()}/brand/{BRAND_ID}/asset/{ASSET_ID}.jpg",
 }
+
+
+SENTRY_TEST_DSN = "https://public@example.invalid/1"  # never contacted: tests pass a transport
+
+
+class CapturingTransport(Transport):
+    """In-memory Sentry transport: keeps every envelope instead of sending it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.envelopes: list[Any] = []
+
+    def capture_envelope(self, envelope: Any) -> None:
+        self.envelopes.append(envelope)
+
+    @property
+    def events(self) -> list[dict[str, Any]]:
+        found = (env.get_event() for env in self.envelopes)
+        return [event for event in found if event is not None]
+
+    @property
+    def raw(self) -> bytes:
+        """Every envelope as sent, serialised."""
+        return b"".join(env.serialize() for env in self.envelopes)
+
+
+def reset_sentry() -> None:
+    """No active Sentry client on any scope, so one test's init never leaks into the next."""
+    for scope in (
+        sentry_sdk.get_global_scope(),
+        sentry_sdk.get_isolation_scope(),
+        sentry_sdk.get_current_scope(),
+    ):
+        scope.clear()
+        scope.set_client(None)
+
+
+def sentry_mod() -> Any:
+    """app.core.sentry, imported at call time (the module does not exist before the build)."""
+    return importlib.import_module("app.core.sentry")

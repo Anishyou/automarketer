@@ -16,6 +16,8 @@ ENV_VARS = (
     "STORAGE_BACKEND",
     "STORAGE_LOCAL_ROOT",
     "STORAGE_SIGNING_KEY",
+    "METRICS_TOKEN",
+    "SENTRY_DSN",
     "PUBLIC_API_URL",
     "S3_BUCKET",
     "S3_ENDPOINT_URL",
@@ -231,3 +233,26 @@ class TestNFR_P4:
             get_settings()
         assert "STORAGE_SIGNING_KEY" in str(exc.value)
         assert "short" not in str(exc.value)
+
+
+class TestNFR_O3:
+    def test_nfr_o3_16_short_metrics_token_is_rejected_and_named(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("METRICS_TOKEN", "short")
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert "METRICS_TOKEN" in str(exc.value)
+        assert "short" not in str(exc.value)
+
+    def test_nfr_o3_16_a_32_character_token_loads(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        token = "k" * 32
+        monkeypatch.setenv("METRICS_TOKEN", token)
+        s: Any = get_settings()
+        assert s.metrics_token.get_secret_value() == token
+        assert token not in repr(s)
+
+    def test_nfr_o3_16_token_and_dsn_are_optional(self) -> None:
+        s: Any = get_settings()
+        assert s.metrics_token is None
+        assert s.sentry_dsn is None
