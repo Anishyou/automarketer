@@ -178,3 +178,15 @@ async def committed(migrated_database_url: str) -> AsyncIterator[Committed]:
                 await conn.execute(text("DELETE FROM users WHERE email LIKE '%@committed.test'"))
     finally:
         await engine.dispose()
+
+
+@pytest.fixture
+def fake_providers(committed: Committed) -> Any:
+    """A ProviderRegistry on the committed engine with only the fake text provider."""
+    registry = importlib.import_module("app.providers.registry")
+    fake = importlib.import_module("app.providers.text.fake")
+    return registry.ProviderRegistry(
+        committed.engine,
+        text_providers={"fake": fake.FakeTextProvider()},
+        default=registry.Route("fake", "fake"),
+    )

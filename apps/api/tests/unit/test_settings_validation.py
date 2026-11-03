@@ -1,6 +1,7 @@
 import importlib
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -19,6 +20,11 @@ ENV_VARS = (
     "S3_BUCKET",
     "S3_ENDPOINT_URL",
     "S3_REGION",
+    "OPENAI_API_KEY",
+    "TEXT_PROVIDER",
+    "TEXT_MODEL",
+    "TEXT_FALLBACK_PROVIDER",
+    "TEXT_FALLBACK_MODEL",
 )
 
 
@@ -100,6 +106,88 @@ class TestFR_L1:
     def test_fr_l1_env_example_documents_cors_origins(self) -> None:
         text = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
         assert "CORS_ORIGINS=" in text
+
+
+SECRET = "sk-secret-value"  # noqa: S105
+
+
+class TestFR_L1_Providers:
+    @pytest.mark.parametrize(
+        ("env", "named"),
+        [
+            ({"PROVIDERS": "real"}, "OPENAI_API_KEY"),
+            ({"TEXT_MODEL": "gpt-nope"}, "TEXT_MODEL"),
+            ({"TEXT_PROVIDER": "anthropic"}, "TEXT_PROVIDER"),
+            ({"TEXT_FALLBACK_PROVIDER": "openai"}, "TEXT_FALLBACK_MODEL"),
+            ({"TEXT_FALLBACK_MODEL": "gpt-4o"}, "TEXT_FALLBACK_MODEL"),
+        ],
+    )
+    def test_fr_l1_16_bad_provider_env_is_named_without_leaking_the_secret(
+        self, monkeypatch: pytest.MonkeyPatch, env: dict[str, str], named: str
+    ) -> None:
+        if env.get("PROVIDERS") != "real":
+            monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        message = str(exc.value)
+        assert any(line.strip().startswith(f"{named}:") for line in message.splitlines())
+        assert SECRET not in message
+
+    def test_fr_l1_16_unpriced_fallback_model_is_named(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("TEXT_FALLBACK_PROVIDER", "openai")
+        monkeypatch.setenv("TEXT_FALLBACK_MODEL", "gpt-nope")
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert "TEXT_FALLBACK_MODEL" in str(exc.value)
+
+    def test_fr_l1_16_real_with_a_key_and_defaults_loads(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PROVIDERS", "real")
+        monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+        s: Any = get_settings()
+        assert s.providers == "real"
+        assert s.openai_api_key is not None
+        assert s.openai_api_key.get_secret_value() == SECRET
+        assert s.text_provider == "openai"
+        assert s.text_model == "gpt-4o-mini"
+        assert s.text_fallback_provider is None
+        assert s.text_fallback_model is None
+        assert SECRET not in repr(s)
+
+    def test_fr_l1_16_fake_default_needs_no_new_variables(self) -> None:
+        s: Any = get_settings()
+        assert s.providers == "fake"
+        assert s.openai_api_key is None
+
+    def test_fr_l1_16_env_vars_list_includes_the_new_variables(self) -> None:
+        for name in (
+            "PROVIDERS",
+            "OPENAI_API_KEY",
+            "TEXT_PROVIDER",
+            "TEXT_MODEL",
+            "TEXT_FALLBACK_PROVIDER",
+            "TEXT_FALLBACK_MODEL",
+        ):
+            assert name in ENV_VARS
+
+
+class TestFR_L2:
+    def test_fr_l2_17_claude_md_documents_the_provider_registry(self) -> None:
+        text = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        for needle in (
+            "ProviderRegistry.structured()",
+            "OPENAI_API_KEY",
+            "TEXT_MODEL",
+            "TEXT_FALLBACK_PROVIDER",
+            "apps/api/app/providers/pricing.py",
+            "apps/api/app/providers/text/",
+        ):
+            assert needle in text, needle
 
 
 class TestNFR_P4:

@@ -45,6 +45,7 @@ class TestNFR_R8:
                             "sessions",
                             "rate_limits",
                             "jobs",
+                            "usage_records",
                         ):
                             found = await conn.execute(
                                 text("SELECT to_regclass(:t)"), {"t": f"public.{table}"}
@@ -113,3 +114,49 @@ class TestNFR_R8:
                     ),
                     {"i": uuid.uuid4(), "w": ws.id},
                 )
+
+
+class TestFR_L2:
+    async def test_fr_l2_2_usage_records_table_has_the_columns(
+        self, db_session: AsyncSession
+    ) -> None:
+        cols = await db_session.execute(
+            text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'usage_records'"
+            )
+        )
+        assert {r[0] for r in cols} == {
+            "id",
+            "created_at",
+            "updated_at",
+            "workspace_id",
+            "job_id",
+            "provider",
+            "model",
+            "input_tokens",
+            "output_tokens",
+            "cost_usd",
+            "duration_ms",
+            "error",
+        }
+
+    async def test_fr_l2_2_job_id_is_indexed_and_cost_is_numeric_16_8(
+        self, db_session: AsyncSession
+    ) -> None:
+        defs = [
+            r[0]
+            for r in await db_session.execute(
+                text("SELECT indexdef FROM pg_indexes WHERE tablename = 'usage_records'")
+            )
+        ]
+        assert any("(job_id)" in d for d in defs)
+        row = (
+            await db_session.execute(
+                text(
+                    "SELECT numeric_precision, numeric_scale FROM information_schema.columns "
+                    "WHERE table_name = 'usage_records' AND column_name = 'cost_usd'"
+                )
+            )
+        ).one()
+        assert (row[0], row[1]) == (16, 8)
