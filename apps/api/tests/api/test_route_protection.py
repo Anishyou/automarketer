@@ -12,6 +12,7 @@ MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 PUBLIC = {
     ("GET", "/health"),
     ("GET", "/ready"),
+    ("GET", "/metrics"),  # not session-authorized: protected by METRICS_TOKEN (bearer) instead
     ("GET", "/v1/storage/{key}"),
     ("POST", "/v1/auth/signup"),
     ("POST", "/v1/auth/login"),
@@ -75,3 +76,8 @@ class TestNFR_S1:
             if "include_in_schema" in p.read_text(encoding="utf-8")
         ]
         assert hits == []
+
+
+class TestNFR_O3:
+    def test_nfr_o3_13_metrics_is_in_openapi_without_a_token(self) -> None:
+        assert ("GET", "/metrics") in operations(make_app())

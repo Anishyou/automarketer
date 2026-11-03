@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from contextlib import suppress
 from typing import Any
 
+import sentry_sdk
 import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -102,6 +103,9 @@ class Worker:
             ok = await self.queue.finish(job.id, JobStatus.cancelled)
             status: JobStatus | None = JobStatus.cancelled if ok else None
         except Exception as exc:
+            if not isinstance(exc, AppError):  # AppError is an expected failure with a code
+                tags = {k: fields[k] for k in ("job_id", "job_type", "workspace_id")}
+                sentry_sdk.capture_exception(exc, tags=tags)
             error = error_of(exc)
             status = await self.queue.fail(job, error)
         else:
