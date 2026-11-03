@@ -1,1 +1,1 @@
-from app.domain import accounts  # noqa: F401  (registers models on Base.metadata)
+from app.domain import accounts, jobs  # noqa: F401  (registers models on Base.metadata)
