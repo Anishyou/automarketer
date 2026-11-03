@@ -1,0 +1,216 @@
+"""SafeHttpClient: the only outbound HTTP client (FR-B2, NFR-S3).
+
+Every hop is parsed, scheme-checked, resolved and vetted (all addresses public), then pinned to
+the vetted IP so DNS rebinding cannot swap it before the connect.
+"""
+
+import asyncio
+import ipaddress
+import socket
+import time
+from collections import defaultdict
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from ipaddress import IPv4Address, IPv6Address
+
+import httpx
+import structlog
+
+from app.core.errors import AppError
+
+log = structlog.get_logger()
+
+MAX_REDIRECTS = 5
+DEFAULT_TIMEOUT = 10.0
+DEFAULT_MAX_BYTES = 2 * 1024 * 1024
+DEFAULT_MIN_HOST_INTERVAL = 1.0
+USER_AGENT = "AutoMarketerBot/1.0"
+
+Resolver = Callable[[str, int], Awaitable[list[str]]]
+
+REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+# code -> (status, message); messages name the host only, never the IP, path, query or body.
+_ERRORS = {
+    "invalid_url": (422, "Cannot fetch '{host}': the URL is not valid"),
+    "blocked_scheme": (422, "Cannot fetch '{host}': only http and https URLs are allowed"),
+    "blocked_address": (422, "Cannot fetch '{host}': it resolves to a non-public address"),
+    "dns_error": (502, "Cannot fetch '{host}': the host name did not resolve"),
+    "connection": (502, "Cannot fetch '{host}': the connection failed"),
+    "timeout": (502, "Cannot fetch '{host}': the request timed out"),
+    "too_many_redirects": (502, "Cannot fetch '{host}': more than 5 redirects"),
+    "too_large": (502, "Cannot fetch '{host}': the response is larger than allowed"),
+}
+
+
+class FetchError(AppError):
+    def __init__(self, code: str, host: str) -> None:
+        status, message = _ERRORS[code]
+        super().__init__(code, status, message.format(host=host), {"host": host})
+
+
+@dataclass(frozen=True)
+class FetchResponse:
+    url: str
+    status: int
+    headers: httpx.Headers
+    content: bytes
+
+
+def is_public_ip(ip: IPv4Address | IPv6Address) -> bool:
+    if isinstance(ip, IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif ip in NAT64:
+            ip = IPv4Address(int(ip) & 0xFFFFFFFF)
+    return ip.is_global and not ip.is_multicast
+
+
+async def _getaddrinfo(host: str, port: int) -> list[str]:
+    infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return list(dict.fromkeys(str(info[4][0]) for info in infos))
+
+
+def _parse(url: str, base: httpx.URL | None = None) -> tuple[httpx.URL, str]:
+    """Returns the URL and its (IDNA, lowercase) host; raises for a bad URL or scheme."""
+    try:
+        parsed = base.join(url) if base is not None else httpx.URL(url)
+    except httpx.InvalidURL:
+        raise FetchError("invalid_url", "") from None
+    host = parsed.raw_host.decode("ascii").lower()
+    if parsed.scheme not in ("http", "https"):
+        raise FetchError("blocked_scheme", host)
+    if not host:
+        raise FetchError("invalid_url", host)
+    return parsed, host
+
+
+class SafeHttpClient:
+    def __init__(
+        self,
+        *,
+        resolver: Resolver | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+        timeout: float = DEFAULT_TIMEOUT,
+        max_bytes: int = DEFAULT_MAX_BYTES,
+        min_host_interval: float = DEFAULT_MIN_HOST_INTERVAL,
+    ) -> None:
+        self._resolve = resolver or _getaddrinfo
+        self._timeout = timeout
+        self._max_bytes = max_bytes
+        self._interval = min_host_interval
+        # trust_env=False: an HTTP(S)_PROXY from the env would bypass the pinned IP.
+        self._client = httpx.AsyncClient(
+            transport=transport, follow_redirects=False, trust_env=False, timeout=timeout
+        )
+        # shortcut: per client instance, not shared across workers; move to Postgres if crawls run in parallel  # noqa: E501
+        self._host_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._host_last: dict[str, float] = {}
+
+    async def __aenter__(self) -> "SafeHttpClient":
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def get(
+        self,
+        url: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+        max_bytes: int | None = None,
+    ) -> FetchResponse:
+        cap = self._max_bytes if max_bytes is None else max_bytes
+        started = time.monotonic()
+        target, host = _parse(url)
+        redirects = 0
+        try:
+            async with asyncio.timeout(self._timeout):
+                while True:
+                    response = await self._send(target, host, headers)
+                    location = response.headers.get("location")
+                    if response.status_code not in REDIRECT_STATUSES or location is None:
+                        break
+                    await response.aclose()
+                    if redirects == MAX_REDIRECTS:
+                        raise FetchError("too_many_redirects", host)
+                    redirects += 1
+                    target, host = _parse(location, base=target)
+                content = await _read(response, cap, host)
+        except TimeoutError:
+            raise FetchError("timeout", host) from None
+        except httpx.TimeoutException:
+            raise FetchError("timeout", host) from None
+        except httpx.TransportError:
+            raise FetchError("connection", host) from None
+        log.info(
+            "http_fetch",
+            host=host,
+            status=response.status_code,
+            bytes=len(content),
+            redirects=redirects,
+            duration_ms=round((time.monotonic() - started) * 1000),
+        )
+        return FetchResponse(str(target), response.status_code, response.headers, content)
+
+    async def _send(
+        self, url: httpx.URL, host: str, headers: Mapping[str, str] | None
+    ) -> httpx.Response:
+        ip = await self._vet(host, url.port or (443 if url.scheme == "https" else 80))
+        await self._wait_turn(host)
+        sent = httpx.Headers({"User-Agent": USER_AGENT})
+        sent.update(headers or {})
+        sent["Host"] = url.netloc.decode("ascii")
+        request = self._client.build_request(
+            "GET",
+            url.copy_with(host=ip),
+            headers=sent,
+            extensions={"sni_hostname": host} if url.scheme == "https" else {},
+        )
+        return await self._client.send(request, stream=True)
+
+    async def _vet(self, host: str, port: int) -> str:
+        """Returns the IP to connect to; every address the host has must be public."""
+        try:
+            addresses = [ipaddress.ip_address(host)]
+        except ValueError:
+            try:
+                addresses = [ipaddress.ip_address(a) for a in await self._resolve(host, port)]
+            except socket.gaierror:
+                raise FetchError("dns_error", host) from None
+        if not addresses:
+            raise FetchError("dns_error", host)
+        if not all(is_public_ip(a) for a in addresses):
+            log.warning("ssrf_blocked", host=host, reason="address")
+            raise FetchError("blocked_address", host)
+        return str(addresses[0])
+
+    async def _wait_turn(self, host: str) -> None:
+        """Starts requests to one host at least min_host_interval apart, concurrent calls too."""
+        async with self._host_locks[host]:
+            last = self._host_last.get(host)
+            if last is not None:
+                await asyncio.sleep(max(0.0, last + self._interval - time.monotonic()))
+            self._host_last[host] = time.monotonic()
+
+
+async def _read(response: httpx.Response, cap: int, host: str) -> bytes:
+    """Reads the body, counting decoded bytes so a compressed bomb is caught too."""
+    try:
+        length = response.headers.get("content-length", "")
+        if length.isdigit() and int(length) > cap:
+            raise FetchError("too_large", host)
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in response.aiter_bytes():
+            size += len(chunk)
+            if size > cap:
+                raise FetchError("too_large", host)
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        await response.aclose()
