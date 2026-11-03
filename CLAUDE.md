@@ -85,6 +85,10 @@ make build       # docker build api + next build
   redirects, size/time caps, per-host rate); never import `httpx` or another HTTP client elsewhere
   in `app/`. Tests pass a fake `resolver` (hosts → public IPs such as `93.184.216.34`) and an
   `httpx.MockTransport`.
+- Crawling: crawlers identify as `AutoMarketerBot/1.0 (+PUBLIC_API_URL)` and check robots.txt with
+  `RobotFileParser.parse()` only (never `read()`/`set_url()`, which fetch outside `SafeHttpClient`).
+  Registrable domains come from the offline `TLDExtract(suffix_list_urls=(), cache_dir=None)`. Raw
+  crawl data lives in `crawl_pages` for 30 days.
 - Migrations: `cd apps/api && uv run alembic revision --autogenerate -m "<slug>"`, review the file,
   forward-only (new revisions keep the template's raising `downgrade()`).
 - Commits: short imperative one-liners, one per piece of work.
@@ -125,6 +129,8 @@ make build       # docker build api + next build
 - `apps/api/app/workers/queue.py` — job queue semantics (`JobQueue`, `JobContext`, `backoff_seconds`)
 - `apps/api/app/workers/runner.py` — the worker loop (`Worker`: claim, heartbeat, retry, graceful stop)
 - `apps/api/app/workers/handlers/` — job handlers by type (`HANDLERS`; `noop` is the reference)
+- `apps/api/app/services/brand_intake/crawl.py` — the crawler (`crawl`), raw page store (`store_pages`)
+  and 30-day purge (`purge_expired_pages`); `apps/api/app/workers/handlers/crawl.py` — the `crawl` job
 - `apps/api/app/services/strategy/verticals.yaml` — vertical guides
 
 ## Do not touch
