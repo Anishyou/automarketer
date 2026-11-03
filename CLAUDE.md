@@ -58,8 +58,14 @@ make build       # docker build api + next build
   `is_fallback=true`.
 - Authorization: every router outside `health`/`auth` declares
   `dependencies=[Depends(authorize(read=…, write=…))]` and gets the workspace from the `{workspace_id}`
-  path parameter. A new public route is added to `PUBLIC` in `tests/api/test_route_protection.py` in
-  the same PR. Never use `include_in_schema=False`.
+  path parameter; routes for a workspace-owned resource (`/v1/jobs/{job_id}`) get it from that row
+  through `authorize(..., resource=Job)` (unknown, foreign and malformed ids all give 404
+  `job_not_found`). A new public route is added to `PUBLIC` in `tests/api/test_route_protection.py`
+  in the same PR. Never use `include_in_schema=False`.
+- Jobs: enqueue with `JobQueue.enqueue(db, workspace_id=…, type=…, payload=…)` inside the caller's
+  transaction (it never commits); a job type is a handler in `app/workers/handlers/` registered in
+  `HANDLERS`. Handlers must be idempotent (NFR-R1), use `dedupe_key` for one-per-thing jobs, and
+  call `ctx.raise_if_cancelled()` between steps.
 - Logging: `log.info("event_name", key=value)` (structlog); never log secrets or payloads.
 - Migrations: `cd apps/api && uv run alembic revision --autogenerate -m "<slug>"`, review the file,
   forward-only (new revisions keep the template's raising `downgrade()`).
@@ -81,7 +87,9 @@ make build       # docker build api + next build
 - `apps/api/app/db/base.py` — `Base` (UUIDv7 ids, timestamps) and the `WorkspaceScoped` mixin
 - `apps/api/app/domain/` — models per aggregate; import new model modules in `app/domain/__init__.py`
 - `apps/api/app/providers/*/base.py` — provider interfaces
-- `apps/api/app/workers/queue.py` — job queue semantics
+- `apps/api/app/workers/queue.py` — job queue semantics (`JobQueue`, `JobContext`, `backoff_seconds`)
+- `apps/api/app/workers/runner.py` — the worker loop (`Worker`: claim, heartbeat, retry, graceful stop)
+- `apps/api/app/workers/handlers/` — job handlers by type (`HANDLERS`; `noop` is the reference)
 - `apps/api/app/services/strategy/verticals.yaml` — vertical guides
 
 ## Do not touch
