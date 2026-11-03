@@ -241,6 +241,75 @@ class TestFR_B1:
         assert seen == list(range(1, len(seen) + 1))
         assert len(seen) >= 2
 
+    async def test_fr_b1_5_hostile_link_page_stays_bounded_in_memory_and_time(self) -> None:
+        # ~150K unique `?N` links, each resolving to a ~2,000-char URL on a ~1,980-char base.
+        base = "/" + "p" * 1959
+        site = Site().add(base, b"".join(b"<a href=?%d>" % i for i in range(150_000))[:MIB2])
+        tracemalloc.start()
+        try:
+            started = time.monotonic()
+            result = await run(site, "https://example.com" + base)
+            elapsed = time.monotonic() - started
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert peak < 32 * 1024 * 1024
+        assert elapsed < 5
+        assert result.stopped == "page_limit"
+        assert len(site.page_requests()) == 15
+
+    async def test_fr_b1_6_distinct_origins_per_crawl_are_capped(self) -> None:
+        hosts = [f"s{i}.example.com" for i in range(1, 7)]
+        site = Site().add_html("/", *(f"https://{h}/a" for h in hosts))
+        for h in hosts:
+            site.add_html("/a", host=h)
+        result = await run(site)
+        assert len(page_hosts(site)) == 5  # the start origin plus 4
+        assert result.skipped["origin_limit"] == 2
+        assert len(result.pages) == 5
+
+    async def test_fr_b1_6_home_page_redirect_target_is_robots_checked(self) -> None:
+        site = Site().add("/", status=302, location="https://www.example.com/")
+        site.add_html("/", host="www.example.com")
+        site.robots("User-agent: *\nDisallow: /\n", host="www.example.com")
+        exc = await raises(site)
+        assert exc.code == "robots_disallowed"
+
+    async def test_fr_b1_6_redirect_into_a_disallowed_path_is_not_stored(self) -> None:
+        site = Site().add_html("/", "/go")
+        site.add("/go", status=302, location="/private/x")
+        site.add_html("/private/x", "/from-private")
+        site.robots("User-agent: *\nDisallow: /private\n")
+        result = await run(site)
+        assert stored(result) == ["https://example.com/"]
+        assert result.skipped["robots"] == 1
+        assert "/from-private" not in site.paths()
+
+    async def test_fr_b1_6_redirect_to_a_stored_page_counts_as_duplicate(self) -> None:
+        site = Site().add_html("/", "/a", "/b")
+        site.add_html("/a")
+        site.add("/b", status=302, location="/a")
+        result = await run(site)
+        assert stored(result) == ["https://example.com/", "https://example.com/a"]
+        assert result.skipped["duplicate"] == 1
+
+    async def test_fr_b1_4_sitemaps_stop_at_one_index_level_and_three_documents(self) -> None:
+        site = Site().add_html("/")
+        site.robots("Sitemap: https://example.com/map.xml\n")
+        site.add(
+            "/map.xml",
+            sitemapindex(*(f"https://example.com/s{i}.xml" for i in (1, 2, 3))),
+        )
+        site.add("/s1.xml", sitemapindex("https://example.com/nested.xml"))
+        site.add("/nested.xml", urlset("https://example.com/blog/n"))
+        site.add("/s2.xml", urlset("https://example.com/blog/2"))
+        site.add("/s3.xml", urlset("https://example.com/blog/3"))
+        for p in ("/blog/n", "/blog/2", "/blog/3"):
+            site.add_html(p)
+        result = await run(site)
+        assert [p for p in site.paths() if p.endswith(".xml")] == ["/map.xml", "/s1.xml", "/s2.xml"]
+        assert stored(result) == ["https://example.com/", "https://example.com/blog/2"]
+
 
 class TestNFR_C2:
     @pytest.mark.parametrize("agent", ["AutoMarketerBot", "*"])
@@ -354,6 +423,44 @@ class TestNFR_C2:
         assert time.monotonic() - started < 2.5
         assert 0 < result.skipped["robots"] < len(links)
         assert site.paths() == ["/robots.txt", "/", "/sitemap.xml"]
+
+    @pytest.mark.parametrize(
+        ("agent", "applies"),
+        [("AutoMarketerBot/1.0", True), ("automarketerbot", True), ("AutoMarketerBotX", False)],
+    )
+    async def test_nfr_c2_7_user_agent_line_matches_our_product_token(
+        self, agent: str, applies: bool
+    ) -> None:
+        site = Site().add_html("/", "/private/a", "/public")
+        site.add_html("/private/a")
+        site.add_html("/public")
+        site.robots(f"User-agent: *\nAllow: /\n\nUser-agent: {agent}\nDisallow: /private\n")
+        await run(site)
+        assert ("/private/a" in site.paths()) is not applies
+
+    async def test_nfr_c2_7_utf8_bom_does_not_hide_the_first_group(self) -> None:
+        site = Site().add_html("/", "/private/a", "/public")
+        site.add_html("/private/a")
+        site.add_html("/public")
+        site.robots("﻿User-agent: *\nDisallow: /private\n")  # encoded with the EF BB BF BOM
+        result = await run(site)
+        assert "/private/a" not in site.paths()
+        assert result.skipped["robots"] == 1
+
+    async def test_nfr_c2_7_5xx_or_unreachable_robots_on_another_host_blocks_it(self) -> None:
+        site = Site().add_html(
+            "/", "https://shop.example.com/a", "https://blog.example.com/b", "/about"
+        )
+        site.add_html("/about")
+        site.add_html("/a", host="shop.example.com")
+        site.add_html("/b", host="blog.example.com")
+        site.robots("down", host="shop.example.com", status=503)
+        site.unresolvable.add("blog.example.com")
+        result = await run(site)
+        assert site.paths("shop.example.com") == ["/robots.txt"]
+        assert site.paths("blog.example.com") == []
+        assert result.skipped["robots"] == 2
+        assert stored(result) == ["https://example.com/", "https://example.com/about"]
 
     async def test_nfr_c2_7_robots_is_requested_once_per_host(self) -> None:
         site = Site().add_html(
