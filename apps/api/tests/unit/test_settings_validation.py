@@ -7,7 +7,19 @@ import pytest
 from app.core.settings import Settings, get_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-ENV_VARS = ("LOG_LEVEL", "PROVIDERS", "CORS_ORIGINS", "DATABASE_URL")
+ENV_VARS = (
+    "LOG_LEVEL",
+    "PROVIDERS",
+    "CORS_ORIGINS",
+    "DATABASE_URL",
+    "STORAGE_BACKEND",
+    "STORAGE_LOCAL_ROOT",
+    "STORAGE_SIGNING_KEY",
+    "PUBLIC_API_URL",
+    "S3_BUCKET",
+    "S3_ENDPOINT_URL",
+    "S3_REGION",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -88,3 +100,37 @@ class TestFR_L1:
     def test_fr_l1_env_example_documents_cors_origins(self) -> None:
         text = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
         assert "CORS_ORIGINS=" in text
+
+
+class TestNFR_P4:
+    def test_nfr_p4_15_s3_backend_without_bucket_is_a_config_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("STORAGE_BACKEND", "s3")
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert "S3_BUCKET" in str(exc.value)
+
+    def test_nfr_p4_15_s3_backend_with_bucket_builds_s3_storage(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("STORAGE_BACKEND", "s3")
+        monkeypatch.setenv("S3_BUCKET", "b")
+        storage = importlib.import_module("app.providers.storage").build_storage(get_settings())
+        assert isinstance(storage, importlib.import_module("app.providers.storage.s3").S3Storage)
+
+    def test_nfr_p4_15_public_api_url_with_a_path_is_rejected_and_named(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PUBLIC_API_URL", "http://x/path")
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert "PUBLIC_API_URL" in str(exc.value)
+
+    def test_nfr_p4_15_unknown_storage_backend_is_rejected_and_named(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("STORAGE_BACKEND", "gcs")
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert "STORAGE_BACKEND" in str(exc.value)
