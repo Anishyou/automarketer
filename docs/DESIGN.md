@@ -321,10 +321,32 @@ buttons.
 ## App shell
 
 `apps/web/components/shell/AppShell` is the frame every signed-in screen sits in. It takes its
-data as props (`user`, `workspaces`, `brands`, `basePath`, `children`) and never imports from
-`mocks/`; the prototype passes fixtures, V0-10 passes API data and `basePath=""`. It needs at least
-one brand. Each brand may carry `logo` and `colour` (optional, additive) for its BrandMark. It
-mounts the Tooltip provider and the Toast provider and viewport once.
+data as props (`user`, `workspaces`, `brands`, `basePath`, optional `onSignOut`, `children`) and
+never imports from `mocks/`; the prototype passes fixtures, the real app (`app/(app)/`) passes API
+data and `basePath=""`. `user.name` is optional: without it the account menu shows only the email
+and the avatar uses the email's initial. With no brands (every real user until the brand API
+ships) the brand switcher is not rendered and Calendar, Assets and Analytics link to
+`{basePath}/brands`. Each brand may carry `logo` and `colour` (optional, additive) for its
+BrandMark. It mounts the Tooltip provider and the Toast provider and viewport once.
+
+#### Real app
+
+- `/auth`: the Auth screen below on the API, without the invite view, "Reset attempts" or the
+  Prototype states pill. Server answers: wrong password (login 401, or 422 for a too-short
+  password) shows the mismatch banner; 429 shows "Too many attempts" counting down from
+  `Retry-After`; signup 409 shows the existing-account field error; a network failure or 5xx shows
+  Banner danger "Something went wrong" / "Check your connection and try again." with the fields
+  kept. Sign in goes to `/brands`, sign up to `/onboarding`.
+- Session gate (`app/(app)/layout.tsx`, `GET /v1/me`): while loading, an empty page container with
+  `aria-busy="true"` and a visually hidden "Loading"; a 401 goes to `/auth`; any other failure
+  shows Banner danger "Couldn't load your account" / "Check your connection and try again." with
+  "Try again".
+- Not built yet (any app route a later job has not built): the Not designed yet layout with the h1
+  "This screen isn't built yet" and no button; the shell nav is the way on. Title "Not built yet ·
+  AutoMarketer".
+- Error boundary (`app/error.tsx`, and `app/(app)/error.tsx` inside the shell): Banner danger "This
+  page didn't load" / "Something went wrong on our side. Try again, or come back later." with "Try
+  again". It never shows the error's text.
 
 ### Regions
 
@@ -384,7 +406,10 @@ theme. Blocked storage (private mode) still applies the choice until reload, wit
 ### Account menu
 
 Icon button "Account" (user avatar). The menu shows the user name and email, then Settings
-(`{basePath}/settings`) and Sign out (`{basePath}/auth` in the prototype; V0-10 signs out).
+(`{basePath}/settings`) and Sign out. In the prototype Sign out is a link to `{basePath}/auth`. In
+the real app it calls `onSignOut`: `POST /v1/auth/logout`, then (on 204 or 401) the query cache
+is cleared and the user goes to `/auth`; on a network failure or 5xx a Toast error "Couldn't sign
+you out" / "Check your connection and try again." shows and the user stays in the shell.
 
 ## Accessibility
 
