@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/ban-ts-comment */
 // @vitest-environment node
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -39,8 +38,7 @@ describe("FR-M4 generated client", () => {
       seen.push({ url: req.url, credentials: init?.credentials ?? req.credentials });
       return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
     });
-    // @ts-ignore module is built by this job
-    const mod = await import("./client");
+    const mod: Record<string, unknown> = await import("./client");
     const client = (mod.client ?? mod.api ?? mod.default) as {
       GET: (p: string) => Promise<unknown>;
     };
