@@ -3,9 +3,10 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient, Response
-from sqlalchemy import text
+from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.base import Base
 from tests.api.test_route_protection import MUTATING, PUBLIC, SESSION_ONLY, operations
 from tests.helpers import SignIn, make_app, queue_cls
 
@@ -24,11 +25,11 @@ def as_(token: str) -> dict[str, str]:
     return {"Cookie": f"am_session={token}"}
 
 
-def fill(path: str, workspace_id: Any, job_id: Any = None) -> str:
-    """Real workspace and job ids where the path asks for them, random UUIDs elsewhere."""
-    out = path.replace("{workspace_id}", str(workspace_id))
-    if job_id is not None:
-        out = out.replace("{job_id}", str(job_id))
+def fill(path: str, ids: dict[str, Any]) -> str:
+    """Real ids where the path names them (`ids`), random UUIDs elsewhere."""
+    out = path
+    for name, value in ids.items():
+        out = out.replace("{" + name + "}", str(value))
     while "{" in out:
         out = out[: out.index("{")] + str(uuid.uuid4()) + out[out.index("}") + 1 :]
     return out
@@ -44,21 +45,44 @@ async def name_of(db: AsyncSession, ws_id: Any) -> str:
     return str(row.scalar_one())
 
 
-async def row_of(db: AsyncSession, ws_id: Any) -> Any:
-    return (await db.execute(text("select * from workspaces where id = :i"), {"i": ws_id})).one()
+async def row_of(db: AsyncSession, table: str, row_id: Any) -> Any:
+    t = Base.metadata.tables[table]
+    return (await db.execute(select(t).where(t.c.id == row_id))).one()
 
 
-async def job_row(db: AsyncSession, job_id: Any) -> Any:
-    return (await db.execute(text("select * from jobs where id = :i"), {"i": job_id})).one()
+async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[dict[str, Any], str]:
+    """(the path's real ids, the table of the row the operation targets and must leave unchanged,
+    whose id is ids[<singular>_id]). A path with {job_id}, {asset_id} or {brand_id} is aimed at a
+    real row of that kind in `workspace`; every other path at the workspace row itself."""
+    ids: dict[str, Any] = {"workspace_id": workspace.id}
+    if "{job_id}" in path:
+        ids["job_id"] = (await queue_cls().enqueue(db, workspace_id=workspace.id, type="noop")).id
+        return ids, "jobs"
+    if "{brand_id}" not in path and "{asset_id}" not in path:
+        return ids, "workspaces"
+    ids["brand_id"] = uuid.uuid4()
+    await db.execute(
+        insert(Base.metadata.tables["brands"]).values(id=ids["brand_id"], workspace_id=workspace.id)
+    )
+    if "{asset_id}" not in path:
+        return ids, "brands"
+    ids["asset_id"] = uuid.uuid4()
+    values = {"variant": "original", "type": "image", "source": "uploaded", "name": "a"}
+    await db.execute(
+        insert(Base.metadata.tables["assets"]).values(
+            id=ids["asset_id"],
+            workspace_id=workspace.id,
+            brand_id=ids["brand_id"],
+            ext="png",
+            size_bytes=1,
+            **values,
+        )
+    )
+    return ids, "assets"
 
 
-async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[Any, Any]:
-    """(job id or None, the row the operation must leave unchanged). A path with {job_id} is
-    aimed at a real job in `workspace`; every other path at the workspace row itself."""
-    if "{job_id}" not in path:
-        return None, await row_of(db, workspace.id)
-    job = await queue_cls().enqueue(db, workspace_id=workspace.id, type="noop")
-    return job.id, await job_row(db, job.id)
+def id_of(ids: dict[str, Any], table: str) -> Any:
+    return ids[table.removesuffix("s") + "_id"]
 
 
 class TestFR_A3:
@@ -163,14 +187,14 @@ class TestFR_A3:
         sign_in: SignIn,
     ) -> None:
         assert method != "NONE", "no mutating workspace-scoped operation in the OpenAPI schema"
-        job_id, before = await target_of(db_session, workspace, path)
+        ids, table = await target_of(db_session, workspace, path)
+        before = await row_of(db_session, table, id_of(ids, table))
         response = await auth_client.request(
-            method, fill(path, workspace.id, job_id), json={}, headers=as_(await sign_in("viewer"))
+            method, fill(path, ids), json={}, headers=as_(await sign_in("viewer"))
         )
         assert response.status_code == 403
         assert err(response)["code"] == "forbidden"
-        after = await (job_row(db_session, job_id) if job_id else row_of(db_session, workspace.id))
-        assert after == before
+        assert await row_of(db_session, table, id_of(ids, table)) == before
 
 
 class TestNFR_S1:
@@ -194,9 +218,9 @@ class TestNFR_S1:
     ) -> None:
         assert method != "NONE", "no workspace-scoped operation in the OpenAPI schema"
         body: dict[str, Any] | None = {} if method in MUTATING else None
-        job_id, _ = await target_of(db_session, workspace, path)
+        ids, table = await target_of(db_session, workspace, path)
         response = await auth_client.request(
-            method, fill(path, workspace.id, job_id), headers=as_(await sign_in(None)), json=body
+            method, fill(path, ids), headers=as_(await sign_in(None)), json=body
         )
         assert response.status_code == 404
-        assert err(response)["code"] == ("job_not_found" if job_id else "workspace_not_found")
+        assert err(response)["code"] == table.removesuffix("s") + "_not_found"
