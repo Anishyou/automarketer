@@ -6,6 +6,7 @@ bot's user agent. All fetches go through SafeHttpClient.
 """
 
 import asyncio
+import codecs
 import time
 import uuid
 import xml.etree.ElementTree as ET  # noqa: S405  (safe on 3.12's expat, see _sitemap_urls)
@@ -39,6 +40,12 @@ ROBOTS_MAX_BYTES = 512 * 1024
 ROBOTS_AGENT = "AutoMarketerBot"
 DISALLOW_ALL = "User-agent: *\nDisallow: /"
 HTML_TYPES = {"text/html", "application/xhtml+xml"}
+# codecs.lookup() names of the web text encodings a page may declare; all decode in linear time.
+WEB_CHARSETS = {
+    "utf-8", "utf-16", "utf-16-le", "utf-16-be", "ascii", "shift_jis", "euc_jp", "euc_kr",
+    "gb18030", "gbk", "gb2312", "big5",
+}  # fmt: skip
+WEB_CHARSET_FAMILIES = ("iso8859-", "cp125", "koi8-")
 RAW_PAGE_RETENTION = timedelta(days=30)
 
 # The bundled Public Suffix List snapshot: no download and no disk cache.
@@ -120,13 +127,17 @@ class _Hrefs(HTMLParser):
 
 
 def _text(page: FetchResponse) -> str:
-    """The page decoded with its Content-Type charset, else UTF-8."""
+    """The page decoded with its Content-Type charset when that is a web text encoding, else
+    UTF-8. The site picks the name, and some codecs are quadratic (punycode) or raise (idna)."""
     message = Message()
     message["content-type"] = page.headers.get("content-type", "")
     try:
-        return page.content.decode(message.get_content_charset() or "utf-8", "replace")
-    except LookupError:  # an unknown charset name
-        return page.content.decode("utf-8", "replace")
+        name = codecs.lookup(message.get_content_charset() or "utf-8").name
+    except LookupError:
+        name = "utf-8"
+    if name not in WEB_CHARSETS and not name.startswith(WEB_CHARSET_FAMILIES):
+        name = "utf-8"
+    return page.content.decode(name, "replace")
 
 
 def _sitemap_urls(content: bytes) -> tuple[str, list[str]]:
