@@ -155,7 +155,7 @@ def _text(page: FetchResponse) -> str:
     message["content-type"] = page.headers.get("content-type", "")
     try:
         name = codecs.lookup(message.get_content_charset() or "utf-8").name
-    except LookupError:
+    except (LookupError, ValueError):  # ValueError: a NUL from RFC 2231 percent-decoding
         name = "utf-8"
     if name not in WEB_CHARSETS and not name.startswith(WEB_CHARSET_FAMILIES):
         name = "utf-8"
