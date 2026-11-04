@@ -10,6 +10,9 @@ COPY apps/api/ ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev
 
 FROM python:3.12-slim-bookworm AS runtime
+# ffprobe verifies rendered videos (FR-F1). A static binary, pinned by digest: Debian's ffmpeg
+# package would add ~650 MB of codec libraries. ffmpeg itself comes from the imageio-ffmpeg wheel.
+COPY --from=mwader/static-ffmpeg:7.1.1@sha256:11a44711684c0b9f754c047dcd64235b8b52deab251bd0e0a86f22faa160749c /ffprobe /usr/local/bin/ffprobe
 RUN useradd --create-home --uid 10001 app
 WORKDIR /app
 COPY --from=builder --chown=app:app /app /app

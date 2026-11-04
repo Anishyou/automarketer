@@ -30,6 +30,7 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: make setup
       - run: make migrate
       - run: make lint
