@@ -124,7 +124,7 @@ def focal_point(img: Image.Image) -> tuple[float, float]:
     edges = grey.filter(ImageFilter.FIND_EDGES).crop(border)
     w = edges.width
     total = sx = sy = 0
-    for i, v in enumerate(edges.get_flattened_data()):
+    for i, v in enumerate(edges.tobytes()):  # mode L: one byte per pixel
         if v:
             total += v
             sx += v * (i % w)
@@ -141,8 +141,9 @@ def dominant_colours(img: Image.Image) -> list[str]:
     small.thumbnail((64, 64), Image.Resampling.NEAREST)  # NEAREST: no blended edge colours
     quantised = small.quantize(5)
     palette = quantised.getpalette() or []
-    counts = sorted(quantised.getcolors() or [], reverse=True)
-    return ["#{:02x}{:02x}{:02x}".format(*palette[3 * i : 3 * i + 3]) for _, i in counts]
+    counts = quantised.histogram()  # pixels per palette index
+    used = sorted((i for i, n in enumerate(counts) if n), key=lambda i: -counts[i])
+    return ["#{:02x}{:02x}{:02x}".format(*palette[3 * i : 3 * i + 3]) for i in used]
 
 
 def crop_box(

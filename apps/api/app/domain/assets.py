@@ -24,7 +24,8 @@ class Asset(WorkspaceScoped, Base):
         ForeignKey("brands.id", ondelete="CASCADE"), index=True
     )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("assets.id"), index=True)
-    variant: Mapped[str] = mapped_column(String(16))  # original | thumbnail | 1:1 | 4:5 | 9:16 | 16:9
+    # original | thumbnail | 1:1 | 4:5 | 9:16 | 16:9
+    variant: Mapped[str] = mapped_column(String(16))
     type: Mapped[str] = mapped_column(String(16))  # image | logo | video | font
     source: Mapped[str] = mapped_column(String(16))  # uploaded | crawled
     name: Mapped[str] = mapped_column(String(255))  # a label only, never part of a key (NFR-S2)
@@ -38,7 +39,9 @@ class Asset(WorkspaceScoped, Base):
     tags: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     alt_text: Mapped[str] = mapped_column(Text, server_default="")
     origin_url: Mapped[str | None] = mapped_column(String(2048))
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
     rights_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rights_confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
