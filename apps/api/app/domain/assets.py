@@ -1,0 +1,46 @@
+import uuid
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base, WorkspaceScoped
+
+
+class Asset(WorkspaceScoped, Base):
+    """One stored file (FR-C1..C5): an original, or a derived rendition linked by parent_id. Each
+    row has its own storage key, asset_key(workspace_id, brand_id, id, ext)."""
+
+    __tablename__ = "assets"
+    __table_args__ = (
+        # FR-C2: a crawled image becomes an asset only once someone confirmed the rights.
+        CheckConstraint(
+            "source <> 'crawled' OR rights_confirmed_at IS NOT NULL", name="crawled_rights"
+        ),
+    )
+
+    brand_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("brands.id", ondelete="CASCADE"), index=True
+    )
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("assets.id"), index=True)
+    variant: Mapped[str] = mapped_column(String(16))  # original | thumbnail | 1:1 | 4:5 | 9:16 | 16:9
+    type: Mapped[str] = mapped_column(String(16))  # image | logo | video | font
+    source: Mapped[str] = mapped_column(String(16))  # uploaded | crawled
+    name: Mapped[str] = mapped_column(String(255))  # a label only, never part of a key (NFR-S2)
+    ext: Mapped[str] = mapped_column(String(8))  # a key in storage.keys.CONTENT_TYPES
+    size_bytes: Mapped[int]
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    colours: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    focal_x: Mapped[float | None]
+    focal_y: Mapped[float | None]
+    tags: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    alt_text: Mapped[str] = mapped_column(Text, server_default="")
+    origin_url: Mapped[str | None] = mapped_column(String(2048))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    rights_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rights_confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
