@@ -28,3 +28,13 @@ class TestFR_B8:
         assert found[0].down_revision == "73ca81a9482c"
         with pytest.raises(NotImplementedError):
             found[0].module.downgrade()
+
+
+class TestFR_B3:
+    def test_fr_b3_15_crawl_pages_extraction_revision_exists_and_downgrade_raises(self) -> None:
+        revisions = list(ScriptDirectory.from_config(alembic_config()).walk_revisions())
+        found = [r for r in revisions if str(r.path).endswith("_crawl_pages_extraction.py")]
+        assert len(found) == 1
+        assert found[0].down_revision == "eaca228b71d6"
+        with pytest.raises(NotImplementedError):
+            found[0].module.downgrade()

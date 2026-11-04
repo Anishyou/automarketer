@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.safe_http import FetchError, FetchResponse, SafeHttpClient
-from app.domain.brands import CrawlPage
+from app.domain.brands import CrawlPage, PageExtraction
 from app.services.brand_intake.robots import Robots
 
 MAX_PAGES = 15
@@ -69,6 +69,7 @@ class CrawlResult:
     fetched: int  # page requests, whatever their outcome
     skipped: Counter[str] = field(default_factory=Counter)
     stopped: str = "done"  # done | page_limit | time_limit
+    robots: dict[str, Robots] = field(default_factory=dict)  # parsed robots.txt per origin
 
 
 class _OutOfTime(Exception):
@@ -89,13 +90,14 @@ def homepage_unavailable(host: str) -> AppError:
     )
 
 
-def _site(host: str) -> str:
+def site_of(host: str) -> str:
     """The registrable domain; the host itself for an IP or a host without a public suffix."""
     return _extract(host).top_domain_under_public_suffix or host
 
 
-def _same_site(base: str, href: str, site: str) -> str | None:
-    """`href` resolved against `base`, without its fragment, if it is an http(s) URL on `site`."""
+def absolute_url(base: str, href: str) -> str | None:
+    """`href` resolved against `base`, without its fragment, if it is an http(s) URL of at most
+    MAX_URL_LENGTH characters."""
     try:
         url = urldefrag(urljoin(base, href.strip())).url
         parts = urlsplit(url)
@@ -103,16 +105,26 @@ def _same_site(base: str, href: str, site: str) -> str | None:
         return None
     if parts.scheme not in ("http", "https") or len(url) > MAX_URL_LENGTH or not parts.hostname:
         return None
-    return url if _site(parts.hostname) == site else None
+    return url
 
 
-def _origin(url: str) -> str:
+def _same_site(base: str, href: str, site: str) -> str | None:
+    """`href` resolved against `base`, without its fragment, if it is an http(s) URL on `site`."""
+    url = absolute_url(base, href)
+    return url if url is not None and site_of(urlsplit(url).hostname or "") == site else None
+
+
+def origin_of(url: str) -> str:
     parts = urlsplit(url)
     return f"{parts.scheme}://{parts.netloc}"
 
 
+def media_type(content_type: str) -> str:
+    return content_type.split(";")[0].strip().lower()
+
+
 def _is_html(response: FetchResponse) -> bool:
-    media = response.headers.get("content-type", "").split(";")[0].strip().lower()
+    media = media_type(response.headers.get("content-type", ""))
     return response.status == 200 and media in HTML_TYPES
 
 
@@ -149,18 +161,18 @@ class _Hrefs(HTMLParser):
         self.events += 1
 
 
-def _text(page: FetchResponse) -> str:
+def decode_html(content_type: str, content: bytes) -> str:
     """The page decoded with its Content-Type charset when that is a web text encoding, else
     UTF-8. The site picks the name, and some codecs are quadratic (punycode) or raise (idna)."""
     message = Message()
-    message["content-type"] = page.headers.get("content-type", "")
+    message["content-type"] = content_type
     try:
         name = codecs.lookup(message.get_content_charset() or "utf-8").name
     except (LookupError, ValueError):  # ValueError: a NUL from RFC 2231 percent-decoding
         name = "utf-8"
     if name not in WEB_CHARSETS and not name.startswith(WEB_CHARSET_FAMILIES):
         name = "utf-8"
-    return page.content.decode(name, "replace")
+    return content.decode(name, "replace")
 
 
 class _Locs:
@@ -225,6 +237,27 @@ def _local(name: str) -> str:
     return name.rsplit(":", 1)[-1]  # without the namespace prefix
 
 
+async def fetch_robots(
+    client: SafeHttpClient, origin: str, *, user_agent: str, required: bool = False
+) -> Robots:
+    """robots.txt for an origin (RFC 9309): 2xx is parsed, 4xx allows everything, any other
+    status disallows everything, and so does a fetch error unless `required` (then it raises)."""
+    try:
+        response = await client.get(
+            f"{origin}/robots.txt", headers={"User-Agent": user_agent}, max_bytes=ROBOTS_MAX_BYTES
+        )
+    except FetchError:
+        if required:
+            raise
+        text = DISALLOW_ALL
+    else:
+        if 200 <= response.status < 300:
+            text = response.content.decode("utf-8-sig", "replace")  # a BOM would hide line 1
+        else:
+            text = "" if 400 <= response.status < 500 else DISALLOW_ALL
+    return Robots(text, ROBOTS_AGENT)
+
+
 async def crawl(
     client: SafeHttpClient,
     start_url: str,
@@ -239,42 +272,34 @@ async def crawl(
     deadline = time.monotonic() + max_seconds
     headers = {"User-Agent": user_agent}
     start_host = urlsplit(start_url).hostname or ""
-    start_origin = _origin(start_url)
-    robots: dict[str, Robots] = {}
+    start_origin = origin_of(start_url)
     result = CrawlResult(pages=[], fetched=0)
+    robots = result.robots
 
     def check_time() -> None:
         if time.monotonic() >= deadline:
             raise _OutOfTime
 
-    async def get(url: str, max_bytes: int | None = None) -> FetchResponse:
+    async def get(url: str) -> FetchResponse:
         check_time()
-        return await client.get(url, headers=headers, max_bytes=max_bytes)
+        return await client.get(url, headers=headers)
 
     async def rules(origin: str) -> Robots:
         """robots.txt for an origin, fetched the first time it is seen (RFC 9309)."""
-        if origin in robots:
-            return robots[origin]
-        try:
-            response = await get(f"{origin}/robots.txt", ROBOTS_MAX_BYTES)
-        except FetchError:
-            if origin == start_origin:
-                raise  # the site is unreachable
-            text = DISALLOW_ALL
-        else:
-            if 200 <= response.status < 300:
-                text = response.content.decode("utf-8-sig", "replace")  # a BOM would hide line 1
-            else:  # 4xx: no rules, so everything is allowed; 5xx and the rest: nothing is
-                text = "" if 400 <= response.status < 500 else DISALLOW_ALL
-        robots[origin] = Robots(text, ROBOTS_AGENT)
+        if origin not in robots:
+            check_time()
+            # A fetch error on the start origin is raised: the site is unreachable.
+            robots[origin] = await fetch_robots(
+                client, origin, user_agent=user_agent, required=origin == start_origin
+            )
         return robots[origin]
 
     async def allowed(url: str) -> bool:
-        return (await rules(_origin(url))).allowed(url)
+        return (await rules(origin_of(url))).allowed(url)
 
     def origin_over_cap(url: str) -> bool:
         """A new origin past MAX_ORIGINS: wildcard DNS must not mean one robots fetch per host."""
-        return _origin(url) not in robots and len(robots) >= MAX_ORIGINS
+        return origin_of(url) not in robots and len(robots) >= MAX_ORIGINS
 
     async def sitemap_entries(site: str, budget: int) -> list[str | None]:
         """At most `budget` <loc> URLs from the start host's sitemaps, one <sitemapindex> level
@@ -320,7 +345,7 @@ async def crawl(
             raise robots_disallowed(start_host)
         if not _is_html(home):
             raise homepage_unavailable(start_host)
-        site = _site(urlsplit(home.url).hostname or start_host)
+        site = site_of(urlsplit(home.url).hostname or start_host)
         stored: set[str] = set()
         seen = {urldefrag(start_url).url}
         frontier: deque[str] = deque()
@@ -330,7 +355,8 @@ async def crawl(
             content_type = page.headers.get("content-type", "")[:255]
             result.pages.append(CrawledPage(page.url, page.status, content_type, page.content))
             stored.add(urldefrag(page.url).url)
-            parser, text, read = _Hrefs(), _text(page), 0
+            parser, read = _Hrefs(), 0
+            text = decode_html(page.headers.get("content-type", ""), page.content)
             for start in range(0, len(text), LINK_CHUNK):
                 parser.feed(text[start : start + LINK_CHUNK])
                 hrefs, parser.found = parser.found[: MAX_HREFS_PER_PAGE - read], []
@@ -406,8 +432,10 @@ async def store_pages(
     brand_id: uuid.UUID,
     job_id: uuid.UUID,
     pages: list[CrawledPage],
+    extractions: list[PageExtraction],
 ) -> None:
-    """Replaces the job's stored pages in one transaction, so a rerun leaves one set (NFR-R1)."""
+    """Replaces the job's stored pages, each with its extraction, in one transaction, so a rerun
+    leaves one set (NFR-R1)."""
     await db.execute(delete(CrawlPage).where(CrawlPage.job_id == job_id))
     db.add_all(
         CrawlPage(
@@ -419,8 +447,9 @@ async def store_pages(
             status_code=page.status_code,
             content_type=page.content_type,
             content=page.content,
+            extraction=extraction.model_dump(mode="json"),
         )
-        for i, page in enumerate(pages)
+        for i, (page, extraction) in enumerate(zip(pages, extractions, strict=True))
     )
     await db.commit()
 
