@@ -1,13 +1,14 @@
 import importlib
 import io
 import json
+import struct
 import time
 import tracemalloc
 from collections.abc import Callable
 from typing import Any
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageFile
 
 from tests.fixtures.crawl_site import Site
 
@@ -341,6 +342,26 @@ class TestFR_B3:
         out = await colours(site, '<img src="/logo.png" alt="logo">')
         assert out == []
         assert time.monotonic() - started < 1
+
+    async def test_fr_b3_12_oversized_ico_frame_is_never_decoded(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Pillow's ICO reader decodes the embedded frame inside Image.open, before the pixel cap.
+        loads: list[tuple[int, int]] = []
+        load = ImageFile.ImageFile.load
+
+        def spy(img: Any) -> Any:
+            loads.append(img.size)
+            return load(img)
+
+        monkeypatch.setattr(ImageFile.ImageFile, "load", spy)
+        frame = png(0, (5000, 5000), "1")
+        entry = struct.pack("<BBBBHHII", 0, 0, 0, 0, 1, 32, len(frame), 22)
+        ico = struct.pack("<HHH", 0, 1, 1) + entry + frame
+        site = Site().add("/favicon.ico", ico, content_type="image/x-icon")
+        out = await colours(site, '<link rel="icon" href="/favicon.ico">')
+        assert out == []
+        assert loads == []
 
     async def test_fr_b3_12_at_most_three_image_requests(self) -> None:
         site = Site()

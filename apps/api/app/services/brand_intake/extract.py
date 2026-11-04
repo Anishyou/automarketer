@@ -68,11 +68,9 @@ MAX_LANGUAGE = 35
 LOGO_FETCHES = 2
 HERO_FETCHES = 1
 MAX_ROBOTS_FETCHES = 3  # robots.txt of origins the crawl did not read, per colour step
-IMAGE_TYPES = {
-    "image/png", "image/jpeg", "image/gif", "image/webp", "image/x-icon",
-    "image/vnd.microsoft.icon",
-}  # fmt: skip
-IMAGE_FORMATS = ["PNG", "JPEG", "GIF", "WEBP", "ICO"]
+# No ICO: Pillow decodes an ICO's embedded frame inside Image.open, before the pixel cap holds.
+IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+IMAGE_FORMATS = ["PNG", "JPEG", "GIF", "WEBP"]
 MAX_IMAGE_PIXELS = 16_000_000
 PALETTE_SIZE = 64  # images are reduced to at most this many pixels a side
 PALETTE_COLOURS = 5
