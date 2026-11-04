@@ -146,6 +146,9 @@ class TestFR_A3:
     def test_fr_a3_7_parameter_list_includes_patch_workspace(self) -> None:
         assert ("PATCH", "/v1/workspaces/{workspace_id}") in WRITES
 
+    def test_fr_b1_3_parameter_list_includes_create_brand(self) -> None:
+        assert ("POST", "/v1/workspaces/{workspace_id}/brands") in WRITES
+
     def test_fr_a3_7_parameter_list_includes_job_cancel(self) -> None:
         assert ("POST", "/v1/jobs/{job_id}/cancel") in WRITES
 

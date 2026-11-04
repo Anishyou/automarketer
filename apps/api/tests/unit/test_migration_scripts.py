@@ -18,3 +18,13 @@ class TestNFR_R8:
     def test_nfr_r8_13_template_downgrade_raises(self) -> None:
         mako = (API_ROOT / "alembic" / "script.py.mako").read_text(encoding="utf-8")
         assert "raise NotImplementedError" in mako
+
+
+class TestFR_B8:
+    def test_fr_b8_19_brands_crawl_pages_revision_exists_and_downgrade_raises(self) -> None:
+        revisions = list(ScriptDirectory.from_config(alembic_config()).walk_revisions())
+        found = [r for r in revisions if str(r.path).endswith("_brands_crawl_pages.py")]
+        assert len(found) == 1
+        assert found[0].down_revision == "73ca81a9482c"
+        with pytest.raises(NotImplementedError):
+            found[0].module.downgrade()

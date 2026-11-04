@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
 
-from app.api import auth, health, jobs, metrics, storage, workspaces
+from app.api import auth, brands, health, jobs, metrics, storage, workspaces
 from app.core.errors import (
     AppError,
     app_error_handler,
@@ -67,6 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(workspaces.router)
     app.include_router(jobs.router)
+    app.include_router(brands.router)
     if settings.storage_backend == "local":
         app.include_router(storage.router)
     return app

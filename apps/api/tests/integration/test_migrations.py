@@ -46,6 +46,8 @@ class TestNFR_R8:
                             "rate_limits",
                             "jobs",
                             "usage_records",
+                            "brands",
+                            "crawl_pages",
                         ):
                             found = await conn.execute(
                                 text("SELECT to_regclass(:t)"), {"t": f"public.{table}"}
