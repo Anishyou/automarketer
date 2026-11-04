@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.safe_http import SafeHttpClient
 from app.providers.storage.keys import KEY_RE, asset_key
 from tests.fixtures.crawl_site import Site
 from tests.helpers import SignIn, as_, client_for, make_app
@@ -206,6 +207,25 @@ class TestFR_C1:
         assert not re.search(r"[\x00-\x1f\x7f]", body["name"])
         assert {p.name for p in env.root.iterdir()} <= {"ws"}
 
+    async def test_fr_c1_6_failed_put_removes_written_objects(
+        self, env: Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        storage = env.app.state.storage
+        real_put, calls = storage.put, 0
+
+        async def flaky_put(key: str, data: bytes) -> None:
+            nonlocal calls
+            calls += 1
+            if calls == 3:
+                raise OSError("disk full")
+            await real_put(key, data)
+
+        monkeypatch.setattr(storage, "put", flaky_put)
+        with pytest.raises(OSError):
+            await env.upload(jpeg(400, 400))
+        assert calls == 3
+        assert not [p for p in env.root.rglob("*") if p.is_file()]
+
 
 class TestFR_C3:
     async def test_fr_c3_6_derived_set_for_a_photo(self, env: Env) -> None:
@@ -325,7 +345,10 @@ class TestFR_C2:
             return ["10.0.0.1"]
 
         env.app.dependency_overrides[importlib.import_module("app.api.assets").get_http_client] = (
-            lambda: env.site.client(resolver=private)
+            # Site.client() fixes the resolver, so the client is built here with the private one.
+            lambda: SafeHttpClient(
+                resolver=private, transport=httpx.MockTransport(env.site._handle)
+            )
         )
         r = await self.crawled(env, "https://internal.example/a.png", rights_confirmed=True)
         assert (r.status_code, r.json()["error"]["code"]) == (422, "blocked_address")
