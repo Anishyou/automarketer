@@ -259,18 +259,11 @@ class TestFR_B1:
         # ~150K unique `?N` links, each resolving to a ~2,000-char URL on a ~1,980-char base.
         base = "/" + "p" * 1959
         site = Site().add(base, b"".join(b"<a href=?%d>" % i for i in range(150_000))[:MIB2])
-        tracemalloc.start()
-        try:
-            started = time.monotonic()
-            result = await run(site, "https://example.com" + base)
-            elapsed = time.monotonic() - started
-            peak = tracemalloc.get_traced_memory()[1]
-        finally:
-            tracemalloc.stop()
+        result, elapsed, peak = await bounded(site, "https://example.com" + base)
         assert peak < 32 * 1024 * 1024
         assert elapsed < 5
         assert result.stopped == "page_limit"
-        assert len(site.page_requests()) == 15
+        assert result.fetched == 15  # bounded() crawls twice, so count from the result
 
     @pytest.mark.parametrize(
         "body",
@@ -282,7 +275,8 @@ class TestFR_B1:
         site = Site().add(base, body[:MIB2])
         result, elapsed, peak = await bounded(site, "https://example.com" + base)
         assert peak < 32 * 1024 * 1024
-        assert elapsed < 2  # untraced: about 0.3 s capped, 3-5 s if the whole page is parsed
+        # Untraced, the capped page takes under 1 s even under coverage; uncapped takes 4-5 s.
+        assert elapsed < 3
         assert stored(result) == ["https://example.com" + base]
 
     async def test_fr_b1_4_hostile_sitemaps_stay_bounded(self) -> None:
@@ -452,13 +446,14 @@ class TestNFR_C2:
         agents = "".join(f"User-agent: a{i}\n" for i in range(10_000))
         rules = "".join(f"Disallow: /x{i}\n" for i in range(10_000))
         text = agents + "User-agent: *\n" + rules  # about 300 KB, one group naming 10,001 agents
+        started = time.monotonic()  # untraced: tracemalloc slows Python code several times
+        parsed = robots.Robots(text, "AutoMarketerBot")
+        assert not parsed.allowed("https://example.com/x9999")
+        assert parsed.allowed("https://example.com/y")
+        elapsed = time.monotonic() - started
         tracemalloc.start()
         try:
-            started = time.monotonic()
-            parsed = robots.Robots(text, "AutoMarketerBot")
-            assert not parsed.allowed("https://example.com/x9999")
-            assert parsed.allowed("https://example.com/y")
-            elapsed = time.monotonic() - started
+            robots.Robots(text, "AutoMarketerBot").allowed("https://example.com/x9999")
             peak = tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()
