@@ -1,7 +1,7 @@
 """assets
 
 Revision ID: 66b653f813fe
-Revises: eaca228b71d6
+Revises: 33d833752b55
 Create Date: 2026-11-04 19:12:53.499950
 
 """
@@ -13,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = '66b653f813fe'
-down_revision: Union[str, Sequence[str], None] = 'eaca228b71d6'
+down_revision: Union[str, Sequence[str], None] = '33d833752b55'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
