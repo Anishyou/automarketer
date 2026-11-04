@@ -294,6 +294,39 @@ class TestFR_B1:
         assert elapsed < 5
         assert result.stopped == "page_limit"
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            b"<urlset><url>" + b"<x/>" * (MIB2 // 4 - 10) + b"</url></urlset>",
+            b"<urlset " + b"".join(b' a%d=""' % i for i in range(180_000)) + b"/>",
+        ],
+        ids=["many_children", "many_root_attributes"],
+    )
+    async def test_fr_b1_4_sitemap_elements_are_not_kept(self, body: bytes) -> None:
+        assert len(body) <= MIB2
+        site = Site().add_html("/")
+        site.add("/sitemap.xml", body, content_type="application/xml")
+        result, elapsed, peak = await bounded(site)
+        assert peak < 32 * 1024 * 1024
+        assert elapsed < 5
+        assert stored(result) == ["https://example.com/"]
+
+    async def test_fr_b1_4_entries_after_a_large_comment_are_read(self) -> None:
+        tail = b"--><url><loc>https://example.com/mapped</loc></url></urlset>"
+        head = b"<?xml version='1.0'?><urlset><!--"
+        # The comment ends in a last chunk shorter than the bytes expat has buffered, so expat
+        # defers parsing it until the document is closed.
+        body = head + b"c" * (MIB2 - 70_000 - len(head) - len(tail)) + tail
+        site = Site().add_html("/")
+        site.add_html("/mapped")
+        site.add("/sitemap.xml", body, content_type="application/xml")
+        assert stored(await run(site)) == ["https://example.com/", "https://example.com/mapped"]
+
+    async def test_fr_b1_9_nul_in_the_page_charset_falls_back_to_utf8(self) -> None:
+        site = Site().add("/", html("/about"), content_type="text/html; charset*=us-ascii''utf%00x")
+        site.add_html("/about")
+        assert stored(await run(site)) == ["https://example.com/", "https://example.com/about"]
+
     @pytest.mark.parametrize("charset", ["punycode", "idna", "rot13", "no-such-codec"])
     async def test_fr_b1_9_page_charset_is_limited_to_web_text_encodings(
         self, charset: str
@@ -559,3 +592,25 @@ class TestNFR_C2:
         assert time.monotonic() - started < 2
         assert stored(result) == ["https://example.com/", "https://example.com/about"]
         assert "other.com" not in page_hosts(site)
+
+    @pytest.mark.parametrize("kind", ["attlist_default", "entity_in_loc"])
+    async def test_nfr_c2_13_sitemap_dtd_cannot_amplify_memory(self, kind: str) -> None:
+        if kind == "attlist_default":
+            # Every <x/> gets its own copy of the 20,000-character default value.
+            head = f'<!DOCTYPE urlset [<!ATTLIST x a CDATA "{"d" * 20_000}">]><urlset>'.encode()
+            body = head + b"<x/>" * ((MIB2 - len(head) - 9) // 4) + b"</urlset>"
+        else:
+            # 8,000 references to a 20,000-character entity; the comments keep expat's
+            # amplification ratio under its limit.
+            head = f'<!DOCTYPE urlset [<!ENTITY e "{"e" * 20_000}">]><urlset>'.encode()
+            tail = b"<url><loc>" + b"&e;" * 8000 + b"</loc></url></urlset>"
+            body = head + b"<!---->" * ((MIB2 - len(head) - len(tail)) // 7) + tail
+        assert len(body) <= MIB2
+        site = Site().add_html("/", "/about")
+        site.add_html("/about")
+        site.add("/sitemap.xml", body, content_type="application/xml")
+        result, elapsed, peak = await bounded(site)
+        assert peak < 32 * 1024 * 1024
+        assert elapsed < 5
+        assert stored(result) == ["https://example.com/", "https://example.com/about"]
+        assert "/sitemap.xml" in site.paths()
