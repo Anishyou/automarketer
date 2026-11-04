@@ -23,8 +23,12 @@ def _fits_column(url: HttpUrl) -> HttpUrl:
     return url
 
 
+# An http(s) URL that fits a String(2048) column once normalised.
+Url = Annotated[HttpUrl, UrlConstraints(max_length=2048), AfterValidator(_fits_column)]
+
+
 class BrandFromUrlIn(BaseModel):
-    url: Annotated[HttpUrl, UrlConstraints(max_length=2048), AfterValidator(_fits_column)]
+    url: Url
 
 
 class BrandCreatedOut(BaseModel):
