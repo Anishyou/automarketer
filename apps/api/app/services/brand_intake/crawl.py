@@ -36,6 +36,7 @@ MAX_ORIGINS = 5  # distinct scheme://host:port per crawl, the start origin inclu
 QUEUE_FACTOR = 10  # at most QUEUE_FACTOR * max_pages URLs are ever queued
 MAX_HREFS_PER_PAGE = 1000
 LINK_CHUNK = 64 * 1024  # characters of HTML parsed between deadline checks
+MAX_HTML_EVENTS = 50_000  # parser callbacks per page; real markup averages ~10 bytes each
 ROBOTS_MAX_BYTES = 512 * 1024
 ROBOTS_AGENT = "AutoMarketerBot"
 DISALLOW_ALL = "User-agent: *\nDisallow: /"
@@ -120,10 +121,30 @@ class _Hrefs(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.found: list[str] = []
+        self.events = 0  # each callback costs Python time, so a page gets MAX_HTML_EVENTS
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.events += 1
         if tag == "a" and (href := dict(attrs).get("href")) is not None:
             self.found.append(href)
+
+    def handle_endtag(self, tag: str) -> None:
+        self.events += 1
+
+    def handle_data(self, data: str) -> None:
+        self.events += 1
+
+    def handle_comment(self, data: str) -> None:
+        self.events += 1
+
+    def handle_decl(self, decl: str) -> None:
+        self.events += 1
+
+    def handle_pi(self, data: str) -> None:
+        self.events += 1
+
+    def unknown_decl(self, data: str) -> None:
+        self.events += 1
 
 
 def _text(page: FetchResponse) -> str:
@@ -255,6 +276,10 @@ async def crawl(
                 enqueue(_same_site(page.url, href, site) for href in hrefs)
                 if read >= MAX_HREFS_PER_PAGE or len(seen) >= max_queued:
                     return  # the rest of the page can add nothing
+                if len(parser.rawdata) >= LINK_CHUNK or parser.events >= MAX_HTML_EVENTS:
+                    # A whole chunk left unparsed is one unfinished tag that HTMLParser would
+                    # rescan on every feed; too many events means hostile, not real, markup.
+                    return
                 check_time()
                 await asyncio.sleep(0)  # parsing is CPU-only: let the job heartbeat run
 

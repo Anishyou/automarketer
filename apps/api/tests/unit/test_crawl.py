@@ -271,8 +271,8 @@ class TestFR_B1:
 
     @pytest.mark.parametrize(
         "body",
-        [b"<a " + b"x=1 " * (MIB2 // 4), b"<a " * (MIB2 // 3), b"<" * MIB2],
-        ids=["one_open_tag_with_attrs", "open_a_tags", "bare_lt"],
+        [b"<a " + b"x=1 " * (MIB2 // 4), b"<a " * (MIB2 // 3), b"<" * MIB2, b"<b>" * (MIB2 // 3)],
+        ids=["one_open_tag_with_attrs", "open_a_tags", "bare_lt", "tag_dense"],
     )
     async def test_fr_b1_5_unclosed_tag_page_stays_bounded(self, body: bytes) -> None:
         base = "/" + "p" * 1959
