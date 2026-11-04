@@ -303,6 +303,7 @@ class TestFR_B1:
         ids=["many_children", "many_root_attributes"],
     )
     async def test_fr_b1_4_sitemap_elements_are_not_kept(self, body: bytes) -> None:
+        # Kept elements (children until </url>, root attributes) peaked at 42 and 56 MiB.
         assert len(body) <= MIB2
         site = Site().add_html("/")
         site.add("/sitemap.xml", body, content_type="application/xml")
@@ -311,16 +312,19 @@ class TestFR_B1:
         assert elapsed < 5
         assert stored(result) == ["https://example.com/"]
 
-    async def test_fr_b1_4_entries_after_a_large_comment_are_read(self) -> None:
+    @pytest.mark.parametrize(("size", "read"), [(150_000, True), (MIB2 - 70_000, False)])
+    async def test_fr_b1_4_entries_after_a_long_comment(self, size: int, read: bool) -> None:
         tail = b"--><url><loc>https://example.com/mapped</loc></url></urlset>"
         head = b"<?xml version='1.0'?><urlset><!--"
-        # The comment ends in a last chunk shorter than the bytes expat has buffered, so expat
-        # defers parsing it until the document is closed.
-        body = head + b"c" * (MIB2 - 70_000 - len(head) - len(tail)) + tail
+        # 150,000 bytes: the comment ends in a last chunk shorter than what expat has buffered,
+        # so expat defers it until the document is closed. Past MAX_XML_TOKEN the sitemap is
+        # skipped.
+        body = head + b"c" * (size - len(head) - len(tail)) + tail
         site = Site().add_html("/")
         site.add_html("/mapped")
         site.add("/sitemap.xml", body, content_type="application/xml")
-        assert stored(await run(site)) == ["https://example.com/", "https://example.com/mapped"]
+        mapped = ["https://example.com/mapped"] if read else []
+        assert stored(await run(site)) == ["https://example.com/", *mapped]
 
     async def test_fr_b1_9_nul_in_the_page_charset_falls_back_to_utf8(self) -> None:
         site = Site().add("/", html("/about"), content_type="text/html; charset*=us-ascii''utf%00x")

@@ -9,7 +9,6 @@ import asyncio
 import codecs
 import time
 import uuid
-import xml.etree.ElementTree as ET  # noqa: S405  (safe on 3.12's expat, see _Locs)
 from collections import Counter, deque
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
@@ -18,6 +17,7 @@ from email.message import Message
 from html.parser import HTMLParser
 from typing import Any, cast
 from urllib.parse import urldefrag, urljoin, urlsplit
+from xml.parsers import expat
 
 import tldextract
 from sqlalchemy import CursorResult, delete, func
@@ -38,6 +38,7 @@ MAX_HREFS_PER_PAGE = 1000
 LINK_CHUNK = 64 * 1024  # characters of HTML parsed between deadline checks
 MAX_HTML_EVENTS = 50_000  # parser callbacks per page; real markup averages ~10 bytes each
 MAX_XML_DEPTH = 16  # a sitemap is 3 levels deep
+MAX_XML_TOKEN = 4 * LINK_CHUNK  # bytes one sitemap tag or comment may span; expat buffers it
 ROBOTS_MAX_BYTES = 512 * 1024
 ROBOTS_AGENT = "AutoMarketerBot"
 DISALLOW_ALL = "User-agent: *\nDisallow: /"
@@ -164,39 +165,64 @@ def _text(page: FetchResponse) -> str:
 
 class _Locs:
     """A sitemap's root name (urlset or sitemapindex) and its <loc> values, read as the XML is
-    fed in. Each finished entry is dropped, so memory stays flat however long the file is."""
+    fed in. Nothing else is kept, and a DTD is refused: sitemaps never need one, and its entities
+    and attribute defaults expand far past the fetched bytes."""
 
     def __init__(self) -> None:
-        # Safe: Python 3.12's expat (>= 2.4.1) rejects entity-expansion bombs and never fetches
-        # external entities.
-        self._parser: ET.XMLPullParser[ET.Element] = ET.XMLPullParser(events=("start", "end"))
-        self._root: ET.Element | None = None
+        self._parser = expat.ParserCreate()
+        self._parser.StartDoctypeDeclHandler = _refuse_dtd
+        self._parser.EntityDeclHandler = _refuse_dtd
+        self._parser.StartElementHandler = self._start
+        self._parser.EndElementHandler = self._end
+        self._parser.CharacterDataHandler = self._chars
+        self._parser.DefaultHandlerExpand = self._mark  # comments, declarations and the rest
+        self._fed = 0
+        self._marked = 0  # where the last parsed token started
         self._depth = 0
+        self._loc: str | None = None  # the text of the open <loc>
         self.kind = ""
         self.locs: list[str] = []
 
-    def feed(self, data: bytes) -> None:
-        self._parser.feed(data)
-        for item in self._parser.read_events():
-            event, element = item[0], item[-1]
-            if not isinstance(element, ET.Element):
-                continue  # only start and end events are requested; they carry the element
-            if event == "start":
-                if self._root is None:
-                    self._root, self.kind = element, _local(element.tag)
-                self._depth += 1
-                if self._depth > MAX_XML_DEPTH:  # open elements cannot be dropped
-                    raise ET.ParseError("sitemap nested too deeply")
-                continue
-            self._depth -= 1
-            if _local(element.tag) == "loc" and element.text:
-                self.locs.append(element.text.strip())
-            if self._depth == 1 and self._root is not None:
-                self._root.clear()  # a finished <url> or <sitemap>, or a <loc> under the root
+    def feed(self, data: bytes, *, final: bool = False) -> None:
+        self._parser.Parse(data, final)
+        self._fed += len(data)
+        # A huge start tag costs ~20 bytes per byte once parsed (expat's attribute tables and the
+        # attrs dict), so it is refused while it is still being buffered.
+        if self._fed - self._marked > MAX_XML_TOKEN:
+            raise expat.ExpatError("sitemap token too long")
+
+    def _mark(self, *_: object) -> None:
+        self._marked = self._parser.CurrentByteIndex
+
+    def _start(self, name: str, attrs: dict[str, str]) -> None:
+        self._mark()
+        self._depth += 1
+        if self._depth > MAX_XML_DEPTH:  # expat keeps every open element
+            raise expat.ExpatError("sitemap nested too deeply")
+        self.kind = self.kind or _local(name)
+        if _local(name) == "loc":
+            self._loc = ""
+
+    def _end(self, name: str) -> None:
+        self._mark()
+        self._depth -= 1
+        if self._loc is not None and _local(name) == "loc":
+            if len(self._loc) <= MAX_URL_LENGTH:
+                self.locs.append(self._loc.strip())
+            self._loc = None
+
+    def _chars(self, data: str) -> None:
+        self._mark()
+        if self._loc is not None and len(self._loc) <= MAX_URL_LENGTH:  # longer is dropped
+            self._loc += data
 
 
-def _local(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]  # without the {namespace}
+def _refuse_dtd(*_: object) -> None:
+    raise expat.ExpatError("sitemap has a DTD")
+
+
+def _local(name: str) -> str:
+    return name.rsplit(":", 1)[-1]  # without the namespace prefix
 
 
 async def crawl(
@@ -274,7 +300,9 @@ async def crawl(
                         break
                     check_time()
                     await asyncio.sleep(0)  # parsing is CPU-only: let the job heartbeat run
-            except (FetchError, ET.ParseError, LookupError, ValueError):
+                else:
+                    reader.feed(b"", final=True)  # expat may still hold back the last bytes
+            except (FetchError, expat.ExpatError, LookupError, ValueError):
                 continue  # a broken sitemap is skipped, the crawl goes on
             locs = reader.locs[:MAX_HREFS_PER_PAGE]
             if reader.kind == "sitemapindex" and top:
