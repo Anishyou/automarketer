@@ -4,12 +4,14 @@
 import asyncio
 import io
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
+from app.providers.text.base import ProviderError
 from app.providers.video.base import SlideshowSpec
 from app.providers.video.ffmpeg import FfmpegSlideshowProvider
 
@@ -115,3 +117,26 @@ async def test_fr_f2_custom_font_changes_caption(
     default = (await overlays(monkeypatch, tmp_path, **kw))[0]
     custom = (await overlays(monkeypatch, tmp_path, font=path.read_bytes(), **kw))[0]
     assert default.tobytes() != custom.tobytes()
+
+
+async def test_fr_f2_oversized_font_metrics_are_invalid_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A crafted font whose text never fits must fail fast, not loop or allocate a huge image."""
+
+    async def boom(*a: Any, **k: Any) -> None:
+        raise AssertionError("ffmpeg started")
+
+    def huge(*a: Any, **k: Any) -> tuple[int, int, int, int]:
+        return (0, 0, 10**6, 10**6)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", boom)
+    monkeypatch.setattr(ImageDraw.ImageDraw, "multiline_textbbox", huge)
+    spec = SlideshowSpec(
+        aspect="9:16", scenes=[{"image": img(), "duration_s": 2.0, "caption": "Hi"}]
+    )
+    started = time.monotonic()
+    with pytest.raises(ProviderError) as e:
+        await FfmpegSlideshowProvider(ffmpeg="ffmpeg", ffprobe="ffprobe").render(spec, Control())
+    assert e.value.code == "invalid_image"
+    assert time.monotonic() - started < 5

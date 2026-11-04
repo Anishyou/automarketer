@@ -42,6 +42,7 @@ MARGIN = 0.08  # text layers stay this far from every edge (FR-F2 asks for at le
 # Sizes relative to the frame's shorter side; the logo's is relative to the usable height.
 CAPTION_PX, TITLE_PX, CTA_PX, HANDLE_PX, LOGO_H = 0.045, 0.085, 0.065, 0.04, 0.35
 STDERR_TAIL = 1000
+SHRINK_STEPS = 30  # 0.9**30 is about 4 % of the starting text size
 
 Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
 
@@ -93,11 +94,14 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font: Font, width: int) -> str:
     return "\n".join(lines)
 
 
-def _text_image(text: str, font: Font, width: int) -> Image.Image:
+def _text_image(text: str, font: Font, width: int, height: int) -> Image.Image | None:
+    """The wrapped text on a tight transparent image, or None when it exceeds width x height."""
     draw = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     wrapped = _wrap(draw, text, font, width)
     left, top, right, bottom = draw.multiline_textbbox((0, 0), wrapped, font=font, align="center")
     box = (max(1, math.ceil(right - left)), max(1, math.ceil(bottom - top)))
+    if box[0] > width or box[1] > height:  # checked before allocating: font metrics are untrusted
+        return None
     im = Image.new("RGBA", box, (0, 0, 0, 0))
     ImageDraw.Draw(im).multiline_text(
         (-left, -top), wrapped, font=font, fill="white", align="center"
@@ -115,7 +119,7 @@ def _layer(
     """A full-frame transparent PNG with the blocks stacked and centred inside the margin.
 
     Captions sit at the bottom on a dark backing; cards are centred. Everything shrinks until
-    the stack fits.
+    the stack fits; a font whose text still doesn't fit after SHRINK_STEPS is invalid input.
     """
     w, h = size
     unit = min(w, h)
@@ -123,29 +127,30 @@ def _layer(
     max_w = int(w * (1 - 2 * MARGIN)) - 2 * pad
     max_h = int(h * (1 - 2 * MARGIN)) - 2 * pad
     gap = round(unit * 0.03)
-    scale = 1.0
-    while True:
-        parts: list[Image.Image] = []
+    for step in range(SHRINK_STEPS):
+        scale = 0.9**step
+        parts: list[Image.Image | None] = []
         for value, rel in blocks:
             if isinstance(value, Image.Image):
                 logo = value.copy()
                 logo.thumbnail((max_w, max(1, int(max_h * rel * scale))))
                 parts.append(logo)
             else:
-                parts.append(
-                    _text_image(value, _font(font, max(1, round(unit * rel * scale))), max_w)
-                )
-        stack_h = sum(p.height for p in parts) + gap * (len(parts) - 1)
-        if stack_h <= max_h:
+                px = max(1, round(unit * rel * scale))
+                parts.append(_text_image(value, _font(font, px), max_w, max_h))
+        fitted = [p for p in parts if p is not None]
+        stack_h = sum(p.height for p in fitted) + gap * (len(fitted) - 1)
+        if len(fitted) == len(parts) and stack_h <= max_h:
             break
-        scale *= 0.9
+    else:
+        raise _invalid()
     layer = Image.new("RGBA", size, (0, 0, 0, 0))
     top = h - round(h * MARGIN) - pad - stack_h if caption else (h - stack_h) // 2
     if caption:
-        half = max(p.width for p in parts) // 2
+        half = max(p.width for p in fitted) // 2
         box = (w // 2 - half - pad, top - pad, w // 2 + half + pad, top + stack_h + pad)
         ImageDraw.Draw(layer).rounded_rectangle(box, radius=pad, fill=(0, 0, 0, 150))
-    for part in parts:
+    for part in fitted:
         layer.alpha_composite(part.convert("RGBA"), ((w - part.width) // 2, top))
         top += part.height + gap
     return layer
@@ -296,6 +301,21 @@ def _verify(stdout: bytes, spec: SlideshowSpec) -> None:
         raise ProviderError("output_invalid", retryable=False)
 
 
+async def _spawn(procs: list[Process], code: str, *argv: str, **kw: Any) -> Process:
+    """Starts a process and records it in procs, even when a cancel or timeout lands mid-spawn."""
+    spawn = asyncio.ensure_future(asyncio.create_subprocess_exec(*argv, stdin=DEVNULL, **kw))
+    try:
+        proc = await asyncio.shield(spawn)
+    except asyncio.CancelledError:
+        with contextlib.suppress(Exception):  # a failed spawn has nothing left to kill
+            procs.append(await spawn)
+        raise
+    except OSError:
+        raise ProviderError(code, retryable=False) from None
+    procs.append(proc)
+    return proc
+
+
 async def _stop(procs: list[Process]) -> None:
     for proc in procs:
         if proc.returncode is None:
@@ -363,34 +383,21 @@ class FfmpegSlideshowProvider(VideoProvider):
     ) -> bytes:
         assert self.ffprobe is not None
         with (root / "ffmpeg.log").open("wb") as stderr:
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    self.ffmpeg, *args, stdin=DEVNULL, stdout=PIPE, stderr=stderr
-                )
-            except OSError:
-                raise ProviderError("ffmpeg_failed", retryable=False) from None
-            procs.append(proc)
+            proc = await _spawn(
+                procs, "ffmpeg_failed", self.ffmpeg, *args, stdout=PIPE, stderr=stderr
+            )
             await _watch(proc, control, spec.expected_duration_s)
             if await proc.wait() != 0:
                 raise ProviderError("ffmpeg_failed", retryable=False)
         out = root / "out.mp4"
-        try:
-            probe = await asyncio.create_subprocess_exec(
-                self.ffprobe,
-                "-v",
-                "error",
-                "-print_format",
-                "json",
-                "-show_streams",
-                "-show_format",
-                str(out),
-                stdin=DEVNULL,
-                stdout=PIPE,
-                stderr=DEVNULL,
-            )
-        except OSError:
-            raise ProviderError("ffprobe_not_found", retryable=False) from None
-        procs.append(probe)
+        probe = await _spawn(
+            procs,
+            "ffprobe_not_found",
+            self.ffprobe,
+            *("-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(out)),
+            stdout=PIPE,
+            stderr=DEVNULL,
+        )
         stdout, _ = await probe.communicate()
         _verify(stdout if probe.returncode == 0 else b"", spec)
         return out.read_bytes()
