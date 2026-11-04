@@ -43,6 +43,17 @@ async def raises(site: Site, start: str = "https://example.com/", **kwargs: Any)
     return exc.value
 
 
+async def bounded(site: Site, start: str = "https://example.com/") -> tuple[Any, float, int]:
+    """Runs a crawl and returns its result, wall-clock seconds and tracemalloc peak bytes."""
+    tracemalloc.start()
+    try:
+        started = time.monotonic()
+        result = await run(site, start)
+        return result, time.monotonic() - started, tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
 def padded(size: int, href: str = "/hidden-from-big") -> bytes:
     head = html(href)
     return head + b" " * (size - len(head))
@@ -257,6 +268,46 @@ class TestFR_B1:
         assert elapsed < 5
         assert result.stopped == "page_limit"
         assert len(site.page_requests()) == 15
+
+    @pytest.mark.parametrize(
+        "body",
+        [b"<a " + b"x=1 " * (MIB2 // 4), b"<a " * (MIB2 // 3), b"<" * MIB2],
+        ids=["one_open_tag_with_attrs", "open_a_tags", "bare_lt"],
+    )
+    async def test_fr_b1_5_unclosed_tag_page_stays_bounded(self, body: bytes) -> None:
+        base = "/" + "p" * 1959
+        site = Site().add(base, body[:MIB2])
+        result, elapsed, peak = await bounded(site, "https://example.com" + base)
+        assert peak < 32 * 1024 * 1024
+        assert elapsed < 5
+        assert stored(result) == ["https://example.com" + base]
+
+    async def test_fr_b1_4_hostile_sitemaps_stay_bounded(self) -> None:
+        # Three 2 MiB urlsets of relative `?N` entries on a ~1,950-char path.
+        base = "/" + "s" * 1950
+        locs = b"".join(b"<loc>?%d</loc>" % i for i in range(110_000))
+        urlset_body = b"<?xml version='1.0'?><urlset>" + locs + b"</urlset>"
+        assert len(urlset_body) <= MIB2
+        site = Site().add_html("/")
+        site.robots("".join(f"Sitemap: https://example.com{base}/{i}.xml\n" for i in (1, 2, 3)))
+        for i in (1, 2, 3):
+            site.add(f"{base}/{i}.xml", urlset_body, content_type="application/xml")
+        result, elapsed, peak = await bounded(site)
+        assert peak < 32 * 1024 * 1024
+        assert elapsed < 5
+        assert result.stopped == "page_limit"
+
+    @pytest.mark.parametrize("charset", ["punycode", "idna", "rot13", "no-such-codec"])
+    async def test_fr_b1_9_page_charset_is_limited_to_web_text_encodings(
+        self, charset: str
+    ) -> None:
+        # punycode decoding is quadratic: a 2 MiB `a-999…` page would take about 15 minutes.
+        body = html("/about") + b"a-" + b"9" * (MIB2 - 200)  # the last "-" starts the digits
+        site = Site().add("/", body[:MIB2], content_type=f"text/html; charset={charset}")
+        site.add_html("/about")
+        result, elapsed, _ = await bounded(site)
+        assert elapsed < 5
+        assert stored(result) == ["https://example.com/", "https://example.com/about"]
 
     async def test_fr_b1_6_distinct_origins_per_crawl_are_capped(self) -> None:
         hosts = [f"s{i}.example.com" for i in range(1, 7)]
