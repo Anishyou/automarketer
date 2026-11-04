@@ -44,12 +44,15 @@ async def raises(site: Site, start: str = "https://example.com/", **kwargs: Any)
 
 
 async def bounded(site: Site, start: str = "https://example.com/") -> tuple[Any, float, int]:
-    """Runs a crawl and returns its result, wall-clock seconds and tracemalloc peak bytes."""
+    """Crawls twice: untraced for the result and wall-clock seconds, then under tracemalloc for
+    the peak bytes. Tracing slows Python code several times, so it would distort the time."""
+    started = time.monotonic()
+    result = await run(site, start)
+    elapsed = time.monotonic() - started
     tracemalloc.start()
     try:
-        started = time.monotonic()
-        result = await run(site, start)
-        return result, time.monotonic() - started, tracemalloc.get_traced_memory()[1]
+        await run(site, start)
+        return result, elapsed, tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
 
@@ -279,7 +282,7 @@ class TestFR_B1:
         site = Site().add(base, body[:MIB2])
         result, elapsed, peak = await bounded(site, "https://example.com" + base)
         assert peak < 32 * 1024 * 1024
-        assert elapsed < 5
+        assert elapsed < 2  # untraced: about 0.3 s capped, 3-5 s if the whole page is parsed
         assert stored(result) == ["https://example.com" + base]
 
     async def test_fr_b1_4_hostile_sitemaps_stay_bounded(self) -> None:
