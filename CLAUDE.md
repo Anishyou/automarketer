@@ -130,6 +130,9 @@ make build       # docker build api + next build
 - `apps/api/app/providers/registry.py` — `ProviderRegistry` (routing, usage records, failover, one retry on invalid output), `build_registry`, `Route`
 - `apps/api/app/providers/pricing.py` — `PRICES` per (provider, model) and `cost_usd`
 - `apps/api/app/providers/text/` — `TextProvider`, `ProviderError` (base), `FakeTextProvider` and its `CANNED` outputs (fake), `OpenAITextProvider` (openai)
+- `apps/api/app/providers/video/` — `VideoProvider`, `SlideshowSpec`, `RenderedVideo`, `RenderControl` (base),
+  `FakeVideoProvider` (fake), `FfmpegSlideshowProvider` (ffmpeg); ffmpeg comes from `imageio-ffmpeg`, ffprobe from
+  PATH, so the end-to-end render tests in `tests/integration/test_video_ffmpeg.py` skip when ffprobe is absent
 - `apps/api/app/workers/queue.py` — job queue semantics (`JobQueue`, `JobContext`, `backoff_seconds`)
 - `apps/api/app/workers/runner.py` — the worker loop (`Worker`: claim, heartbeat, retry, graceful stop)
 - `apps/api/app/workers/handlers/` — job handlers by type (`HANDLERS`; `noop` is the reference)
