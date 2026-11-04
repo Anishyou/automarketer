@@ -1,6 +1,9 @@
 import uuid
+from typing import Any, Literal
 
+from pydantic import BaseModel
 from sqlalchemy import ForeignKey, Index, LargeBinary, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, WorkspaceScoped
@@ -29,3 +32,58 @@ class CrawlPage(WorkspaceScoped, Base):
     status_code: Mapped[int]
     content_type: Mapped[str] = mapped_column(String(255))
     content: Mapped[bytes] = mapped_column(LargeBinary)
+    extraction: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # a PageExtraction (FR-B3)
+
+
+LogoSource = Literal["json_ld", "img", "apple_touch_icon", "icon", "og_image"]  # best first
+
+
+class Heading(BaseModel):
+    level: int
+    text: str
+
+
+class PageImage(BaseModel):
+    url: str
+    alt: str | None
+    width: int | None
+    height: int | None
+
+
+class LogoCandidate(BaseModel):
+    url: str
+    source: LogoSource
+
+
+class Colour(BaseModel):
+    hex: str  # "#rrggbb"
+    source: Literal["logo", "hero"]
+    url: str
+
+
+class SocialLink(BaseModel):
+    platform: str
+    url: str
+
+
+class PageExtraction(BaseModel):
+    """What one crawled page says about the brand (FR-B3); lists are in document order."""
+
+    url: str | None = None  # the page URL relative links were resolved against
+    title: str | None = None
+    description: str | None = None
+    og: dict[str, str] = {}
+    twitter: dict[str, str] = {}
+    json_ld: list[dict[str, Any]] = []
+    headings: list[Heading] = []
+    text: str = ""
+    images: list[PageImage] = []
+    logo_candidates: list[LogoCandidate] = []  # best source first
+    colours: list[Colour] = []  # the home page only
+    social_links: list[SocialLink] = []
+    phones: list[str] = []
+    emails: list[str] = []
+    addresses: list[str] = []
+    opening_hours: list[str] = []
+    language: str | None = None
+    truncated: bool = False  # a guard, a parser error or the deadline stopped reading early
