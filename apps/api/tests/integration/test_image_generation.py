@@ -326,9 +326,9 @@ class TestFR_E3:
             ext="png",
             size_bytes=1,
         )
-        db_session.add(asset)
         with pytest.raises(IntegrityError) as exc:
             async with db_session.begin_nested():
+                db_session.add(asset)
                 await db_session.flush()
         assert "generated_provenance" in str(exc.value)
 

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, text
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -18,6 +18,12 @@ class Asset(WorkspaceScoped, Base):
         CheckConstraint(
             "source <> 'crawled' OR rights_confirmed_at IS NOT NULL", name="crawled_rights"
         ),
+        # FR-E3: a generated image always says how it was made.
+        CheckConstraint(
+            "source <> 'generated' OR "
+            "(prompt_used IS NOT NULL AND provider IS NOT NULL AND model IS NOT NULL)",
+            name="generated_provenance",
+        ),
     )
 
     brand_id: Mapped[uuid.UUID] = mapped_column(
@@ -27,7 +33,7 @@ class Asset(WorkspaceScoped, Base):
     # original | thumbnail | 1:1 | 4:5 | 9:16 | 16:9
     variant: Mapped[str] = mapped_column(String(16))
     type: Mapped[str] = mapped_column(String(16))  # image | logo | video | font
-    source: Mapped[str] = mapped_column(String(16))  # uploaded | crawled
+    source: Mapped[str] = mapped_column(String(16))  # uploaded | crawled | generated
     name: Mapped[str] = mapped_column(String(255))  # a label only, never part of a key (NFR-S2)
     ext: Mapped[str] = mapped_column(String(8))  # a key in storage.keys.CONTENT_TYPES
     size_bytes: Mapped[int]
@@ -47,3 +53,8 @@ class Asset(WorkspaceScoped, Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Generated images (FR-E3): the prompt sent, the provider and model, the seed if it has one.
+    prompt_used: Mapped[str | None] = mapped_column(Text)
+    provider: Mapped[str | None] = mapped_column(String(32))
+    model: Mapped[str | None] = mapped_column(String(64))
+    seed: Mapped[int | None] = mapped_column(BigInteger)
