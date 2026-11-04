@@ -1,0 +1,280 @@
+"""Assets (FR-C1..C5): uploads and rights-confirmed crawled images with their derived set, reads,
+edits, soft delete and restore. Every query is filtered by (id, workspace_id)."""
+
+import asyncio
+import contextlib
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import unquote, urlsplit
+
+import structlog
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.core.safe_http import SafeHttpClient
+from app.core.settings import get_settings
+from app.domain.assets import Asset
+from app.providers.storage.base import Storage
+from app.providers.storage.keys import asset_key
+from app.services import asset_media
+from app.services.asset_media import Rendition
+
+log = structlog.get_logger()
+
+RESTORE_WINDOW = timedelta(days=30)
+URL_EXPIRES_IN = 900
+
+
+@dataclass(frozen=True)
+class AssetView:
+    asset: Asset
+    derived: list[Asset]  # non-deleted children in asset_media.VARIANTS order
+
+
+async def upload(
+    db: AsyncSession,
+    storage: Storage,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    user_id: uuid.UUID,
+    data: bytes,
+    filename: str,
+    *,
+    logo: bool,
+) -> AssetView:
+    name = asset_media.clean_name(filename)
+    return await _create(db, storage, workspace_id, brand_id, user_id, data, name, logo=logo)
+
+
+async def import_crawled(
+    db: AsyncSession,
+    storage: Storage,
+    http: SafeHttpClient,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    user_id: uuid.UUID,
+    url: str,
+    *,
+    rights_confirmed: bool,
+    logo: bool,
+) -> AssetView:
+    """FR-C2: a crawled image becomes an asset only once the user confirms the rights."""
+    if not rights_confirmed:
+        raise AppError(
+            "rights_not_confirmed", 422, "Confirm you have the rights to use this image."
+        )
+    user_agent = f"AutoMarketerBot/1.0 (+{get_settings().public_api_url})"
+    response = await http.get(
+        url, headers={"User-Agent": user_agent}, max_bytes=asset_media.MAX_IMAGE_BYTES
+    )
+    if not 200 <= response.status < 300:
+        raise AppError("image_unavailable", 422, "We couldn't fetch this image.")
+    if asset_media.sniff(response.content)[0] != "image":
+        raise asset_media.unsupported()
+    name = asset_media.clean_name(unquote(urlsplit(url).path.rsplit("/", 1)[-1]))
+    return await _create(
+        db,
+        storage,
+        workspace_id,
+        brand_id,
+        user_id,
+        response.content,
+        name,
+        logo=logo,
+        origin_url=url,
+    )
+
+
+async def _create(
+    db: AsyncSession,
+    storage: Storage,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    user_id: uuid.UUID,
+    data: bytes,
+    name: str,
+    *,
+    logo: bool,
+    origin_url: str | None = None,
+) -> AssetView:
+    kind, ext = asset_media.sniff(data)
+    asset_media.check_size(kind, len(data))
+    if logo and kind != "image":
+        raise AppError("not_an_image", 422, "A logo must be an image.")
+    focal: tuple[float, float] | None = None
+    colours: list[str] = []
+    if kind == "image":
+        images = await asyncio.to_thread(asset_media.process_image, data, ext, logo=logo)
+        renditions, focal, colours = images.renditions, images.focal, images.colours
+    else:
+        renditions = [Rendition("original", data, ext, None, None)]  # stored byte-for-byte
+    crawled = origin_url is not None
+    now = datetime.now(UTC)
+    common: dict[str, Any] = {
+        "workspace_id": workspace_id,
+        "brand_id": brand_id,
+        "type": "logo" if logo else kind,
+        "source": "crawled" if crawled else "uploaded",
+        "name": name,
+        "origin_url": origin_url,
+        "created_by": user_id,
+        "rights_confirmed_at": now if crawled else None,
+        "rights_confirmed_by": user_id if crawled else None,
+        "tags": [],
+        "alt_text": "",
+    }
+    rows: list[Asset] = []
+    for r in renditions:
+        row = Asset(
+            parent_id=rows[0].id if rows else None,
+            variant=r.variant,
+            ext=r.ext,
+            size_bytes=len(r.data),
+            width=r.width,
+            height=r.height,
+            colours=colours if not rows else [],
+            focal_x=focal[0] if focal and not rows else None,
+            focal_y=focal[1] if focal and not rows else None,
+            **common,
+        )
+        db.add(row)
+        await db.flush()  # the id the next child points at
+        rows.append(row)
+    written: list[str] = []
+    try:
+        for row, r in zip(rows, renditions, strict=True):
+            key = asset_key(workspace_id, brand_id, row.id, row.ext)
+            await storage.put(key, r.data)
+            written.append(key)
+        await db.commit()
+    except BaseException:
+        for key in written:
+            with contextlib.suppress(Exception):
+                await storage.delete(key)
+        raise
+    original = rows[0]
+    log.info(
+        "asset_created",
+        asset_id=str(original.id),
+        type=original.type,
+        source=original.source,
+        size_bytes=original.size_bytes,
+    )
+    return AssetView(original, rows[1:])
+
+
+async def list_for_brand(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    cursor: uuid.UUID | None,
+    limit: int,
+) -> tuple[list[AssetView], uuid.UUID | None]:
+    """Non-deleted originals, newest first; the cursor is the last item's id."""
+    query = select(Asset).where(
+        Asset.workspace_id == workspace_id,
+        Asset.brand_id == brand_id,
+        Asset.parent_id.is_(None),
+        Asset.deleted_at.is_(None),
+    )
+    if cursor is not None:
+        query = query.where(Asset.id < cursor)
+    found = list(await db.scalars(query.order_by(Asset.id.desc()).limit(limit + 1)))
+    page = found[:limit]
+    next_cursor = page[-1].id if len(found) > limit else None
+    return await _views(db, page), next_cursor
+
+
+async def get(db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID) -> AssetView:
+    return (await _views(db, [await _load(db, asset_id, workspace_id)]))[0]
+
+
+async def edit(
+    db: AsyncSession,
+    asset_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    *,
+    tags: list[str] | None,
+    alt_text: str | None,
+) -> AssetView:
+    asset = await _load(db, asset_id, workspace_id)
+    if tags is not None:
+        asset.tags = list(dict.fromkeys(tags))
+    if alt_text is not None:
+        asset.alt_text = alt_text
+    await db.commit()
+    await db.refresh(asset)  # updated_at is set by the database
+    return (await _views(db, [asset]))[0]
+
+
+async def delete(db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
+    """Soft delete (FR-C4): the asset and its live children share one timestamp; bytes stay."""
+    asset = await _load(db, asset_id, workspace_id)
+    now = datetime.now(UTC)
+    asset.deleted_at = now
+    await db.execute(
+        update(Asset)
+        .where(Asset.parent_id == asset.id, Asset.deleted_at.is_(None))
+        .values(deleted_at=now)
+    )
+    await db.commit()
+
+
+async def restore(db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID) -> AssetView:
+    """Undoes one delete within 30 days: children deleted on their own stay deleted."""
+    asset = await _load(db, asset_id, workspace_id, deleted=True)
+    if asset.deleted_at is not None:
+        if asset.deleted_at < datetime.now(UTC) - RESTORE_WINDOW:
+            raise _not_found()
+        await db.execute(
+            update(Asset)
+            .where(Asset.parent_id == asset.id, Asset.deleted_at == asset.deleted_at)
+            .values(deleted_at=None)
+        )
+        asset.deleted_at = None
+        await db.commit()
+        await db.refresh(asset)
+    return (await _views(db, [asset]))[0]
+
+
+async def signed_url(
+    db: AsyncSession, storage: Storage, asset_id: uuid.UUID, workspace_id: uuid.UUID
+) -> tuple[str, datetime]:
+    """FR-C5: a URL valid for 15 minutes, and when it expires."""
+    asset = await _load(db, asset_id, workspace_id)
+    expires_at = datetime.now(UTC) + timedelta(seconds=URL_EXPIRES_IN)
+    key = asset_key(workspace_id, asset.brand_id, asset.id, asset.ext)
+    return await storage.signed_url(key, URL_EXPIRES_IN), expires_at
+
+
+async def _load(
+    db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID, *, deleted: bool = False
+) -> Asset:
+    query = select(Asset).where(Asset.id == asset_id, Asset.workspace_id == workspace_id)
+    if not deleted:
+        query = query.where(Asset.deleted_at.is_(None))
+    # populate_existing: a bulk UPDATE may have changed rows this session already holds.
+    asset = await db.scalar(query.execution_options(populate_existing=True))
+    if asset is None:
+        raise _not_found()
+    return asset
+
+
+async def _views(db: AsyncSession, assets: list[Asset]) -> list[AssetView]:
+    children = await db.scalars(
+        select(Asset)
+        .where(Asset.parent_id.in_([a.id for a in assets]), Asset.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    by_parent: dict[uuid.UUID, list[Asset]] = {a.id: [] for a in assets}
+    for child in sorted(children, key=lambda c: asset_media.VARIANTS.index(c.variant)):
+        assert child.parent_id is not None
+        by_parent[child.parent_id].append(child)
+    return [AssetView(a, by_parent[a.id]) for a in assets]
+
+
+def _not_found() -> AppError:
+    return AppError("asset_not_found", 404, "Asset not found")

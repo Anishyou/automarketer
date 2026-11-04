@@ -141,6 +141,9 @@ make build       # docker build api + next build
   `brand_intake/extract.py` — page extraction (`extract_page`) and home-page colours (`brand_colours`),
   stored as `crawl_pages.extraction` and validated by `PageExtraction` in `app/domain/brands.py`;
   `apps/api/app/workers/handlers/crawl.py` — the `crawl` job
+- `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
+  soft delete/restore, signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
+  focal point, dominant colours
 - `apps/api/app/services/strategy/verticals.yaml` — vertical guides
 
 ## Do not touch
