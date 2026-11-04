@@ -40,6 +40,20 @@ class Settings(BaseSettings):
     text_fallback_model: str | None = Field(None, validate_default=True)
     sentry_dsn: SecretStr | None = None
     metrics_token: SecretStr | None = Field(None, min_length=32)
+    # Photo request email (FR-N1); PROVIDERS=fake ignores everything here but PUBLIC_WEB_URL.
+    public_web_url: str = "http://localhost:5111"
+    email_from: str | None = Field(None, validate_default=True)
+    smtp_host: str | None = Field(None, validate_default=True)
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+
+    @field_validator("email_from", "smtp_host")
+    @classmethod
+    def _smtp_for_real(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if info.data.get("providers") == "real" and not value:
+            raise ValueError("is required when PROVIDERS is real")
+        return value
 
     @field_validator("database_url")
     @classmethod
@@ -58,7 +72,7 @@ class Settings(BaseSettings):
             )
         return value
 
-    @field_validator("public_api_url")
+    @field_validator("public_api_url", "public_web_url")
     @classmethod
     def _exact_public_origin(cls, value: str) -> str:
         if not ORIGIN_RE.fullmatch(value):
