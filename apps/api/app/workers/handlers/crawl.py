@@ -1,4 +1,5 @@
-"""The "crawl" job (FR-B1): crawls a brand's website and stores the raw pages (FR-B8)."""
+"""The "crawl" job (FR-B1): crawls a brand's website, extracts every page (FR-B3) and stores the
+raw pages with their extraction (FR-B8)."""
 
 import time
 import uuid
@@ -21,9 +22,12 @@ from app.services.brand_intake.crawl import (
     purge_expired_pages,
     store_pages,
 )
+from app.services.brand_intake.extract import brand_colours, extract_page
 from app.workers.queue import JobContext
 
 log = structlog.get_logger()
+
+EXTRACT_MAX_SECONDS = 20.0  # extraction and colours together, after the crawl's own budget
 
 
 class CrawlPayload(BaseModel):
@@ -57,11 +61,22 @@ async def run(
     http = client or SafeHttpClient()
     try:
         result = await crawl(http, url, user_agent=user_agent, on_page=on_page)
+        if not result.pages:
+            raise homepage_unavailable(host)
+        await ctx.raise_if_cancelled()
+        deadline = time.monotonic() + EXTRACT_MAX_SECONDS
+        # Past the deadline extract_page reads nothing and returns an empty truncated extraction.
+        extractions = [
+            await extract_page(page.url, page.content_type, page.content, deadline=deadline)
+            for page in result.pages
+        ]
+        await ctx.raise_if_cancelled()
+        extractions[0].colours = await brand_colours(
+            http, extractions[0], user_agent=user_agent, robots=result.robots, deadline=deadline
+        )
     finally:
         if client is None:
             await http.aclose()
-    if not result.pages:
-        raise homepage_unavailable(host)
     async with AsyncSession(ctx.queue.engine) as db:
         await store_pages(
             db,
@@ -69,6 +84,7 @@ async def run(
             brand_id=p.brand_id,
             job_id=ctx.job_id,
             pages=result.pages,
+            extractions=extractions,
         )
     log.info(
         "crawl_finished",
@@ -78,6 +94,8 @@ async def run(
         pages=len(result.pages),
         fetched=result.fetched,
         stopped=result.stopped,
+        extractions_truncated=sum(e.truncated for e in extractions),
+        colours=len(extractions[0].colours),
         duration_ms=round((time.monotonic() - started) * 1000),
     )
     return {
