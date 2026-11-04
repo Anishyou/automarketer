@@ -473,7 +473,8 @@ class TestNFR_C2:
         assert result.stopped == "time_limit"
         assert time.monotonic() - started < 2.5
         assert 0 < result.skipped["robots"] < len(links)
-        assert site.paths() == ["/robots.txt", "/", "/sitemap.xml"]
+        # The links fill the queue budget, so no sitemap is fetched; no page after "/" is either.
+        assert site.paths() == ["/robots.txt", "/"]
 
     @pytest.mark.parametrize(
         ("agent", "applies"),

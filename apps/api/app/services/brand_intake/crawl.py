@@ -9,7 +9,7 @@ import asyncio
 import codecs
 import time
 import uuid
-import xml.etree.ElementTree as ET  # noqa: S405  (safe on 3.12's expat, see _sitemap_urls)
+import xml.etree.ElementTree as ET  # noqa: S405  (safe on 3.12's expat, see _Locs)
 from collections import Counter, deque
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
@@ -37,6 +37,7 @@ QUEUE_FACTOR = 10  # at most QUEUE_FACTOR * max_pages URLs are ever queued
 MAX_HREFS_PER_PAGE = 1000
 LINK_CHUNK = 64 * 1024  # characters of HTML parsed between deadline checks
 MAX_HTML_EVENTS = 50_000  # parser callbacks per page; real markup averages ~10 bytes each
+MAX_XML_DEPTH = 16  # a sitemap is 3 levels deep
 ROBOTS_MAX_BYTES = 512 * 1024
 ROBOTS_AGENT = "AutoMarketerBot"
 DISALLOW_ALL = "User-agent: *\nDisallow: /"
@@ -161,13 +162,37 @@ def _text(page: FetchResponse) -> str:
     return page.content.decode(name, "replace")
 
 
-def _sitemap_urls(content: bytes) -> tuple[str, list[str]]:
-    """The root element's local name (urlset or sitemapindex) and its <loc> values."""
-    # Safe: Python 3.12's expat (>= 2.4.1) rejects entity-expansion bombs and never fetches
-    # external entities.
-    root = ET.fromstring(content)  # noqa: S314
-    locs = [el.text.strip() for el in root.iter() if _local(el.tag) == "loc" and el.text]
-    return _local(root.tag), locs
+class _Locs:
+    """A sitemap's root name (urlset or sitemapindex) and its <loc> values, read as the XML is
+    fed in. Each finished entry is dropped, so memory stays flat however long the file is."""
+
+    def __init__(self) -> None:
+        # Safe: Python 3.12's expat (>= 2.4.1) rejects entity-expansion bombs and never fetches
+        # external entities.
+        self._parser: ET.XMLPullParser[ET.Element] = ET.XMLPullParser(events=("start", "end"))
+        self._root: ET.Element | None = None
+        self._depth = 0
+        self.kind = ""
+        self.locs: list[str] = []
+
+    def feed(self, data: bytes) -> None:
+        self._parser.feed(data)
+        for item in self._parser.read_events():
+            event, element = item[0], item[-1]
+            if not isinstance(element, ET.Element):
+                continue  # only start and end events are requested; they carry the element
+            if event == "start":
+                if self._root is None:
+                    self._root, self.kind = element, _local(element.tag)
+                self._depth += 1
+                if self._depth > MAX_XML_DEPTH:  # open elements cannot be dropped
+                    raise ET.ParseError("sitemap nested too deeply")
+                continue
+            self._depth -= 1
+            if _local(element.tag) == "loc" and element.text:
+                self.locs.append(element.text.strip())
+            if self._depth == 1 and self._root is not None:
+                self._root.clear()  # a finished <url> or <sitemap>, or a <loc> under the root
 
 
 def _local(tag: str) -> str:
@@ -225,28 +250,37 @@ async def crawl(
         """A new origin past MAX_ORIGINS: wildcard DNS must not mean one robots fetch per host."""
         return _origin(url) not in robots and len(robots) >= MAX_ORIGINS
 
-    async def sitemap_entries(site: str) -> list[str | None]:
-        """<loc> URLs from the start host's sitemaps, one <sitemapindex> level deep."""
+    async def sitemap_entries(site: str, budget: int) -> list[str | None]:
+        """At most `budget` <loc> URLs from the start host's sitemaps, one <sitemapindex> level
+        deep. Each document is streamed, with deadline checks between chunks, and read for at
+        most MAX_HREFS_PER_PAGE entries."""
         listed = (await rules(start_origin)).sitemaps or [f"{start_origin}/sitemap.xml"]
         todo = deque((url, True) for url in listed)
         found: list[str | None] = []
         documents = 0
-        while todo and documents < MAX_SITEMAPS:
+        while todo and documents < MAX_SITEMAPS and len(found) < budget:
             url, top = todo.popleft()
             if _same_site(url, "", site) is None:
                 continue
             documents += 1
+            reader = _Locs()
             try:
                 response = await get(url)
                 if not 200 <= response.status < 300:
                     continue
-                kind, locs = _sitemap_urls(response.content)
+                for start in range(0, len(response.content), LINK_CHUNK):
+                    reader.feed(response.content[start : start + LINK_CHUNK])
+                    if len(reader.locs) >= MAX_HREFS_PER_PAGE:
+                        break
+                    check_time()
+                    await asyncio.sleep(0)  # parsing is CPU-only: let the job heartbeat run
             except (FetchError, ET.ParseError, LookupError, ValueError):
                 continue  # a broken sitemap is skipped, the crawl goes on
-            if kind == "sitemapindex" and top:
+            locs = reader.locs[:MAX_HREFS_PER_PAGE]
+            if reader.kind == "sitemapindex" and top:
                 todo.extend((loc, False) for loc in locs)
-            elif kind == "urlset":
-                found.extend(_same_site(url, loc, site) for loc in locs)
+            elif reader.kind == "urlset":
+                found.extend(_same_site(url, loc, site) for loc in locs[: budget - len(found)])
         return found
 
     try:
@@ -293,7 +327,7 @@ async def crawl(
 
         seen.add(urldefrag(home.url).url)
         await store(home)
-        enqueue(await sitemap_entries(site))
+        enqueue(await sitemap_entries(site, max_queued - len(seen)))
 
         while frontier:
             if result.fetched >= max_pages:
