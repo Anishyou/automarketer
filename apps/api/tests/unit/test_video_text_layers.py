@@ -47,7 +47,10 @@ async def overlays(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **kw: Any) -
         for p in sorted(tmp_path.rglob("*.png")):
             im = Image.open(p)
             im.load()
-            if im.mode in ("RGBA", "LA") and im.getchannel("A").getextrema()[0] < 255:
+            if im.mode not in ("RGBA", "LA"):
+                continue
+            low = im.getchannel("A").getextrema()[0]  # one band: (min, max) numbers
+            if isinstance(low, int | float) and low < 255:
                 found.append(im)
         raise _Stop
 
