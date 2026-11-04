@@ -133,6 +133,9 @@ make build       # docker build api + next build
 - `apps/api/app/services/brand_intake/crawl.py` — the crawler (`crawl`), raw page store (`store_pages`)
   and 30-day purge (`purge_expired_pages`); `brand_intake/robots.py` — the robots.txt rules (`Robots`);
   `apps/api/app/workers/handlers/crawl.py` — the `crawl` job
+- `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
+  soft delete/restore, signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
+  focal point, dominant colours
 - `apps/api/app/services/strategy/verticals.yaml` — vertical guides
 
 ## Do not touch
