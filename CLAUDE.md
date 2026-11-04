@@ -89,7 +89,10 @@ make build       # docker build api + next build
   `brand_intake.robots.Robots` (RFC 9309 matching) on a robots.txt fetched through `SafeHttpClient`;
   never `urllib.robotparser` (first-match rules, literal `*`/`$`, and `read()` fetches outside it).
   Registrable domains come from the offline `TLDExtract(suffix_list_urls=(), cache_dir=None)`. Raw
-  crawl data lives in `crawl_pages` for 30 days.
+  crawl data lives in `crawl_pages` for 30 days. Page HTML is read only by streamed `html.parser`
+  readers (chunked, event-capped, deadline-checked); never `beautifulsoup4`, `readability-lxml` or
+  `extruct` on it. Crawled images are decoded by Pillow only behind the format allowlist and the
+  pixel cap (`brand_intake.extract`), after the robots.txt of their origin allows them.
 - Migrations: `cd apps/api && uv run alembic revision --autogenerate -m "<slug>"`, review the file,
   forward-only (new revisions keep the template's raising `downgrade()`).
 - Commits: short imperative one-liners, one per piece of work.
@@ -132,6 +135,8 @@ make build       # docker build api + next build
 - `apps/api/app/workers/handlers/` — job handlers by type (`HANDLERS`; `noop` is the reference)
 - `apps/api/app/services/brand_intake/crawl.py` — the crawler (`crawl`), raw page store (`store_pages`)
   and 30-day purge (`purge_expired_pages`); `brand_intake/robots.py` — the robots.txt rules (`Robots`);
+  `brand_intake/extract.py` — page extraction (`extract_page`) and home-page colours (`brand_colours`),
+  stored as `crawl_pages.extraction` and validated by `PageExtraction` in `app/domain/brands.py`;
   `apps/api/app/workers/handlers/crawl.py` — the `crawl` job
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
   soft delete/restore, signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
