@@ -138,6 +138,10 @@ make build       # docker build api + next build
 - `apps/api/app/providers/video/` — `VideoProvider`, `SlideshowSpec`, `RenderedVideo`, `RenderControl` (base),
   `FakeVideoProvider` (fake), `FfmpegSlideshowProvider` (ffmpeg); ffmpeg comes from `imageio-ffmpeg`, ffprobe from
   PATH, so the end-to-end render tests in `tests/integration/test_video_ffmpeg.py` skip when ffprobe is absent
+- `apps/api/app/services/overlay.py` — overlay/branding step (FR-E4): `compose`/`render` (CPU-bound, run in a
+  thread) an `OverlaySpec` onto a base image with the `band`, `caption` or `corner` template inside the
+  placement's `SAFE_ZONES` box; text is laid out by `app/core/text_layout.py` (`load_font`, `wrap`, `text_image`,
+  `SHRINK_STEPS`), the shared Pillow text layout the video text layers use too
 - `apps/api/app/providers/image/` — `ImageProvider`, `PromptSpec`, `build_prompt` (base), `FakeImageProvider` (fake),
   `OpenAIImageProvider` (openai, gpt-image-1, priced in `IMAGE_PRICES`); call them only through
   `ProviderRegistry.images()`, which holds a Postgres advisory-lock slot per workspace and per provider for each call
