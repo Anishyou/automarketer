@@ -9,7 +9,6 @@ import contextlib
 import io
 import itertools
 import json
-import math
 import shutil
 import tempfile
 import time
@@ -19,8 +18,9 @@ from typing import Any
 
 import imageio_ffmpeg  # type: ignore[import-untyped]
 import structlog
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 
+from app.core.text_layout import SHRINK_STEPS, load_font, text_image
 from app.providers.text.base import ProviderError
 from app.providers.video.base import (
     FPS,
@@ -42,9 +42,6 @@ MARGIN = 0.08  # text layers stay this far from every edge (FR-F2 asks for at le
 # Sizes relative to the frame's shorter side; the logo's is relative to the usable height.
 CAPTION_PX, TITLE_PX, CTA_PX, HANDLE_PX, LOGO_H = 0.045, 0.085, 0.065, 0.04, 0.35
 STDERR_TAIL = 1000
-SHRINK_STEPS = 30  # 0.9**30 is about 4 % of the starting text size
-
-Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
 
 
 def _invalid() -> ProviderError:
@@ -64,49 +61,6 @@ def _decode(data: bytes, size: tuple[int, int]) -> Image.Image:
             return ImageOps.exif_transpose(im)
     except Exception:  # every decoder failure (incl. DecompressionBombError) is a bad input
         raise _invalid() from None
-
-
-def _font(font: bytes | None, px: int) -> Font:
-    if font is None:
-        return ImageFont.load_default(size=px)
-    return ImageFont.truetype(io.BytesIO(font), px)
-
-
-def _wrap(draw: ImageDraw.ImageDraw, text: str, font: Font, width: int) -> str:
-    """Greedy word wrap; a word wider than the line is broken between characters."""
-    lines: list[str] = []
-    line = ""
-    for word in text.split():
-        joined = f"{line} {word}" if line else word
-        if draw.textlength(joined, font=font) <= width:
-            line = joined
-            continue
-        if line:
-            lines.append(line)
-        line = ""
-        for ch in word:
-            if line and draw.textlength(line + ch, font=font) > width:
-                lines.append(line)
-                line = ""
-            line += ch
-    if line:
-        lines.append(line)
-    return "\n".join(lines)
-
-
-def _text_image(text: str, font: Font, width: int, height: int) -> Image.Image | None:
-    """The wrapped text on a tight transparent image, or None when it exceeds width x height."""
-    draw = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-    wrapped = _wrap(draw, text, font, width)
-    left, top, right, bottom = draw.multiline_textbbox((0, 0), wrapped, font=font, align="center")
-    box = (max(1, math.ceil(right - left)), max(1, math.ceil(bottom - top)))
-    if box[0] > width or box[1] > height:  # checked before allocating: font metrics are untrusted
-        return None
-    im = Image.new("RGBA", box, (0, 0, 0, 0))
-    ImageDraw.Draw(im).multiline_text(
-        (-left, -top), wrapped, font=font, fill="white", align="center"
-    )
-    return im
 
 
 def _layer(
@@ -137,7 +91,7 @@ def _layer(
                 parts.append(logo)
             else:
                 px = max(1, round(unit * rel * scale))
-                parts.append(_text_image(value, _font(font, px), max_w, max_h))
+                parts.append(text_image(value, load_font(font, px), max_w, max_h))
         fitted = [p for p in parts if p is not None]
         stack_h = sum(p.height for p in fitted) + gap * (len(fitted) - 1)
         if len(fitted) == len(parts) and stack_h <= max_h:
@@ -168,7 +122,7 @@ def _prepare(spec: SlideshowSpec, root: Path) -> list[str]:
         if len(spec.font) > MAX_INPUT_BYTES:
             raise _invalid()
         try:
-            _font(spec.font, 12)
+            load_font(spec.font, 12)
         except Exception:
             raise _invalid() from None
     inputs: list[Path] = []
