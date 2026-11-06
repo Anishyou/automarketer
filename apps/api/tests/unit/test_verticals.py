@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
+from pydantic import ValidationError
 
 from app.providers.image.base import PromptSpec
 
@@ -39,8 +41,19 @@ class TestFR_B6:
         )
         assert m.guide_for(canned["industry"]["value"]["vertical"]) == guides["restaurant"]
 
-    @pytest.mark.parametrize("case", ["unknown_key", "no_default", "long_item", "python_tag"])
-    def test_fr_b6_11_load_guides_rejects_bad_files(self, case: str, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("case", "error"),
+        [
+            ("unknown_key", ValidationError),
+            ("no_default", ValueError),
+            ("long_item", ValidationError),
+            # safe_load refuses the tag; unsafe_load would call os.system and raise TypeError.
+            ("python_tag", yaml.constructor.ConstructorError),
+        ],
+    )
+    def test_fr_b6_11_load_guides_rejects_bad_files(
+        self, case: str, error: type[Exception], tmp_path: Path
+    ) -> None:
         ok = "  must: [a]\n  avoid: [b]\n  angles: [c]\n"
         long_item = "x" * 81
         files = {
@@ -51,5 +64,5 @@ class TestFR_B6:
         }
         path = tmp_path / "v.yaml"
         path.write_text(files[case])
-        with pytest.raises(Exception):  # noqa: B017, PT011
+        with pytest.raises(error):
             mod().load_guides(path)
