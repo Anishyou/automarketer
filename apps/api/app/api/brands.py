@@ -1,7 +1,6 @@
 """POST /v1/workspaces/{workspace_id}/brands: a brand from a website URL (FR-B1), and
 /brands/manual: a brand without one (FR-B7)."""
 
-import re
 import uuid
 from typing import Annotated
 
@@ -16,6 +15,7 @@ from pydantic import (
 )
 
 from app.api.deps import Db, authorize
+from app.api.validation import CONTROL, TEXT_CONTROL, refuse
 from app.core.permissions import Permission
 from app.services import brands
 
@@ -40,32 +40,18 @@ class BrandFromUrlIn(BaseModel):
     url: Url
 
 
-# The job payload is JSONB, which rejects NUL; a description may keep tabs and line breaks.
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-_TEXT_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
-
-
-def _refuse(pattern: re.Pattern[str]) -> AfterValidator:
-    def check(value: str) -> str:
-        if pattern.search(value):
-            raise ValueError("must not contain control characters")
-        return value
-
-    return AfterValidator(check)
-
-
 class BrandManualIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Annotated[
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
-        _refuse(_CONTROL),
+        refuse(CONTROL),
     ]
     description: Annotated[
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
-        _refuse(_TEXT_CONTROL),
+        refuse(TEXT_CONTROL),
     ]
     vertical: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 

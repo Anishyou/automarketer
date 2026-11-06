@@ -177,6 +177,12 @@ make build       # docker build api + next build
   as its sha256 and logged as `{token}`
 - `apps/api/app/services/strategy/verticals.yaml` — vertical guides (`must`/`avoid`/`angles` per vertical, plus
   `default`), read by `strategy/verticals.py` (`guide_for(profile.industry.value.vertical)`, `load_guides`)
+- Strategy (FR-D1/D2): model and schemas in `app/domain/strategy.py` (one `strategies` row per brand, `saved_at`
+  NULL = proposed; `Platform` lives here), service `app/services/strategy/strategies.py` (`propose(profile)` reads
+  only the current BrandProfile: objective by vertical, cadence, languages, mix), router `app/api/strategy.py`
+  (`GET/PUT /v1/brands/{brand_id}/strategy`; GET without a row returns the defaults and writes nothing;
+  `POST …/strategy/pillars` queues the `strategy_pillars` job, 409 `strategy_saved` once saved, because the job
+  only fills a proposed strategy); control-character checks for JSONB text in `app/api/validation.py`
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
   `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
   in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,

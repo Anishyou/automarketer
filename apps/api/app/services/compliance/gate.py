@@ -19,10 +19,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from app.core.errors import AppError
 from app.core.safe_http import FetchError, SafeHttpClient
 from app.domain.brands import BrandProfile
+from app.domain.strategy import Platform
 from app.providers.registry import ProviderRegistry
 from app.providers.text.base import ProviderError
 
-Platform = Literal["instagram", "facebook", "gbp", "linkedin"]
 Level = Literal["block", "warn"]
 
 RULES_PATH = Path(__file__).with_name("rules.yaml")

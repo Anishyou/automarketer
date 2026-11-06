@@ -384,6 +384,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/brands/{brand_id}/strategy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Strategy */
+        get: operations["get_strategy_v1_brands__brand_id__strategy_get"];
+        /** Save Strategy */
+        put: operations["save_strategy_v1_brands__brand_id__strategy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/strategy/pillars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Pillars */
+        post: operations["generate_pillars_v1_brands__brand_id__strategy_pillars_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/photo-requests": {
         parameters: {
             query?: never;
@@ -473,6 +508,7 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Angle: string;
         /**
          * AssetOut
          * @description Never the storage key.
@@ -624,6 +660,17 @@ export interface components {
             hashtags: components["schemas"]["ProfileField_Strs_"];
             competitors: components["schemas"]["ProfileField_Strs_"];
         };
+        /** Cadence */
+        Cadence: {
+            /** Per Week */
+            per_week: number;
+            /** Auto */
+            auto: boolean;
+            /** Days */
+            days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+            /** Time */
+            time: string;
+        };
         Colours: components["schemas"]["Hex"][];
         /** CrawledIn */
         CrawledIn: {
@@ -768,6 +815,15 @@ export interface components {
             workspace_name: string;
             role: components["schemas"]["Role"];
         };
+        /** Mix */
+        Mix: {
+            /** Images */
+            images: number;
+            /** Carousels */
+            carousels: number;
+            /** Videos */
+            videos: number;
+        };
         Name: string;
         /** Offer */
         Offer: {
@@ -835,6 +891,26 @@ export interface components {
             files_received: number;
             /** Max Files */
             max_files: number;
+        };
+        /** Pillar */
+        Pillar: {
+            name: components["schemas"]["PillarName"];
+            /** Angles */
+            angles: components["schemas"]["Angle"][];
+        };
+        PillarName: string;
+        /** PillarsJobOut */
+        PillarsJobOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
         };
         /** PinIn */
         PinIn: {
@@ -987,6 +1063,63 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+        };
+        /** StrategyIn */
+        StrategyIn: {
+            /**
+             * Objective
+             * @enum {string}
+             */
+            objective: "awareness" | "traffic" | "engagement" | "conversions" | "leads" | "sales";
+            /** Cadence */
+            cadence: {
+                [key: string]: components["schemas"]["Cadence"];
+            };
+            /** Pillars */
+            pillars: components["schemas"]["Pillar"][];
+            /** Languages */
+            languages: string[];
+            mix: components["schemas"]["Mix"];
+            /** Campaign Starts On */
+            campaign_starts_on: string | null;
+            /** Campaign Ends On */
+            campaign_ends_on: string | null;
+            /** Autopilot */
+            autopilot: boolean;
+        };
+        /** StrategyOut */
+        StrategyOut: {
+            /**
+             * Objective
+             * @enum {string}
+             */
+            objective: "awareness" | "traffic" | "engagement" | "conversions" | "leads" | "sales";
+            /** Cadence */
+            cadence: {
+                [key: string]: components["schemas"]["Cadence"];
+            };
+            /** Pillars */
+            pillars: components["schemas"]["Pillar"][];
+            /** Languages */
+            languages: string[];
+            mix: components["schemas"]["Mix"];
+            /** Campaign Starts On */
+            campaign_starts_on: string | null;
+            /** Campaign Ends On */
+            campaign_ends_on: string | null;
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /** Autopilot */
+            autopilot: boolean;
+            /** Proposed */
+            proposed: boolean;
+            /** Saved At */
+            saved_at: string | null;
+            /** Pillars Job Id */
+            pillars_job_id: string | null;
         };
         Strs: string[];
         /** Tone */
@@ -1879,6 +2012,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecrawlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_strategy_v1_brands__brand_id__strategy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_strategy_v1_brands__brand_id__strategy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StrategyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_pillars_v1_brands__brand_id__strategy_pillars_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PillarsJobOut"];
                 };
             };
             /** @description Validation Error */

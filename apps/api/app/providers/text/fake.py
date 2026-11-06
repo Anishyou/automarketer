@@ -55,10 +55,31 @@ _BRAND_PROFILE = {
     "competitors": _field([], 0.1),
 }
 
+# Content pillars (FR-D2): Nori Kitchen's, as in apps/web/mocks/strategies.ts.
+_CONTENT_PILLARS = {
+    "pillars": [
+        {
+            "name": "Menu hero",
+            "angles": ["One dish, close up, with what's in it", "The broth, 18 hours in"],
+        },
+        {
+            "name": "Behind the scenes",
+            "angles": ["Prep before the doors open", "Who makes the noodles", "Tasting a new sake"],
+        },
+        {"name": "Offers", "angles": ["The weekday lunch set", "A seasonal special"]},
+        {"name": "Events", "angles": ["Halloween ramen night", "A sake tasting evening"]},
+        {
+            "name": "Social proof",
+            "angles": ["A regular's favourite order", "A review in their words"],
+        },
+    ]
+}
+
 # Output class name -> JSON text returned once the script is empty. Later jobs add entries.
 CANNED: dict[str, str] = {
     "BrandProfile": json.dumps(_BRAND_PROFILE),
     "ClaimCheck": '{"claims": []}',  # the brand-safety gate (FR-E5): no unsupported claim
+    "ContentPillars": json.dumps(_CONTENT_PILLARS),
 }
 
 
