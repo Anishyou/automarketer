@@ -1211,6 +1211,149 @@
         }
       }
     },
+    "/v1/brands/{brand_id}/strategy": {
+      "get": {
+        "summary": "Get Strategy",
+        "operationId": "get_strategy_v1_brands__brand_id__strategy_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrategyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Save Strategy",
+        "operationId": "save_strategy_v1_brands__brand_id__strategy_put",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StrategyIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrategyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brands/{brand_id}/strategy/pillars": {
+      "post": {
+        "summary": "Generate Pillars",
+        "operationId": "generate_pillars_v1_brands__brand_id__strategy_pillars_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PillarsJobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brands/{brand_id}/photo-requests": {
       "post": {
         "summary": "Create Photo Request",
@@ -1449,6 +1592,10 @@
   },
   "components": {
     "schemas": {
+      "Angle": {
+        "type": "string",
+        "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]{1,120}$"
+      },
       "AssetOut": {
         "properties": {
           "id": {
@@ -1910,6 +2057,50 @@
         "title": "BrandProfile",
         "description": "What the brand is (FR-B4), synthesised from the crawl and edited by the user (FR-B5)."
       },
+      "Cadence": {
+        "properties": {
+          "per_week": {
+            "type": "integer",
+            "maximum": 7.0,
+            "minimum": 1.0,
+            "title": "Per Week"
+          },
+          "auto": {
+            "type": "boolean",
+            "title": "Auto"
+          },
+          "days": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ]
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "time": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "per_week",
+          "auto",
+          "days",
+          "time"
+        ],
+        "title": "Cadence"
+      },
       "Colours": {
         "items": {
           "$ref": "#/components/schemas/Hex"
@@ -2236,6 +2427,36 @@
         ],
         "title": "MembershipOut"
       },
+      "Mix": {
+        "properties": {
+          "images": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Images"
+          },
+          "carousels": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Carousels"
+          },
+          "videos": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Videos"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "images",
+          "carousels",
+          "videos"
+        ],
+        "title": "Mix"
+      },
       "Name": {
         "type": "string",
         "pattern": "\\S"
@@ -2392,6 +2613,53 @@
         ],
         "title": "PhotoRequestView",
         "description": "What the owner's page shows: never the PIN, the recipient or ids."
+      },
+      "Pillar": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/PillarName"
+          },
+          "angles": {
+            "items": {
+              "$ref": "#/components/schemas/Angle"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Angles"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "angles"
+        ],
+        "title": "Pillar"
+      },
+      "PillarName": {
+        "type": "string",
+        "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f][^\\x00-\\x1f\\x7f-\\x9f]{0,39}$"
+      },
+      "PillarsJobOut": {
+        "properties": {
+          "brand_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Brand Id"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "brand_id",
+          "job_id"
+        ],
+        "title": "PillarsJobOut"
       },
       "PinIn": {
         "properties": {
@@ -2895,6 +3163,234 @@
           "expires_at"
         ],
         "title": "SignedUrlOut"
+      },
+      "StrategyIn": {
+        "properties": {
+          "objective": {
+            "type": "string",
+            "enum": [
+              "awareness",
+              "traffic",
+              "engagement",
+              "conversions",
+              "leads",
+              "sales"
+            ],
+            "title": "Objective"
+          },
+          "cadence": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Cadence"
+            },
+            "propertyNames": {
+              "enum": [
+                "instagram",
+                "facebook",
+                "gbp",
+                "linkedin"
+              ]
+            },
+            "type": "object",
+            "maxProperties": 4,
+            "minProperties": 1,
+            "title": "Cadence"
+          },
+          "pillars": {
+            "items": {
+              "$ref": "#/components/schemas/Pillar"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 4,
+            "title": "Pillars"
+          },
+          "languages": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Languages"
+          },
+          "mix": {
+            "$ref": "#/components/schemas/Mix"
+          },
+          "campaign_starts_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Starts On"
+          },
+          "campaign_ends_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Ends On"
+          },
+          "autopilot": {
+            "type": "boolean",
+            "title": "Autopilot"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "objective",
+          "cadence",
+          "pillars",
+          "languages",
+          "mix",
+          "campaign_starts_on",
+          "campaign_ends_on",
+          "autopilot"
+        ],
+        "title": "StrategyIn"
+      },
+      "StrategyOut": {
+        "properties": {
+          "objective": {
+            "type": "string",
+            "enum": [
+              "awareness",
+              "traffic",
+              "engagement",
+              "conversions",
+              "leads",
+              "sales"
+            ],
+            "title": "Objective"
+          },
+          "cadence": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Cadence"
+            },
+            "propertyNames": {
+              "enum": [
+                "instagram",
+                "facebook",
+                "gbp",
+                "linkedin"
+              ]
+            },
+            "type": "object",
+            "maxProperties": 4,
+            "minProperties": 1,
+            "title": "Cadence"
+          },
+          "pillars": {
+            "items": {
+              "$ref": "#/components/schemas/Pillar"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Pillars"
+          },
+          "languages": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Languages"
+          },
+          "mix": {
+            "$ref": "#/components/schemas/Mix"
+          },
+          "campaign_starts_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Starts On"
+          },
+          "campaign_ends_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Ends On"
+          },
+          "brand_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Brand Id"
+          },
+          "autopilot": {
+            "type": "boolean",
+            "title": "Autopilot"
+          },
+          "proposed": {
+            "type": "boolean",
+            "title": "Proposed"
+          },
+          "saved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved At"
+          },
+          "pillars_job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pillars Job Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "objective",
+          "cadence",
+          "pillars",
+          "languages",
+          "mix",
+          "campaign_starts_on",
+          "campaign_ends_on",
+          "brand_id",
+          "autopilot",
+          "proposed",
+          "saved_at",
+          "pillars_job_id"
+        ],
+        "title": "StrategyOut"
       },
       "Strs": {
         "items": {
