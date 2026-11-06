@@ -144,7 +144,11 @@ make build       # docker build api + next build
   `SHRINK_STEPS`), the shared Pillow text layout the video text layers use too
 - `apps/api/app/providers/image/` — `ImageProvider`, `PromptSpec`, `build_prompt` (base), `FakeImageProvider` (fake),
   `OpenAIImageProvider` (openai, gpt-image-1, priced in `IMAGE_PRICES`); call them only through
-  `ProviderRegistry.images()`, which holds a Postgres advisory-lock slot per workspace and per provider for each call
+  `ProviderRegistry.images()`, which first moderates the built prompt (flagged → 422 `prompt_rejected`) and then holds a
+  Postgres advisory-lock slot per workspace and per provider for each call
+- `apps/api/app/providers/moderation/` — `ModerationProvider`, `ModerationResult` (base), `FakeModerationProvider` (fake),
+  `OpenAIModerationProvider` (openai, omni-moderation-latest, free so no `UsageRecord`); call it only through
+  `ProviderRegistry.moderate()`, which raises 422 `unsupported_provider` when none is configured
 - `apps/api/app/services/image_generation.py` — `generate`: up to 5 `PromptSpec`s run concurrently, stored as
   `source="generated"` assets with `prompt_used`/provider/model/seed only when every call succeeded
 - `apps/api/app/providers/email/` — `EmailProvider`, `Email`, `EmailError` (base), `FakeEmailProvider` (fake,
@@ -173,6 +177,11 @@ make build       # docker build api + next build
   as its sha256 and logged as `{token}`
 - `apps/api/app/services/strategy/verticals.yaml` — vertical guides (`must`/`avoid`/`angles` per vertical, plus
   `default`), read by `strategy/verticals.py` (`guide_for(profile.industry.value.vertical)`, `load_guides`)
+- `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
+  `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
+  in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,
+  `moderation_image`, `moderation_failed` (block) and `competitor_name`, `hashtag_count`, `unsupported_claim`,
+  `claims_check_failed`, `too_many_links`, `link_unreachable` (warn); links are checked with `SafeHttpClient.head`
 
 ## Do not touch
 - `uv.lock`, `pnpm-lock.yaml`: dependencies are added by a human (write STATUS: BLOCKED naming
