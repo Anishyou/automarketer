@@ -84,11 +84,15 @@ export function ApiProfile({ brandId }: { brandId: string }) {
     void queryClient.invalidateQueries({ queryKey: ["profile-versions", brandId] });
   };
 
-  const save = async (edited: ProfileFields, base: number): Promise<SaveResult> => {
+  const save = async (
+    edited: ProfileFields,
+    from: ProfileFields,
+    base: number,
+  ): Promise<SaveResult> => {
     try {
       const { data, error, response } = await api.PATCH("/v1/brands/{brand_id}/profile", {
         ...path,
-        body: { base_version: base, fields: toPatch(edited, fields!) },
+        body: { base_version: base, fields: toPatch(edited, from) },
       });
       if (data) {
         saved(data);

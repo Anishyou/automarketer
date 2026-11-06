@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type ComponentType, type ReactNode } from "react";
+import { focusManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // @ts-ignore module is built by this job
 import * as PageModule from "./page";
@@ -188,6 +189,12 @@ describe("FR-M5 real profile matches the design", () => {
     ])
       expect(screen.getAllByRole("heading", { name: t }).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Low confidence").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole("button", { name: "Evidence for Tagline" })[0]);
+    const pop = await screen.findByRole("dialog");
+    expect(within(pop).getByText(/Sushi!/)).toBeInTheDocument();
+    expect(within(pop).getByText(/https:\/\/n\.example\//)).toBeInTheDocument();
+    fireEvent.keyDown(pop, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByText("Logo")).toBeNull();
     expect(screen.queryByRole("button", { name: /Prototype states/ })).toBeNull();
   });
@@ -224,6 +231,32 @@ describe("FR-M1 real brand profile editor", () => {
     expect((patches[1].body as { base_version: number }).base_version).toBe(4);
   });
 
+  test("ac11_a_refetch_while_editing_keeps_the_base_version_and_diff", async () => {
+    routes["PATCH /v1/brands/b1/profile"] = () =>
+      json(409, err("profile_version_conflict", { current_version: 4 }));
+    await mount();
+    await loaded();
+    await editTagline("New line");
+    // Someone else saves version 4 (a new name); a window refocus refetches it mid-edit.
+    routes["GET /v1/brands/b1/profile"] = () =>
+      json(200, { ...version(4), fields: { ...fields(), name: field("Nori Kitchen Two") } });
+    const before = count("GET /v1/brands/b1/profile");
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() => expect(count("GET /v1/brands/b1/profile")).toBeGreaterThan(before), SLOW);
+    focusManager.setFocused(undefined);
+    expect(screen.getByLabelText("Tagline")).toHaveValue("New line");
+    click("Save changes");
+    expect(await screen.findByText("Someone saved a newer version", {}, SLOW)).toBeVisible();
+    const patch = find("PATCH /v1/brands/b1/profile")?.body as {
+      base_version: number;
+      fields: Record<string, unknown>;
+    };
+    // The edit started from version 3: it is the base, and the newer name is not sent back as an undo.
+    expect(patch.base_version).toBe(3);
+    expect(Object.keys(patch.fields)).toEqual(["tagline"]);
+  });
+
   test("ac12_versions_list_and_compare_with_current", async () => {
     routes["GET /v1/brands/b1/profile"] = (c) =>
       json(200, c.search.includes("version=2") ? version(2, "Older line") : version(3));
@@ -234,6 +267,10 @@ describe("FR-M1 real brand profile editor", () => {
     expect(within(sheet).getByText("Current")).toBeVisible();
     expect(within(sheet).getAllByRole("button", { name: "Compare with current" }).length).toBe(2);
     expect(within(sheet).getByText("note 3")).toBeVisible();
+    const text = sheet.textContent ?? "";
+    const at = ["Version 3", "Version 2", "Version 1"].map((v) => text.indexOf(v));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
     fireEvent.click(within(sheet).getAllByRole("button", { name: "Compare with current" })[0]);
     await waitFor(() =>
       expect(
@@ -300,8 +337,11 @@ describe("FR-K2 re-crawl progress", () => {
     await mount();
     await loaded();
     click("Re-crawl website");
-    const bar = await screen.findByRole("progressbar", {}, SLOW);
-    expect(bar).toBeInTheDocument();
+    await waitFor(
+      () => expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40"),
+      SLOW,
+    );
+
     expect(
       await screen.findByText("No changes found. Your profile is up to date.", {}, SLOW),
     ).toBeVisible();

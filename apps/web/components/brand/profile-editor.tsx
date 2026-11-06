@@ -63,6 +63,7 @@ export type SaveResult = { saved: number } | { conflict: EditorConflict } | "err
 export type EditorLoad = "ready" | "loading" | "error";
 
 type View = { kind: "form" } | { kind: "compare"; from: string; to: string; draft: boolean };
+type Base = { version: number; fields: ProfileFields };
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const vid = (version: number) => `v${version}`;
@@ -101,7 +102,8 @@ export function ProfileEditor({
   versions: EditorVersion[]; // oldest first
   draft: EditorDraft | null;
   loadVersion?: (version: number) => Promise<ProfileFields | null>;
-  save: (fields: ProfileFields, baseVersion: number) => Promise<SaveResult>;
+  // `saved` is the version the edits started from (`baseVersion`); diff against it.
+  save: (fields: ProfileFields, saved: ProfileFields, baseVersion: number) => Promise<SaveResult>;
   acceptDraft: () => Promise<number | null>; // the new version, null when it failed
   discardDraft: () => Promise<boolean>;
   recrawl: number | null; // percent while a re-crawl runs
@@ -110,7 +112,9 @@ export function ProfileEditor({
   children?: React.ReactNode;
 }) {
   const { show: toast } = useToast();
-  const [edits, setEdits] = React.useState<ProfileFields | null>(null);
+  // Edits keep the version they started from: a save diffs against it and sends it as its base,
+  // so a newer version that arrives meanwhile (a refetch) meets the conflict check, not an undo.
+  const [edits, setEditState] = React.useState<{ fields: ProfileFields; from: Base } | null>(null);
   const [open, setOpen] = React.useState<string[]>([]);
   const [showErrors, setShowErrors] = React.useState(false);
   const [view, setView] = React.useState<View>({ kind: "form" });
@@ -130,8 +134,11 @@ export function ProfileEditor({
   const openedFrom = React.useRef<React.RefObject<HTMLButtonElement | null> | null>(null);
   const returnFocus = useReturnFocus();
 
-  const fields = edits ?? current?.fields ?? null;
-  const dirty = edits !== null && current !== null && !same(edits, current.fields);
+  const base: Base | null = edits?.from ?? current;
+  const setEdits = (next: ProfileFields | null) =>
+    setEditState(next && base ? { fields: next, from: base } : null);
+  const fields = edits?.fields ?? current?.fields ?? null;
+  const dirty = edits !== null && !same(edits.fields, edits.from.fields);
   const errors = showErrors && fields ? profileErrors(fields) : {};
   const barShown = load === "ready" && view.kind === "form" && dirty;
   const comparing = view.kind === "compare";
@@ -173,9 +180,9 @@ export function ProfileEditor({
       description: "Check your connection and try again.",
     });
 
-  const store = async (edited: ProfileFields, baseVersion: number) => {
+  const store = async (edited: ProfileFields, from: Base, baseVersion: number) => {
     setSaving(true);
-    const result = await save(edited, baseVersion);
+    const result = await save(edited, from.fields, baseVersion);
     setSaving(false);
     if (result === "error") return failed();
     if ("conflict" in result) {
@@ -189,7 +196,7 @@ export function ProfileEditor({
     committed(`Saved as version ${result.saved}`);
   };
 
-  const submit = (edited: ProfileFields, baseVersion: number) => {
+  const submit = (edited: ProfileFields, from: Base) => {
     const errs = profileErrors(edited);
     if (hasProfileErrors(errs)) {
       setShowErrors(true);
@@ -199,7 +206,7 @@ export function ProfileEditor({
       setTimeout(() => formRef.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
       return;
     }
-    void store(edited, baseVersion);
+    void store(edited, from, from.version);
   };
 
   // Compares a version with `to`, fetching its fields first when they are not here yet.
@@ -365,7 +372,7 @@ export function ProfileEditor({
       </div>
     );
   else {
-    const base = current.version;
+    const from = base ?? current;
     // Sticky above the tab bar on a phone; at the foot of the form column on desktop.
     const saveBar = barShown && (
       <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-4 flex items-center justify-between gap-2 border-t bg-background px-4 py-3 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-xl lg:bottom-4 lg:mx-0 lg:rounded-xl lg:border">
@@ -380,7 +387,7 @@ export function ProfileEditor({
           >
             Discard
           </Button>
-          <Button loading={saving} onClick={() => submit(fields, base)}>
+          <Button loading={saving} onClick={() => submit(fields, from)}>
             Save changes
           </Button>
         </div>
@@ -390,11 +397,11 @@ export function ProfileEditor({
       <div className="flex flex-col gap-12">
         {sheet}
         <div className="grid gap-12 xl:grid-cols-[200px_minmax(0,48rem)]">
-          <SectionIndex flagged={lowSections(fields, current.fields)} />
+          <SectionIndex flagged={lowSections(fields, from.fields)} />
           <div ref={formRef} className="flex min-w-0 flex-col gap-8">
             <ProfileForm
               fields={fields}
-              saved={current.fields}
+              saved={from.fields}
               errors={errors}
               onChange={setEdits}
               open={open}
@@ -590,7 +597,7 @@ export function ProfileEditor({
               <Button
                 onClick={() => {
                   setConflictOpen(false);
-                  if (fields) void store(fields, conflict.version);
+                  if (fields && base) void store(fields, base, conflict.version);
                 }}
               >
                 {`Save my changes as version ${conflict.version + 1}`}

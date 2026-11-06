@@ -73,7 +73,7 @@ export function ProfileEditor({
     fields,
   });
 
-  const save = (fields: ProfileFields, base: number) =>
+  const save = (fields: ProfileFields, _saved: ProfileFields, base: number) =>
     new Promise<SaveResult>((resolve) =>
       window.setTimeout(() => {
         const pending =
