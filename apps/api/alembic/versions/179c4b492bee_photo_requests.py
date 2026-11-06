@@ -1,7 +1,7 @@
 """photo_requests
 
 Revision ID: 179c4b492bee
-Revises: 66b653f813fe
+Revises: 4f2a9c7e1b3d
 Create Date: 2026-11-04 22:30:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '179c4b492bee'
-down_revision: Union[str, Sequence[str], None] = '66b653f813fe'
+down_revision: Union[str, Sequence[str], None] = '4f2a9c7e1b3d'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
