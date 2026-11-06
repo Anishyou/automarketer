@@ -305,7 +305,16 @@ export function OnboardingWizard({
     }
     if (step === "business") {
       const ok = business.name.trim() && business.description.trim() && business.industry;
-      if (!ok) return setBusinessShowErrors(true);
+      if (!ok) {
+        setBusinessShowErrors(true);
+        const first = !business.name.trim()
+          ? "wizard-name"
+          : !business.description.trim()
+            ? "wizard-what"
+            : "wizard-industry";
+        setTimeout(() => document.getElementById(first)?.focus());
+        return;
+      }
       if (saveBusiness) {
         setBusy(true);
         const done = await saveBusiness(business);
@@ -619,9 +628,12 @@ export function OnboardingWizard({
               id="wizard-name"
               value={business.name}
               aria-invalid={Boolean(businessErrors.name) || undefined}
+              aria-describedby={businessErrors.name ? "wizard-name-error" : undefined}
               onChange={(e) => setBusiness({ ...business, name: e.target.value })}
             />
-            {businessErrors.name && <FieldError>{businessErrors.name}</FieldError>}
+            {businessErrors.name && (
+              <FieldError id="wizard-name-error">{businessErrors.name}</FieldError>
+            )}
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="wizard-what">What you do</Label>
@@ -649,6 +661,7 @@ export function OnboardingWizard({
               <SelectTrigger
                 id="wizard-industry"
                 aria-invalid={Boolean(businessErrors.industry) || undefined}
+                aria-describedby={businessErrors.industry ? "wizard-industry-error" : undefined}
               >
                 <SelectValue placeholder="Choose an industry" />
               </SelectTrigger>
@@ -660,7 +673,9 @@ export function OnboardingWizard({
                 ))}
               </SelectContent>
             </Select>
-            {businessErrors.industry && <FieldError>{businessErrors.industry}</FieldError>}
+            {businessErrors.industry && (
+              <FieldError id="wizard-industry-error">{businessErrors.industry}</FieldError>
+            )}
           </div>
           <div className="flex flex-col gap-2" role="group" aria-labelledby="wizard-files-label">
             <div className="flex items-baseline gap-2">

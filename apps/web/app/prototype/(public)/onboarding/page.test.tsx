@@ -307,8 +307,16 @@ describe("FR-B7 ac10 no-website path", () => {
     expect(await screen.findByText("Enter your business name.")).toBeInTheDocument();
     expect(screen.getByText("Describe what you do in a sentence or two.")).toBeInTheDocument();
     expect(screen.getByText("Choose an industry.")).toBeInTheDocument();
+    const name = screen.getByLabelText("Business name");
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("Enter your business name.");
+    expect(screen.getByRole("combobox", { name: /Industry/ })).toHaveAccessibleDescription(
+      "Choose an industry.",
+    );
+    await waitFor(() => expect(name).toHaveFocus());
 
     fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Fresh Start" } });
+
     fireEvent.change(screen.getByLabelText("What you do"), {
       target: { value: "A neighbourhood salon in Ancoats." },
     });
