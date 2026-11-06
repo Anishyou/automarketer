@@ -135,6 +135,47 @@ PUBLIC = [
 
 
 class TestFR_B2:
+    async def test_fr_e5_head_sends_head_without_body_and_logs(
+        self, json_logging: None, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rec = Rec(lambda r: httpx.Response(200, content=b"body"))
+        async with client(rec) as c:
+            res = await c.head("https://example.com/x")
+        assert rec.requests[0].method == "HEAD"
+        assert (res.status, res.content) == (200, b"")
+        out = capsys.readouterr().out
+        assert [ln for ln in log_lines(out) if ln.get("event") == "http_fetch"]
+
+    async def test_fr_e5_head_follows_redirect_to_a_public_host(self) -> None:
+        def responder(r: httpx.Request) -> httpx.Response:
+            if r.url.path == "/":
+                return httpx.Response(301, headers={"location": "https://other.com/ok"})
+            return httpx.Response(200)
+
+        resolve = Resolve({"example.com": [PUB], "other.com": [PUB]})
+        rec = Rec(responder)
+        async with client(rec, resolve) as c:
+            res = await c.head("https://example.com/")
+        assert res.status == 200
+        assert [r.method for r in rec.requests] == ["HEAD", "HEAD"]
+        assert "other.com" in [h for h, _ in resolve.calls]
+
+    async def test_fr_e5_head_revets_a_redirect_target(self) -> None:
+        def responder(r: httpx.Request) -> httpx.Response:
+            return httpx.Response(301, headers={"location": "https://other.com/"})
+
+        resolve = Resolve({"example.com": [PUB], "other.com": ["10.0.0.1"]})
+        rec = Rec(responder)
+        async with client(rec, resolve) as c:
+            await expect_error(c.head("https://example.com/"), "blocked_address", 422)
+        assert len(rec.requests) == 1
+
+    async def test_fr_e5_head_refuses_private_ip(self) -> None:
+        rec = Rec()
+        async with client(rec, Resolve({"example.com": ["10.0.0.1"]})) as c:
+            await expect_error(c.head("https://example.com/"), "blocked_address", 422)
+        assert rec.requests == []
+
     @pytest.mark.parametrize("ip", NOT_PUBLIC)
     def test_fr_b2_1_rejects_private_ip(self, ip: str) -> None:
         assert sh().is_public_ip(ipaddress.ip_address(ip)) is False

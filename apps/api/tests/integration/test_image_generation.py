@@ -41,6 +41,10 @@ def make_registry(engine: AsyncEngine, provider: Any = None, **kw: Any) -> Any:
     mod = registry_mod()
     kw.setdefault("image_providers", {"fake": provider or imod("fake").FakeImageProvider()})
     kw.setdefault("image_route", mod.Route("fake", "fake"))
+    kw.setdefault(
+        "moderation",
+        importlib.import_module("app.providers.moderation.fake").FakeModerationProvider(),
+    )
     return mod.ProviderRegistry(engine, text_providers={}, default=mod.Route("fake", "fake"), **kw)
 
 
@@ -533,3 +537,43 @@ class TestNFR_P5:
             await locks_gone()
 
             await ok.images(spec(), workspace_id=ws)
+
+
+class TestNFR_S10:
+    async def test_nfr_s10_11_flagged_prompt_is_rejected_before_any_call(
+        self, committed: Committed
+    ) -> None:
+        mmod = importlib.import_module("app.providers.moderation.base")
+        fmod = importlib.import_module("app.providers.moderation.fake")
+        provider = imod("fake").FakeImageProvider()
+        registry = make_registry(
+            committed.engine,
+            provider,
+            moderation=fmod.FakeModerationProvider(mmod.ModerationResult(True, ["violence"])),
+        )
+        with pytest.raises(app_error_cls()) as exc:
+            await registry.images(spec(), workspace_id=committed.workspace_id)
+        assert (exc.value.code, exc.value.status) == ("prompt_rejected", 422)
+        assert exc.value.details == {"categories": ["violence"]}
+        assert getattr(provider, "calls", []) == []
+        assert await usage_rows(committed.engine, committed.workspace_id) == []
+
+    async def test_nfr_s10_11_moderation_provider_error_is_502_without_a_call(
+        self, committed: Committed
+    ) -> None:
+        fmod = importlib.import_module("app.providers.moderation.fake")
+        provider = imod("fake").FakeImageProvider()
+        registry = make_registry(
+            committed.engine,
+            provider,
+            moderation=fmod.FakeModerationProvider(provider_error("http_500", retryable=True)),
+        )
+        with pytest.raises(app_error_cls()) as exc:
+            await registry.images(spec(), workspace_id=committed.workspace_id)
+        assert (exc.value.code, exc.value.status) == ("provider_error", 502)
+        assert await usage_rows(committed.engine, committed.workspace_id) == []
+
+    async def test_nfr_s10_11_unflagged_prompt_generates(self, committed: Committed) -> None:
+        registry = make_registry(committed.engine)
+        batch = await registry.images(spec(), workspace_id=committed.workspace_id)
+        assert batch.images
