@@ -14,6 +14,12 @@ REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
 # A photo request token in the path is a credential (FR-N1): logged as {token}.
 PHOTO_TOKEN_RE = re.compile(r"^/v1/photo-requests/[^/]+")
 
+
+def redact_path(path: str) -> str:
+    """The path as every log line writes it: credentials in it replaced."""
+    return PHOTO_TOKEN_RE.sub("/v1/photo-requests/{token}", path)
+
+
 SECURITY_HEADERS = {
     "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
     "X-Content-Type-Options": "nosniff",
@@ -57,7 +63,7 @@ class RequestContextMiddleware:
                 log.info(
                     "request_finished",
                     method=scope["method"],
-                    path=PHOTO_TOKEN_RE.sub("/v1/photo-requests/{token}", scope["path"]),
+                    path=redact_path(scope["path"]),
                     status_code=status_code,
                     duration_ms=round((time.perf_counter() - start) * 1000, 2),
                 )
