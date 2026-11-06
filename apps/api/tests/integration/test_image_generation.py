@@ -166,7 +166,14 @@ class TestFR_E3:
         try:
             mod = registry_mod()
             registry = mod.build_registry(
-                settings(_env_file=None, providers="real", openai_api_key="sk-test-123"), engine
+                settings(
+                    _env_file=None,
+                    providers="real",
+                    openai_api_key="sk-test-123",
+                    smtp_host="smtp.example.com",
+                    email_from="hello@example.com",
+                ),
+                engine,
             )
             assert set(registry.image_providers) == {"openai"}
             provider = registry.image_providers["openai"]
