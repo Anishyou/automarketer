@@ -1,11 +1,15 @@
-"""Brand creation (FR-B1): a brand from a website URL and the crawl job that reads it."""
+"""Brand creation (FR-B1): a brand from a website URL and the crawl job that reads it, and the
+re-crawl that refreshes its profile (FR-B5)."""
 
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError
 from app.domain.brands import Brand
-from app.domain.jobs import Job
+from app.domain.jobs import Job, JobStatus
+from app.services import brand_profile
 from app.workers.queue import JobQueue
 
 
@@ -13,13 +17,49 @@ async def create_from_url(db: AsyncSession, workspace_id: uuid.UUID, url: str) -
     brand = Brand(workspace_id=workspace_id, website_url=url)
     db.add(brand)
     await db.flush()
+    job = await _enqueue_crawl(db, workspace_id, brand.id)
+    await db.commit()
+    return brand, job
+
+
+async def recrawl(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> Job:
+    """The brand's queued or running crawl job, else a new one."""
+    # The brand row lock makes two quick clicks share one job.
+    url = await db.scalar(
+        select(Brand.website_url)
+        .where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
+        .with_for_update()
+    )
+    if url is None:
+        raise AppError("no_website", 422, "This brand has no website to crawl.")
+    if await brand_profile.has_draft(db, workspace_id, brand_id):
+        raise AppError(
+            "draft_pending", 409, "A draft is already waiting. Accept or discard it first."
+        )
+    pending = await db.scalar(
+        select(Job)
+        .where(
+            Job.workspace_id == workspace_id,
+            Job.type == "crawl",
+            Job.status.in_([JobStatus.queued, JobStatus.running]),
+            Job.payload["brand_id"].astext == str(brand_id),
+        )
+        .order_by(Job.created_at.desc())
+        .limit(1)
+    )
+    if pending is not None:
+        return pending
+    job = await _enqueue_crawl(db, workspace_id, brand_id)
+    await db.commit()
+    return job
+
+
+async def _enqueue_crawl(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> Job:
     # One attempt: a failed crawl (typo, blocked, slow) goes straight to the user's "Try again".
-    job = await JobQueue.enqueue(
+    return await JobQueue.enqueue(
         db,
         workspace_id=workspace_id,
         type="crawl",
-        payload={"brand_id": str(brand.id)},
+        payload={"brand_id": str(brand_id)},
         max_attempts=1,
     )
-    await db.commit()
-    return brand, job
