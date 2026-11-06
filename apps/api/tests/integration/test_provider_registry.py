@@ -355,6 +355,8 @@ class TestFR_E7:
                     _env_file=None,
                     providers="real",
                     openai_api_key="sk-test-123",
+                    smtp_host="smtp.example.com",
+                    email_from="hello@example.com",
                     text_fallback_provider="openai",
                     text_fallback_model="gpt-4.1-mini",
                 ),
