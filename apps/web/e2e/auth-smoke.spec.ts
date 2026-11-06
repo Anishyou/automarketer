@@ -13,7 +13,16 @@ test.describe("FR-M1 auth smoke against the real API", () => {
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Create account" }).click();
 
+    // Onboarding is the shell-less wizard (docs/DESIGN.md); the shell checks run on /brands.
     await expect(page).toHaveURL(/\/onboarding$/);
+    const wizard = page.getByRole("heading", { level: 1, name: "What's your website?" });
+    await expect(wizard).toBeVisible();
+    await page.reload();
+    await expect(page).toHaveURL(/\/onboarding$/);
+    await expect(wizard).toBeVisible();
+
+    await page.goto("/brands");
+    await expect(page).toHaveURL(/\/brands$/);
     const nav = page.locator('[data-slot="sidebar-nav"]');
     await expect(nav).toBeVisible();
     await page.getByRole("button", { name: "Account" }).click();
