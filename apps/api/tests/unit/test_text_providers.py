@@ -148,9 +148,9 @@ class TestFR_E7:
         assert result.input_tokens == (30 + 11) // 4
         assert result.output_tokens == 41 // 4
 
-    def test_fr_e7_10_script_is_a_deque_and_canned_starts_empty(self) -> None:
+    def test_fr_e7_10_script_is_a_deque_and_canned_holds_json_text(self) -> None:
         assert isinstance(fake_mod().FakeTextProvider(["a"]).script, deque)
-        assert fake_mod().CANNED == {}
+        assert all(isinstance(json.loads(v), dict) for v in fake_mod().CANNED.values())
 
 
 class TestNFR_R4:

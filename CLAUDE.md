@@ -140,7 +140,11 @@ make build       # docker build api + next build
   and 30-day purge (`purge_expired_pages`); `brand_intake/robots.py` — the robots.txt rules (`Robots`);
   `brand_intake/extract.py` — page extraction (`extract_page`) and home-page colours (`brand_colours`),
   stored as `crawl_pages.extraction` and validated by `PageExtraction` in `app/domain/brands.py`;
-  `apps/api/app/workers/handlers/crawl.py` — the `crawl` job
+  `apps/api/app/workers/handlers/crawl.py` — the `crawl` job (crawl, extract, store, then profile synthesis)
+- `apps/api/app/services/brand_profile.py` — brand profile synthesis (`synthesise`, `build_prompt`), versions,
+  edits and re-crawl drafts; the `BrandProfile` model (`ProfileField` value/confidence/evidence) and
+  `BrandProfileVersion` (version NULL = the draft) live in `app/domain/brands.py`;
+  `apps/api/app/api/brand_profile.py` — `/v1/brands/{brand_id}/profile…` and `/recrawl` (`services/brands.recrawl`)
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
   soft delete/restore, signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours
