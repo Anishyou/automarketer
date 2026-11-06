@@ -111,6 +111,23 @@ async def create_generated(
     )
 
 
+async def upload_from_owner(
+    db: AsyncSession,
+    storage: Storage,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    data: bytes,
+    filename: str,
+) -> AssetView:
+    """FR-N1: a photo the owner sent through a photo request; sending it implies the rights."""
+    if asset_media.sniff(data)[0] != "image":
+        raise asset_media.unsupported()
+    name = asset_media.clean_name(filename)
+    return await _create(
+        db, storage, workspace_id, brand_id, None, data, name, logo=False, owner=True
+    )
+
+
 async def _create(
     db: AsyncSession,
     storage: Storage,
@@ -123,6 +140,7 @@ async def _create(
     logo: bool,
     origin_url: str | None = None,
     provenance: dict[str, Any] | None = None,
+    owner: bool = False,
 ) -> AssetView:
     kind, ext = asset_media.sniff(data)
     asset_media.check_size(kind, len(data))
@@ -141,11 +159,19 @@ async def _create(
         "workspace_id": workspace_id,
         "brand_id": brand_id,
         "type": "logo" if logo else kind,
-        "source": "crawled" if crawled else "generated" if provenance else "uploaded",
+        "source": (
+            "owner"
+            if owner
+            else "crawled"
+            if crawled
+            else "generated"
+            if provenance
+            else "uploaded"
+        ),
         "name": name,
         "origin_url": origin_url,
         "created_by": user_id,
-        "rights_confirmed_at": now if crawled else None,
+        "rights_confirmed_at": now if crawled or owner else None,
         "rights_confirmed_by": user_id if crawled else None,
         "tags": [],
         "alt_text": "",

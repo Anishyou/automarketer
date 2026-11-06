@@ -27,6 +27,12 @@ ENV_VARS = (
     "TEXT_MODEL",
     "TEXT_FALLBACK_PROVIDER",
     "TEXT_FALLBACK_MODEL",
+    "PUBLIC_WEB_URL",
+    "EMAIL_FROM",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USERNAME",
+    "SMTP_PASSWORD",
 )
 
 
@@ -129,6 +135,8 @@ class TestFR_L1_Providers:
     ) -> None:
         if env.get("PROVIDERS") != "real":
             monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+        monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+        monkeypatch.setenv("EMAIL_FROM", "hello@example.com")
         for name, value in env.items():
             monkeypatch.setenv(name, value)
         with pytest.raises(config_error()) as exc:
@@ -151,6 +159,8 @@ class TestFR_L1_Providers:
     ) -> None:
         monkeypatch.setenv("PROVIDERS", "real")
         monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+        monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+        monkeypatch.setenv("EMAIL_FROM", "hello@example.com")
         s: Any = get_settings()
         assert s.providers == "real"
         assert s.openai_api_key is not None
@@ -256,3 +266,32 @@ class TestNFR_O3:
         s: Any = get_settings()
         assert s.metrics_token is None
         assert s.sentry_dsn is None
+
+
+class TestFR_N1:
+    def test_fr_n1_real_needs_smtp_host_and_email_from(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PROVIDERS", "real")
+        monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        message = str(exc.value)
+        assert message.startswith("Invalid configuration")
+        assert "SMTP_HOST" in message
+        assert "EMAIL_FROM" in message
+
+    def test_fr_n1_defaults_and_secret_password(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        s: Any = get_settings()
+        assert s.public_web_url == "http://localhost:5111"
+        assert s.smtp_port == 587
+        monkeypatch.setenv("SMTP_PASSWORD", "hunter2-smtp")
+        assert "hunter2-smtp" not in repr(get_settings())
+
+    def test_fr_n1_public_web_url_with_a_path_is_rejected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PUBLIC_WEB_URL", "https://app.example.com/path")
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert "PUBLIC_WEB_URL" in str(exc.value)

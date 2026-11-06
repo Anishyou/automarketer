@@ -16,6 +16,9 @@ PUBLIC = {
     ("GET", "/v1/storage/{key}"),
     ("POST", "/v1/auth/signup"),
     ("POST", "/v1/auth/login"),
+    ("GET", "/v1/photo-requests/{token}"),
+    ("POST", "/v1/photo-requests/{token}/pin"),
+    ("POST", "/v1/photo-requests/{token}/files"),
 }
 SESSION_ONLY = {("POST", "/v1/auth/logout"), ("GET", "/v1/me")}
 

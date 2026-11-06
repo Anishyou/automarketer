@@ -39,6 +39,9 @@ Provider env: `PROVIDERS` (`fake` default, or `real`), `OPENAI_API_KEY` (require
 `TEXT_PROVIDER` (`openai`), `TEXT_MODEL` (default `gpt-4o-mini`, must be priced),
 `TEXT_FALLBACK_PROVIDER` and `TEXT_FALLBACK_MODEL` (set both or neither); `fake` ignores the `TEXT_*`
 variables.
+Email env (photo requests): `PUBLIC_WEB_URL` (default `http://localhost:5111`, an exact origin; the
+links point there), `EMAIL_FROM` and `SMTP_HOST` (both required with `PROVIDERS=real`), `SMTP_PORT`
+(default 587, STARTTLS), `SMTP_USERNAME`, `SMTP_PASSWORD`; `fake` ignores all but `PUBLIC_WEB_URL`.
 
 How a human runs it (design sign-off): `docker compose up web` → http://localhost:5111/prototype
 (hot reload from the worktree; no API needed).
@@ -110,7 +113,9 @@ make build       # docker build api + next build
   schema change; drift tests in `make test` fail otherwise. `apps/api/app/openapi_export.py` writes
   `openapi.json`.
 - `apps/web/app/(app)/` — the session-gated shell (`GET /v1/me`; 401 → `/auth`, set once in
-  `app/providers.tsx`); `apps/web/app/(public)/auth/` — the real sign in / sign up page
+  `app/providers.tsx`); `apps/web/app/(public)/auth/` — the real sign in / sign up page;
+  `apps/web/app/(public)/p/[token]/` — the real public photo request page (`PhotoRequestScreen` on the
+  API; uploads with progress through `lib/api/upload.ts`)
 - `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
 - `apps/api/app/core/safe_http.py` — `SafeHttpClient`, `FetchError`, `FetchResponse`, `is_public_ip`;
@@ -138,6 +143,8 @@ make build       # docker build api + next build
   `ProviderRegistry.images()`, which holds a Postgres advisory-lock slot per workspace and per provider for each call
 - `apps/api/app/services/image_generation.py` — `generate`: up to 5 `PromptSpec`s run concurrently, stored as
   `source="generated"` assets with `prompt_used`/provider/model/seed only when every call succeeded
+- `apps/api/app/providers/email/` — `EmailProvider`, `Email`, `EmailError` (base), `FakeEmailProvider` (fake,
+  keeps `sent`), `SmtpEmailProvider` (aiosmtplib, STARTTLS), `build_email`; `app.state.email`
 - `apps/api/app/workers/queue.py` — job queue semantics (`JobQueue`, `JobContext`, `backoff_seconds`)
 - `apps/api/app/workers/runner.py` — the worker loop (`Worker`: claim, heartbeat, retry, graceful stop)
 - `apps/api/app/workers/handlers/` — job handlers by type (`HANDLERS`; `noop` is the reference)
@@ -153,6 +160,9 @@ make build       # docker build api + next build
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
   soft delete/restore, signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours
+- `apps/api/app/services/photo_requests.py` — photo request links (FR-N1): create and email, public
+  read, PIN check, owner uploads (`assets.upload_from_owner`), `SHOT_LISTS`; the token is stored only
+  as its sha256 and logged as `{token}`
 - `apps/api/app/services/strategy/verticals.yaml` — vertical guides
 
 ## Do not touch

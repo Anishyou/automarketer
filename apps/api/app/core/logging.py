@@ -1,3 +1,5 @@
+import logging
+
 import structlog
 
 
@@ -14,3 +16,6 @@ def configure_logging(level: str) -> None:
         wrapper_class=structlog.make_filtering_bound_logger(level),
         logger_factory=structlog.PrintLoggerFactory(),
     )
+    # uvicorn's access log prints raw paths and query strings (photo request tokens, signed URLs);
+    # RequestContextMiddleware already logs every request, redacted.
+    logging.getLogger("uvicorn.access").disabled = True

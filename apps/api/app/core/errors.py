@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app.core.middleware import SECURITY_HEADERS
+from app.core.middleware import SECURITY_HEADERS, redact_path
 
 log = structlog.get_logger()
 
@@ -72,7 +72,7 @@ async def http_error_handler(request: Request, exc: HTTPException) -> JSONRespon
 
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
     request_id = request.state.request_id
-    log.exception("unhandled_error", path=request.url.path, request_id=request_id)
+    log.exception("unhandled_error", path=redact_path(request.url.path), request_id=request_id)
     # Runs outside the user middleware (in ServerErrorMiddleware), so it adds their headers itself.
     headers = {"X-Request-ID": request_id, **SECURITY_HEADERS}
     return error_response(request, 500, "internal_error", "Internal server error", headers=headers)

@@ -294,6 +294,7 @@ props, never from `mocks/`.
 | `ProfileDiff` | `brand/profile-diff.tsx` | Compare two versions: From / To Selects, removed and added lines |
 | `StrategyForm` | `brand/strategy-form.tsx` | Live summary line, RadioGroup goal, platforms with ToggleGroup days, pillars, language, mix bar, autopilot |
 | `PhotoRequestForm` | `brand/photo-request-form.tsx` | Who to send the photo link to, optional PIN, the shot list |
+| `PhotoRequestScreen` | `brand/photo-request-screen.tsx` | The public photo request page (see Photo request page): request, gone flag, sender, already-received count, an uploads controller and an async PIN check in as props; used by `/prototype/p/[token]` and `/p/[token]` |
 | `CalendarPreview` | `brand/calendar-preview.tsx` | The first four weeks as an agenda with a date block |
 | `UploadQueue` | `assets/upload-queue.tsx` | Per-file progress; `layout="list"` (asset library) or `"grid"` (photo request page) |
 | `AssetTile`, `AssetSheet` | `assets/asset-tile.tsx`, `asset-sheet.tsx` | The library tile and the detail sheet |
