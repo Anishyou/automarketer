@@ -116,6 +116,16 @@ make build       # docker build api + next build
   `app/providers.tsx`); `apps/web/app/(public)/auth/` — the real sign in / sign up page;
   `apps/web/app/(public)/p/[token]/` — the real public photo request page (`PhotoRequestScreen` on the
   API; uploads with progress through `lib/api/upload.ts`)
+- Real brand screens on the API, each a shared screen in `components/` with data and async
+  callbacks as props (the prototype passes fixtures and simulated callbacks):
+  `apps/web/app/(public)/onboarding/` — the onboarding wizard (`OnboardingWizard`);
+  `apps/web/app/(app)/brands/[id]/profile/` — the brand profile editor (`ProfileEditor`);
+  `apps/web/app/(app)/brands/[id]/assets/` — the asset library (`AssetLibrary`, uploads with
+  credentials through `upload(…, withCredentials)`); `apps/web/lib/api/jobs.ts` — `useJob(jobId)`,
+  `GET /v1/jobs/{job_id}` polled every second until the job finishes (FR-K2; `jobQuery` to
+  prefetch); `apps/web/lib/api/profile.ts` — `toFields`/`toPatch` between the API profile and the
+  view's `ProfileFields`
+
 - `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
 - `apps/api/app/core/safe_http.py` — `SafeHttpClient`, `FetchError`, `FetchResponse`, `is_public_ip`;
