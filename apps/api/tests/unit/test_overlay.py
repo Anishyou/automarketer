@@ -89,7 +89,7 @@ def test_fr_e4_3_safe_zone_values() -> None:
         "facebook_story": ((1080, 1920), (250, 64, 340, 64)),
         "google_business": ((1200, 900), (60, 60, 60, 60)),
     }
-    zones: dict[str, Any] = dict(SAFE_ZONES)
+    zones: dict[Any, Any] = dict(SAFE_ZONES)
     assert set(zones) == set(table)
     for name, (size, (top, right, bottom, left)) in table.items():
         z = zones[name]
@@ -103,8 +103,10 @@ def test_fr_e4_4_band_ink_follows_contrast(placement: Any) -> None:
     dark = compose(spec(placement, "band", colour="#1a237e"))
     lbox, dbox = changed_bbox(light), changed_bbox(dark)
     assert lbox is not None and dbox is not None
-    assert light.crop(lbox).convert("L").getextrema()[0] < 60
-    assert dark.crop(dbox).convert("L").getextrema()[1] > 200
+    lmin: Any = light.crop(lbox).convert("L").getextrema()[0]
+    dmax: Any = dark.crop(dbox).convert("L").getextrema()[1]
+    assert lmin < 60
+    assert dmax > 200
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
