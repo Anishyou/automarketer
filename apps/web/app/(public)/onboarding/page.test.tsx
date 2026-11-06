@@ -297,6 +297,7 @@ describe("FR-M1 real onboarding wizard", () => {
         expires_at: "2099-10-27T10:00:00Z",
       });
     fireEvent.change(screen.getByLabelText("Send to"), { target: { value: "owner@example.com" } });
+    fireEvent.click(screen.getByLabelText("Protect with a PIN"));
     click("Send link");
     expect(await screen.findByText("Link sent to owner@example.com", {}, SLOW)).toBeVisible();
     expect(bodyOf("POST /v1/brands/b1/photo-requests")).toEqual({
@@ -351,7 +352,7 @@ describe("FR-M1 real onboarding wizard", () => {
       vertical: "restaurant",
     });
     expect(FakeXhr.opened).toEqual([{ url: "/v1/brands/b1/assets", withCredentials: true }]);
-    fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await h1("Tell us about your business");
     click("Continue");
     await h1("Choose how you'll post");
