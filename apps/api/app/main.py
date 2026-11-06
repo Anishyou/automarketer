@@ -17,6 +17,7 @@ from app.api import (
     metrics,
     photo_requests,
     storage,
+    strategy,
     workspaces,
 )
 from app.core.errors import (
@@ -84,6 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(assets.brand_router)
     app.include_router(assets.router)
     app.include_router(brand_profile.router)
+    app.include_router(strategy.router)
     app.include_router(photo_requests.brand_router)
     app.include_router(photo_requests.router)
     if settings.storage_backend == "local":
