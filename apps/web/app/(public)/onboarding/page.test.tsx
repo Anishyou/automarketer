@@ -334,7 +334,16 @@ describe("FR-M1 real onboarding wizard", () => {
     const rail = screen.getByRole("navigation", { name: "Setup steps" });
     for (const s of ["Your business", "Strategy", "Accounts", "Photos", "First calendar"])
       expect(within(rail).getAllByText(s).length).toBeGreaterThan(0);
+    // An empty Continue marks and describes each field and focuses the first.
+    click("Continue");
+    const name = screen.getByLabelText("Business name");
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("Enter your business name.");
+    expect(screen.getByLabelText("Industry")).toHaveAccessibleDescription("Choose an industry.");
+    await waitFor(() => expect(name).toHaveFocus());
+    expect(count("POST /v1/workspaces/w1/brands/manual")).toBe(0);
     fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Nori" } });
+
     fireEvent.change(screen.getByLabelText("What you do"), {
       target: { value: "We serve sushi to the neighbourhood." },
     });
