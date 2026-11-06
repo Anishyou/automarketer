@@ -101,6 +101,54 @@ class TestFR_B7:
         assert await count(db_session, "brands") == 0
         assert await count(db_session, "jobs") == 0
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {**FORM, "name": "Fresh\x00Start"},
+            {**FORM, "description": "A neighbourhood\x00salon."},
+            {**FORM, "name": "Fresh\nStart"},
+            {**FORM, "name": "Fresh\ud800Start"},
+            {**FORM, "description": "A neighbourhood\udfffsalon."},
+        ],
+        ids=["nul_name", "nul_description", "newline_name", "surrogate_name", "surrogate_desc"],
+    )
+    async def test_fr_b7_2_control_characters_get_422_and_add_no_rows(
+        self,
+        body: dict[str, Any],
+        auth_client: AsyncClient,
+        db_session: AsyncSession,
+        workspace: Any,
+        sign_in: SignIn,
+    ) -> None:
+        # JSONB (the job payload) rejects NUL and lone surrogates: a 500 unless refused here.
+        # json.dumps escapes them, as a client can; httpx's json= can't encode a lone surrogate.
+        r = await auth_client.post(
+            f"/v1/workspaces/{workspace.id}/brands/manual",
+            content=json.dumps(body),
+            headers={**as_(await sign_in("editor")), "content-type": "application/json"},
+        )
+        assert r.status_code == 422, r.text
+        assert r.json()["error"]["code"] == "validation_error"
+        assert await count(db_session, "brands") == 0
+        assert await count(db_session, "jobs") == 0
+
+    async def test_fr_b7_2_description_keeps_its_line_breaks(
+        self, auth_client: AsyncClient, db_session: AsyncSession, workspace: Any, sign_in: SignIn
+    ) -> None:
+        desc = "A neighbourhood salon.\r\n\tOpen Mondays."
+        r = await auth_client.post(
+            f"/v1/workspaces/{workspace.id}/brands/manual",
+            json={**FORM, "description": desc},
+            headers=as_(await sign_in("editor")),
+        )
+        assert r.status_code == 202, r.text
+        payload = (
+            await db_session.execute(
+                text("SELECT payload FROM jobs WHERE id = :i"), {"i": r.json()["job_id"]}
+            )
+        ).scalar_one()
+        assert payload["description"] == desc
+
     @pytest.mark.parametrize(("role", "status"), [("viewer", 403), (None, 404)])
     async def test_fr_b7_3_viewer_gets_403_and_non_member_404(
         self,
