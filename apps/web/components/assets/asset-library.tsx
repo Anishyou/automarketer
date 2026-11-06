@@ -299,7 +299,7 @@ export function AssetLibrary({
         />
       )}
 
-      {load === "ready" && !empty && requests.length > 0 && (
+      {load === "ready" && requests.length > 0 && (
         <section className="flex flex-col gap-4">
           <h2 className="text-title">Photo requests</h2>
           <Card className="gap-0 p-0 lg:p-0">

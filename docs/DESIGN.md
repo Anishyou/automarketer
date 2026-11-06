@@ -813,8 +813,10 @@ videos up to 500 MB. Logos and fonts too." (phone: "Images up to 25 MB, videos u
   "Send link"), then "Link sent to …", "Open link" (new tab), "Copy link" and "Done"; a "Sent" row
   is added, toast "Link sent".
 - Empty (Fresh Start): a centred Card "No photos yet. Ask the owner to send some from their phone."
-  with primary "Request photos"; "Upload files" turns secondary; no filters, requests or library
-  heading. No filter match: "No assets match these filters." + "Clear filters".
+  with primary "Request photos"; "Upload files" turns secondary; no filters or library heading,
+  and no Photo requests card until a request is sent from here (then its row shows above the
+  Card). No filter match: "No assets match these filters." + "Clear filters".
+
 - Prototype states Show: Ready | Loading | Load error. Loading: eight square Skeletons. Load error:
   Banner "Couldn't load your assets" + "Try again".
 
