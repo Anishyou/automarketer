@@ -106,7 +106,9 @@ const find = (key: string) => calls.find((c) => `${c.method} ${c.path}` === key)
 
 class FakeXhr {
   static instances: FakeXhr[] = [];
-  static outcome: "201" | "415" | "error" = "201";
+  static outcome: "201" | "415" | "error" | "hold" = "201";
+  aborted = false;
+  onabort: null | (() => void) = null;
   status = 0;
   responseText = "";
   withCredentials = false;
@@ -119,9 +121,16 @@ class FakeXhr {
   }
   setRequestHeader() {}
   addEventListener() {}
+  abort() {
+    this.aborted = true;
+    this.onabort?.();
+  }
   send() {
     FakeXhr.instances.push(this);
     setTimeout(() => {
+      // "hold": half sent, then nothing until it is aborted.
+      if (FakeXhr.outcome === "hold")
+        return this.upload.onprogress?.({ lengthComputable: true, loaded: 50, total: 100 });
       if (FakeXhr.outcome === "error") return this.onerror?.();
       this.status = FakeXhr.outcome === "201" ? 201 : 415;
       this.responseText = JSON.stringify(
@@ -269,6 +278,19 @@ describe("FR-M1 real asset library", () => {
     expect(screen.getAllByRole("button", { name: /Retry/ }).length).toBeGreaterThan(0);
   });
 
+  test("ac17_progress_shows_and_remove_aborts_a_running_upload", async () => {
+    FakeXhr.outcome = "hold";
+    await mount();
+    await tile("Front door, Uploaded");
+    pick(new File(["x"], "slow.png", { type: "image/png" }));
+    const bar = await screen.findByRole("progressbar", { name: "Uploading slow.png" }, SLOW);
+    await waitFor(() => expect(bar).toHaveAttribute("aria-valuenow", "50"), SLOW);
+    click("Remove slow.png");
+    expect(FakeXhr.instances[0].aborted).toBe(true);
+    await waitFor(() => expect(screen.queryByText("slow.png")).toBeNull());
+    expect(screen.queryByText(/Couldn't upload/)).toBeNull();
+  });
+
   test("ac17_a_26mb_jpg_is_refused_without_a_request", async () => {
     await mount();
     await tile("Front door, Uploaded");
@@ -297,6 +319,7 @@ describe("FR-M1 real asset library", () => {
     fireEvent.click(confirm[confirm.length - 1]);
     expect(await screen.findByText("Asset deleted", {}, SLOW)).toBeVisible();
     expect(count("DELETE /v1/assets/a1")).toBe(1);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Front door,/ })).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(count("POST /v1/assets/a1/restore")).toBe(1), SLOW);
     await screen.findByRole("button", { name: /^Front door,/ }, SLOW);
@@ -325,6 +348,86 @@ describe("FR-M1 real asset library", () => {
     expect(await screen.findByText("owner@example.com", {}, SLOW)).toBeVisible();
     expect(screen.getByText(/PIN 4821/)).toBeVisible();
     expect(await screen.findByText("3 files received", {}, SLOW)).toBeVisible();
+  });
+
+  test("ac19_status_badge_sent_when_no_files_are_in", async () => {
+    routes["POST /v1/brands/b1/photo-requests"] = () =>
+      json(201, {
+        id: "r1",
+        url: "http://x/p/tok1",
+        pin: null,
+        expires_at: "2099-10-27T10:00:00Z",
+      });
+    routes["GET /v1/photo-requests/tok1"] = () =>
+      json(200, { files_received: 0, expires_at: "2099-10-27T10:00:00Z" });
+    await mount();
+    await tile("Front door, Uploaded");
+    click("Request photos");
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Send to"), {
+      target: { value: "owner@example.com" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send link" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Done" }, SLOW));
+    await waitFor(() => expect(count("GET /v1/photo-requests/tok1")).toBeGreaterThan(0), SLOW);
+    expect(await screen.findByText("Sent", {}, SLOW)).toBeVisible();
+    expect(screen.queryByText(/files? received/)).toBeNull();
+  });
+
+  test("ac19_a_request_sent_from_the_empty_library_gets_a_row", async () => {
+    routes["GET /v1/brands/b1/assets"] = () => json(200, page([]));
+    routes["POST /v1/brands/b1/photo-requests"] = () =>
+      json(201, {
+        id: "r1",
+        url: "http://x/p/tok1",
+        pin: "4821",
+        expires_at: "2099-10-27T10:00:00Z",
+      });
+    routes["GET /v1/photo-requests/tok1"] = () =>
+      json(200, { files_received: 0, expires_at: "2099-10-27T10:00:00Z" });
+    await mount();
+    await screen.findByText(
+      "No photos yet. Ask the owner to send some from their phone.",
+      {},
+      SLOW,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Request photos" })[0]);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Send to"), {
+      target: { value: "owner@example.com" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send link" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Done" }, SLOW));
+    expect(await screen.findByText("owner@example.com", {}, SLOW)).toBeVisible();
+    expect(screen.getByText(/PIN 4821/)).toBeVisible();
+  });
+
+  test("ac19_send_waits_for_the_profile_and_sends_its_name", async () => {
+    let answer: (r: Response) => void = () => {};
+    routes["GET /v1/brands/b1/profile"] = () => new Promise<Response>((r) => (answer = r));
+    routes["POST /v1/brands/b1/photo-requests"] = () =>
+      json(201, {
+        id: "r1",
+        url: "http://x/p/tok1",
+        pin: null,
+        expires_at: "2099-10-27T10:00:00Z",
+      });
+    await mount();
+    await tile("Front door, Uploaded");
+    click("Request photos");
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Send to"), {
+      target: { value: "owner@example.com" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send link" }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(count("POST /v1/brands/b1/photo-requests")).toBe(0);
+    answer(json(200, PROFILE));
+    await waitFor(() => expect(count("POST /v1/brands/b1/photo-requests")).toBe(1), SLOW);
+    expect(find("POST /v1/brands/b1/photo-requests")?.body).toMatchObject({
+      brand_name: "Nori Kitchen",
+      vertical: "restaurant",
+    });
   });
 
   test("ac19_status_badge_expired_on_410", async () => {

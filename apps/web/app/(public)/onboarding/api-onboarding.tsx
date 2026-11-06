@@ -222,7 +222,12 @@ export function ApiOnboarding() {
       form.append("file", f.file);
       let sent = 0;
       try {
-        ({ status: sent } = await upload(`/v1/brands/${brandId}/assets`, form, () => {}, true));
+        ({ status: sent } = await upload(
+          `/v1/brands/${encodeURIComponent(brandId)}/assets`,
+          form,
+          () => {},
+          true,
+        ));
       } catch {}
       if (sent !== 201)
         toast({

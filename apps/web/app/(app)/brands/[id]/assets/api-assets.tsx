@@ -83,22 +83,28 @@ async function toAsset(a: AssetOut, me: string | undefined): Promise<Asset> {
 function useAssetUploads(brandId: string, onAdded: (out: AssetOut) => Promise<void>) {
   const [items, setItems] = React.useState<UploadItem[]>([]);
   const files = React.useRef(new Map<string, File>());
+  const running = React.useRef(new Map<string, AbortController>());
   const patch = (id: string, change: Partial<UploadItem>) =>
     setItems((current) => current.map((i) => (i.id === id ? { ...i, ...change } : i)));
 
   const send = async (id: string) => {
     const form = new FormData();
     form.append("file", files.current.get(id)!);
+    const control = new AbortController();
+    running.current.set(id, control);
     let status = 0;
     let body: unknown = null;
     try {
       ({ status, body } = await upload(
-        `/v1/brands/${brandId}/assets`,
+        `/v1/brands/${encodeURIComponent(brandId)}/assets`,
         form,
         (progress) => patch(id, { progress }),
         true,
+        control.signal,
       ));
     } catch {}
+    running.current.delete(id);
+    if (control.signal.aborted) return; // removed while it ran
     if (status === 201) {
       await onAdded(body as AssetOut);
       patch(id, { status: "done", progress: 100 });
@@ -135,7 +141,10 @@ function useAssetUploads(brandId: string, onAdded: (out: AssetOut) => Promise<vo
       patch(id, { status: "uploading", progress: 0, error: null, retryable: false });
       void send(id);
     },
-    remove: (id) => setItems((current) => current.filter((i) => i.id !== id)),
+    remove: (id) => {
+      running.current.get(id)?.abort();
+      setItems((current) => current.filter((i) => i.id !== id));
+    },
     clearFinished: () => setItems((current) => current.filter((i) => i.status !== "done")),
   };
   return uploads;
@@ -244,15 +253,19 @@ export function ApiAssets({ brandId }: { brandId: string }) {
       photos={{ email: "", shots: [] }}
       sendPhotos={async ({ email, pin }) => {
         try {
+          // The request needs the brand's name: wait for the profile when it is not in yet.
+          const brand = (profile.data ?? (await profile.refetch()).data)?.fields;
+          if (!brand) return photoRequestError(0, undefined);
           const { data, error, response } = await api.POST("/v1/brands/{brand_id}/photo-requests", {
             params: { path: { brand_id: brandId } },
             body: {
               email,
-              brand_name: fields?.name.value ?? "",
-              vertical: fields?.industry.value.vertical || null,
+              brand_name: brand.name.value.slice(0, 120), // the API's limit
+              vertical: brand.industry.value.vertical || null,
               pin,
             },
           });
+
           if (!data)
             return photoRequestError(response.status, new ApiError(response.status, error).code);
           const token = data.url.split("/").pop()!;
