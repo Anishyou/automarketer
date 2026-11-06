@@ -222,7 +222,9 @@ describe("FR-M1 real asset library", () => {
     const img = document.querySelector<HTMLImageElement>('img[src*="a1-t"]');
     expect(img?.getAttribute("src")).toBe("https://files.example/a1-t.jpg");
     expect(find("GET /v1/assets/a1-t/url")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Uploaded" }));
+    // A single-choice ToggleGroup's items are radios.
+    fireEvent.click(screen.getByRole("radio", { name: "Uploaded" }));
+
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Menu,/ })).toBeNull());
   });
 
