@@ -1,5 +1,6 @@
-"""ProviderRegistry: the one way to call an LLM or an image model. Routes, records usage, fails
-over (text, FR-L2) and limits concurrent image calls per workspace and provider (NFR-P5)."""
+"""ProviderRegistry: the one way to call an LLM, an image model or content moderation. Routes,
+records usage, fails over (text, FR-L2), limits concurrent image calls per workspace and provider
+(NFR-P5) and moderates every image prompt first (NFR-S10)."""
 
 import asyncio
 import time
@@ -21,6 +22,9 @@ from app.domain.usage import UsageRecord
 from app.providers.image.base import GeneratedImage, ImageProvider, PromptSpec, build_prompt
 from app.providers.image.fake import FakeImageProvider
 from app.providers.image.openai import OpenAIImageProvider
+from app.providers.moderation.base import ModerationProvider, ModerationResult
+from app.providers.moderation.fake import FakeModerationProvider
+from app.providers.moderation.openai import OpenAIModerationProvider
 from app.providers.pricing import IMAGE_PRICES, PRICES, cost_usd
 from app.providers.text.base import ProviderError, TextCompletion, TextProvider
 from app.providers.text.fake import FakeTextProvider
@@ -68,6 +72,7 @@ class ProviderRegistry:
         image_route: Route | None = None,
         image_workspace_limit: int = 2,
         image_provider_limit: int = 4,
+        moderation: ModerationProvider | None = None,
     ) -> None:
         self.engine = engine
         self.text_providers = text_providers
@@ -77,6 +82,7 @@ class ProviderRegistry:
         self.image_route = image_route
         self.image_workspace_limit = image_workspace_limit
         self.image_provider_limit = image_provider_limit
+        self.moderation = moderation
 
     async def structured(
         self,
@@ -189,6 +195,22 @@ class ProviderRegistry:
         if route is None or route.provider not in self.image_providers or route not in IMAGE_PRICES:
             raise AppError("unsupported_provider", 422, "Unsupported image provider or model.")
         prompt = build_prompt(spec)
+        try:
+            verdict = await self.moderate(text=prompt)
+        except ProviderError as exc:
+            raise AppError(
+                "provider_error",
+                502,
+                f"The moderation provider failed ({exc.code}).",
+                {"error": exc.code},
+            ) from None
+        if verdict.flagged:
+            raise AppError(
+                "prompt_rejected",
+                422,
+                "The image prompt was rejected by content moderation.",
+                {"categories": verdict.categories},
+            )
         provider = self.image_providers[route.provider]
         async with self.engine.connect() as conn:
             await conn.execution_options(isolation_level="AUTOCOMMIT")
@@ -213,6 +235,21 @@ class ProviderRegistry:
             f"The image provider failed ({error.code}).",
             {"provider": route.provider, "model": route.model, "error": error.code},
         )
+
+    async def moderate(
+        self, *, text: str | None = None, image: bytes | None = None
+    ) -> ModerationResult:
+        """One moderation call; free, so no UsageRecord. Raises ProviderError when it fails."""
+        if self.moderation is None:
+            raise AppError("unsupported_provider", 422, "No moderation provider is configured.")
+        result = await self.moderation.moderate(text=text, image=image)
+        log.info(
+            "content_moderated",
+            kind="image" if image is not None else "text",
+            flagged=result.flagged,
+            categories=result.categories,
+        )
+        return result
 
     async def _call(
         self,
@@ -302,6 +339,7 @@ def build_registry(settings: Settings, engine: AsyncEngine) -> ProviderRegistry:
             default=Route("fake", "fake"),
             image_providers={"fake": FakeImageProvider()},
             image_route=Route("fake", "fake"),
+            moderation=FakeModerationProvider(),
         )
     key = settings.openai_api_key
     client = openai.AsyncOpenAI(
@@ -317,4 +355,5 @@ def build_registry(settings: Settings, engine: AsyncEngine) -> ProviderRegistry:
         fallback=fallback,
         image_providers={"openai": OpenAIImageProvider(client)},
         image_route=Route("openai", "gpt-image-1"),
+        moderation=OpenAIModerationProvider(client),
     )

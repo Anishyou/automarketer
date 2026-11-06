@@ -132,3 +132,15 @@ class TestNFR_S10:
         err = text_base().ProviderError("http_500", retryable=True)
         with pytest.raises(text_base().ProviderError):
             await mod("fake").FakeModerationProvider(err).moderate(text="x")
+
+    async def test_nfr_s10_12_non_image_bytes_fail_without_a_request(self) -> None:
+        seen: list[httpx2.Request] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            seen.append(request)
+            return response([])
+
+        with pytest.raises(text_base().ProviderError) as exc:
+            await make_provider(handler).moderate(image=b"not an image")
+        assert exc.value.code == "unsupported_image"
+        assert seen == []
