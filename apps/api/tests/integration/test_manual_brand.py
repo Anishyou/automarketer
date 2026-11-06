@@ -283,7 +283,7 @@ class TestFR_B7_Job:
         registry, _ = registry_for(env.c.engine, err)
         await env.run(registry)
         row = await job_row(env.c.engine, uuid.UUID(made["job_id"]))
-        assert row["status"] != "succeeded"
+        assert row["status"] == "dead"
         assert row["error"]["code"] == "provider_error"
         assert await versions(env.c.engine, made["brand_id"]) == []
 

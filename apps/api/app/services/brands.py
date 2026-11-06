@@ -39,6 +39,9 @@ async def create_manual(
             "description": description,
             "vertical": vertical,
         },
+        # shortcut: one attempt, so a non-retryable provider error ends the job at once, but a
+        # 429/5xx gets only the registry's fallback route; a queue terminal-error flag would fix it.
+        max_attempts=1,
     )
     await db.commit()
     return brand, job
