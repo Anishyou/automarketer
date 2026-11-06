@@ -97,6 +97,7 @@ export function ProfileForm({
   onChange,
   open,
   onOpenChange,
+  hideLogo = false,
 }: {
   fields: ProfileFields;
   saved: ProfileFields;
@@ -104,6 +105,7 @@ export function ProfileForm({
   onChange: (fields: ProfileFields) => void;
   open: string[];
   onOpenChange: (open: string[]) => void;
+  hideLogo?: boolean; // the API profile has no logo field yet
 }) {
   const id = React.useId();
   // Sections whose Done found an error show it until they validate.
@@ -458,9 +460,11 @@ export function ProfileForm({
     <div className="flex min-w-0 flex-col gap-12">
       {profileSections.map((s) => {
         const editing = open.includes(s.id);
-        const blocks = s.keys.map((key) =>
-          block(key, editing, controls[key], single.includes(key) ? inputId(key) : undefined),
-        );
+        const blocks = s.keys
+          .filter((key) => !(hideLogo && key === "logo"))
+          .map((key) =>
+            block(key, editing, controls[key], single.includes(key) ? inputId(key) : undefined),
+          );
         return (
           <section
             key={s.id}
