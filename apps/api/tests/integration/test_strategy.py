@@ -334,6 +334,29 @@ class TestFR_D2:
         assert got["pillars"] == put["pillars"]
         assert got["saved_at"] == put["saved_at"]
 
+    async def test_fr_d2_8_strategy_saved_during_the_llm_call_is_skipped(self, env: Env) -> None:
+        await seed(env.c, env.brand_id, profile())
+        job_id = (await env.post_pillars()).json()["job_id"]
+        registry, fake = registry_for(env.c.engine)
+        complete_json = fake.complete_json
+        put: dict[str, Any] = {}
+
+        async def save_then_complete(**kw: Any) -> Any:
+            # Past the job's early check: only the check under the brand lock can see this save.
+            r = await env.req("PUT", json=valid_body())
+            assert r.status_code == 200, r.text
+            put.update(r.json())
+            return await complete_json(**kw)
+
+        fake.complete_json = save_then_complete
+        await env.run(registry)
+        assert len(fake.calls) == 1
+        row = await job_row(env.c.engine, uuid.UUID(job_id))
+        assert row["status"] == "succeeded"
+        assert row["result"] == {"outcome": "skipped"}
+        assert (await env.req("GET")).json() == put
+        assert put["pillars_job_id"] is None
+
     async def test_fr_d2_8_second_job_replaces_only_the_pillars(self, env: Env) -> None:
         await seed(env.c, env.brand_id, profile())
         first = (await env.post_pillars()).json()["job_id"]
