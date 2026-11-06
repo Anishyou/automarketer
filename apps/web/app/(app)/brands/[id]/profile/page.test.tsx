@@ -147,7 +147,11 @@ const mount = async () =>
   );
 const SLOW = { timeout: 6000 };
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-const loaded = () => screen.findByRole("heading", { level: 1, name: "Brand profile" }, SLOW);
+// The h1 shows while loading too (as designed); the Versions action only once the profile is in.
+const loaded = async () => {
+  await screen.findByRole("button", { name: "Versions" }, SLOW);
+  return screen.getByRole("heading", { level: 1, name: "Brand profile" });
+};
 const editTagline = async (value: string) => {
   fireEvent.click(await screen.findByRole("button", { name: "Edit Basics" }));
   fireEvent.change(screen.getByLabelText("Tagline"), { target: { value } });
@@ -157,7 +161,9 @@ describe("FR-M5 real profile matches the design", () => {
   test("ac10_renders_the_profile_in_the_shell", async () => {
     await mount();
     await loaded();
-    expect(screen.getByRole("navigation", { name: "Main" })).toBeVisible();
+    // The shell has two: the desktop sidebar and the phone tab bar.
+    expect(screen.getAllByRole("navigation", { name: "Main" }).length).toBeGreaterThan(0);
+
     const brandNav = screen.getByRole("navigation", { name: "Brand" });
     expect(within(brandNav).getByRole("link", { name: "Profile" })).toHaveAttribute(
       "href",
@@ -244,7 +250,10 @@ describe("FR-M1 real brand profile editor", () => {
     await mount();
     await loaded();
     expect(await screen.findByText("A re-crawl found changes", {}, SLOW)).toBeVisible();
-    click("Accept draft");
+    // As designed, Accept draft sits in the compare view that Review draft opens.
+    click("Review draft");
+    fireEvent.click(await screen.findByRole("button", { name: "Accept draft" }, SLOW));
+
     expect(await screen.findByText("Draft accepted. It's now version 4.", {}, SLOW)).toBeVisible();
     expect(count("POST /v1/brands/b1/profile/draft/accept")).toBe(1);
   });
