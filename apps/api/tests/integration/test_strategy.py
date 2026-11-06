@@ -183,6 +183,7 @@ class TestFR_D1:
             {"mix": {"images": 70, "carousels": 20, "videos": 20}},
             {"languages": []},
             {"languages": ["English"]},
+            {"languages": ["en-GB", "en-gb"]},
             {"campaign_starts_on": "2026-12-02", "campaign_ends_on": "2026-12-01"},
             {"surprise": 1},
             {"pillars": four(name="a\u0000b")},
@@ -193,8 +194,8 @@ class TestFR_D1:
         ids=[
             "no_platform", "no_days", "per_week_0", "per_week_8", "time_24", "pillars_3",
             "pillars_7", "dup_names", "no_angle", "six_angles", "long_name", "mix_110",
-            "no_language", "language_english", "dates", "unknown_key", "nul_name", "esc_name",
-            "nul_angle", "esc_angle",
+            "no_language", "language_english", "language_case_duplicate", "dates", "unknown_key",
+            "nul_name", "esc_name", "nul_angle", "esc_angle",
         ],
     )  # fmt: skip
     async def test_fr_d1_4_invalid_put_is_422_and_changes_nothing(

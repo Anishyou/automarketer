@@ -48,6 +48,11 @@ def _unique_names(pillars: list[Pillar]) -> list[Pillar]:
 Pillars = Annotated[list[Pillar], AfterValidator(_unique_names)]
 
 
+def _unique_tags(tags: list[str]) -> list[str]:
+    _unique([t.casefold() for t in tags])  # BCP 47 tags are case-insensitive
+    return tags
+
+
 class ContentPillars(_Strict):
     """The LLM output for FR-D2."""
 
@@ -88,7 +93,7 @@ class StrategyFields(_Strict):
     languages: Annotated[
         list[Annotated[str, Field(pattern=LANGUAGE)]],
         Field(min_length=1, max_length=5),
-        AfterValidator(_unique),
+        AfterValidator(_unique_tags),
     ]
     mix: Mix
     campaign_starts_on: date | None

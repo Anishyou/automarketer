@@ -65,11 +65,13 @@ def propose(profile: BrandProfile) -> StrategyFields:
     if profile.locations.value:
         cadence["gbp"] = auto
     languages: list[str] = []
+    seen: set[str] = set()
     for value in profile.languages.value:
         # Lowercase the language only: the region keeps its case ("de-AT").
         lang, dash, region = value.strip().partition("-")
         tag = lang.lower() + dash + region
-        if re.fullmatch(LANGUAGE, tag) and tag not in languages:
+        if re.fullmatch(LANGUAGE, tag) and tag.casefold() not in seen:
+            seen.add(tag.casefold())  # the first spelling wins
             languages.append(tag)
     return StrategyFields(
         objective=OBJECTIVES.get(profile.industry.value.vertical.strip().lower(), "awareness"),

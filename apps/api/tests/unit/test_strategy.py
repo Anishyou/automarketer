@@ -64,6 +64,7 @@ class TestFR_D1:
         [
             (["EN", "en", "English", "de-AT"], ["en", "de-AT"]),
             ([], ["en"]),
+            (["de-AT", "de-at", "EN-us", "en-US"], ["de-AT", "en-us"]),
         ],
     )
     def test_fr_d1_1_languages(self, langs: list[str], expected: list[str]) -> None:
@@ -120,6 +121,7 @@ BAD: dict[str, dict[str, Any]] = {
     "mix_110": {"mix": {"images": 70, "carousels": 20, "videos": 20}},
     "no_language": {"languages": []},
     "language_english": {"languages": ["English"]},
+    "language_case_duplicate": {"languages": ["en-GB", "en-gb"]},
     "end_before_start": {"campaign_starts_on": "2026-12-02", "campaign_ends_on": "2026-12-01"},
     "unknown_key": {"surprise": 1},
     "nul_name": {"pillars": with_extra(name="a\u0000b")},
