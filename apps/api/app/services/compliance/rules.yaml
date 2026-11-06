@@ -14,7 +14,22 @@ rules:
     level: block
     kind: required
     verticals: [nightlife]
-    phrases: ["18+", "21+", "over 18", "over 21", "drink responsibly"]
+    phrases:
+      - "18+"
+      - "21+"
+      - "over 18"
+      - "over 21"
+      - "over 18s"
+      - "over 21s"
+      - "over-18"
+      - "over-21"
+      - "over-18s"
+      - "over-21s"
+      - "18s only"
+      - "21s only"
+      - "18 and over"
+      - "21 and over"
+      - "drink responsibly"
     message: Nightlife posts must state the age limit or say "drink responsibly".
 
   - id: health_cure_claim

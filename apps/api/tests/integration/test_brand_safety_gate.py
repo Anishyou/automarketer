@@ -223,6 +223,36 @@ class TestFR_E5:
         assert keys(flags).count("warn:too_many_links") == 1
         assert [r.method for r in net.requests] == ["HEAD"] * 5
 
+    async def test_fr_e5_8_malformed_link_host_is_a_flag(self, committed: Committed) -> None:
+        net = Net()
+        sh = importlib.import_module("app.core.safe_http")
+        label = "a" * 64
+        body = f"Menu at https://a..b.com/menu and https://{label}.com/"
+        # The default resolver: getaddrinfo's IDNA encode raises UnicodeError for these hosts.
+        async with sh.SafeHttpClient(
+            transport=httpx.MockTransport(net.handler), min_host_interval=0
+        ) as http:
+            flags = await gate().check(
+                registry(committed),
+                http,
+                workspace_id=committed.workspace_id,
+                profile=profile(),
+                platform="instagram",
+                text=body,
+            )
+        hits = [f.match for f in flags if f.key == "warn:link_unreachable"]
+        assert hits == ["https://a..b.com/menu", f"https://{label}.com/"]
+        assert net.requests == []
+
+    async def test_fr_e5_8_trailing_punctuation_is_not_part_of_a_link(
+        self, committed: Committed
+    ) -> None:
+        net = Net(lambda r: httpx.Response(200 if r.url.path in ("/", "/menu", "/book") else 404))
+        body = "Menu at https://example.com/menu. Book: https://example.com/book, or https://example.com!"
+        flags = await run(committed, body, net=net)
+        assert "warn:link_unreachable" not in keys(flags)
+        assert sorted(r.url.path for r in net.requests) == ["/", "/book", "/menu"]
+
     async def test_fr_e5_9_clean_post_has_no_flags_and_is_stable(
         self, committed: Committed
     ) -> None:

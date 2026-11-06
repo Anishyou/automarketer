@@ -53,6 +53,8 @@ BUILT_IN = {
 }
 
 URL = re.compile(r"https?://[^\s<>\"')\]]+", re.IGNORECASE)
+URL_TRAILING = ".,;:!?)]}'\""  # sentence punctuation after a link is not part of it
+WHITESPACE = re.compile(r"\s+")
 
 CLAIMS_SYSTEM = (
     "You check a social media post for a brand. List every superlative, guarantee and factual "
@@ -145,7 +147,10 @@ def shipped_rules() -> Rules:
 
 
 def _norm(text: str) -> str:
-    return unicodedata.normalize("NFKC", text).casefold()
+    """NFKC, format characters (zero-width, soft hyphen) dropped, casefolded, one space per run."""
+    text = unicodedata.normalize("NFKC", text)
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    return WHITESPACE.sub(" ", text.casefold())
 
 
 @functools.lru_cache(maxsize=256)
@@ -272,7 +277,8 @@ async def _claim_flags(
 
 
 async def _link_flags(http: SafeHttpClient, checked: str, link: str | None) -> list[ReviewFlag]:
-    urls = list(dict.fromkeys([*URL.findall(checked), *([link] if link else [])]))
+    found = [u.rstrip(URL_TRAILING) for u in URL.findall(checked)]
+    urls = list(dict.fromkeys([*found, *([link] if link else [])]))
     flags = []
     if len(urls) > MAX_LINKS:
         message = f"Has {len(urls)} links; only the first {MAX_LINKS} were checked."

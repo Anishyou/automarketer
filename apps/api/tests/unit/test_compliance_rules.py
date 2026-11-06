@@ -111,3 +111,17 @@ class TestFR_E9:
     async def test_fr_e9_5_metacharacters_are_literal(self) -> None:
         assert "block:banned_word" not in await run("axb and aab", banned_words=["a.b*"])
         assert "block:banned_word" in await run("see a.b* here", banned_words=["a.b*"])
+
+    @pytest.mark.parametrize(
+        "body", ["Over 18s only, doors at 10", "An over-18 night", "over 18s welcome", "18s only"]
+    )
+    async def test_fr_e9_1_age_limit_variants_clear_the_block(self, body: str) -> None:
+        keys = await run(body, vertical="nightlife", platform="instagram")
+        assert "block:alcohol_age_wording" not in keys
+
+    async def test_fr_e9_5_whitespace_and_format_characters_are_normalised(self) -> None:
+        keys = await run("Please drink\nresponsibly", vertical="nightlife", platform="instagram")
+        assert "block:alcohol_age_wording" not in keys
+        assert "warn:engagement_bait" in await run("Tag  a\u200b\nfriend!")
+        assert "block:banned_word" in await run("Big cu\u00adres here", banned_words=["cures"])
+        assert "block:banned_word" in await run("Sushi  Co", banned_words=["sushi\tco"])
