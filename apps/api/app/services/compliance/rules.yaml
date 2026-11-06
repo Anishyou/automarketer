@@ -1,0 +1,52 @@
+# Compliance rules (FR-E9), applied by gate.check. Loaded and validated by gate.load_rules.
+# A rule applies to every vertical and platform unless it lists `verticals` or `platforms`.
+# kind: required (no phrase found -> flag), forbidden (each phrase found -> flag),
+#       ai_label (any AI-generated image -> flag). Phrases match whole words, ignoring case.
+
+platforms:
+  instagram: {max_hashtags: 15}
+  facebook: {max_hashtags: 15}
+  gbp: {max_hashtags: 15}
+  linkedin: {max_hashtags: 15}
+
+rules:
+  - id: alcohol_age_wording
+    level: block
+    kind: required
+    verticals: [nightlife]
+    phrases: ["18+", "21+", "over 18", "over 21", "drink responsibly"]
+    message: Nightlife posts must state the age limit or say "drink responsibly".
+
+  - id: health_cure_claim
+    level: block
+    kind: forbidden
+    verticals: [health, salon]
+    phrases: ["cure", "cures", "miracle cure", "guaranteed results", "clinically proven"]
+    message: Health and beauty posts must not promise cures or guaranteed results.
+
+  - id: health_disclaimer
+    level: warn
+    kind: required
+    verticals: [health]
+    phrases: ["results may vary", "consult your doctor"]
+    message: Health posts should say "results may vary" or "consult your doctor".
+
+  - id: financial_disclaimer
+    level: warn
+    kind: required
+    verticals: [finance]
+    phrases: ["not financial advice", "capital at risk", "terms apply"]
+    message: Finance posts should carry a disclaimer such as "not financial advice".
+
+  - id: engagement_bait
+    level: warn
+    kind: forbidden
+    platforms: [facebook]
+    phrases: ["tag a friend", "share if you", "like if you", "comment yes"]
+    message: Facebook demotes posts that ask for tags, likes, shares or comments.
+
+  - id: ai_media_label
+    level: warn
+    kind: ai_label
+    platforms: [instagram, facebook]
+    message: This post has AI-generated media; apply the platform's AI label when publishing.

@@ -56,7 +56,10 @@ _BRAND_PROFILE = {
 }
 
 # Output class name -> JSON text returned once the script is empty. Later jobs add entries.
-CANNED: dict[str, str] = {"BrandProfile": json.dumps(_BRAND_PROFILE)}
+CANNED: dict[str, str] = {
+    "BrandProfile": json.dumps(_BRAND_PROFILE),
+    "ClaimCheck": '{"claims": []}',  # the brand-safety gate (FR-E5): no unsupported claim
+}
 
 
 class FakeTextProvider(TextProvider):
