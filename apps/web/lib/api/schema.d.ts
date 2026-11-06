@@ -367,6 +367,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/brands/{brand_id}/photo-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Photo Request */
+        post: operations["create_photo_request_v1_brands__brand_id__photo_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/photo-requests/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Photo Request */
+        get: operations["read_photo_request_v1_photo_requests__token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/photo-requests/{token}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Photo Request Pin */
+        post: operations["check_photo_request_pin_v1_photo_requests__token__pin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/photo-requests/{token}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Photo */
+        post: operations["send_photo_v1_photo_requests__token__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/storage/{key}": {
         parameters: {
             query?: never;
@@ -471,6 +539,13 @@ export interface components {
             wants: string;
         };
         Audiences: components["schemas"]["Audience"][];
+        /** Body_send_photo_v1_photo_requests__token__files_post */
+        Body_send_photo_v1_photo_requests__token__files_post: {
+            /** File */
+            file: string;
+            /** Pin */
+            pin?: string | null;
+        };
         /** Body_upload_asset_v1_brands__brand_id__assets_post */
         Body_upload_asset_v1_brands__brand_id__assets_post: {
             /** File */
@@ -676,6 +751,70 @@ export interface components {
             when: string;
         };
         Offers: components["schemas"]["Offer"][];
+        /**
+         * PhotoRequestCreatedOut
+         * @description The only response that carries the link.
+         */
+        PhotoRequestCreatedOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Url */
+            url: string;
+            /** Pin */
+            pin: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** PhotoRequestIn */
+        PhotoRequestIn: {
+            /** Email */
+            email: string;
+            /** Brand Name */
+            brand_name: string;
+            /** Vertical */
+            vertical?: string | null;
+            /**
+             * Pin
+             * @default false
+             */
+            pin: boolean;
+        };
+        /**
+         * PhotoRequestView
+         * @description What the owner's page shows: never the PIN, the recipient or ids.
+         */
+        PhotoRequestView: {
+            /** Brand Name */
+            brand_name: string;
+            /** Shots */
+            shots: components["schemas"]["Shot"][];
+            /** Sender Name */
+            sender_name: string;
+            /** Sender Email */
+            sender_email: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Pin Required */
+            pin_required: boolean;
+            /** Files Received */
+            files_received: number;
+            /** Max Files */
+            max_files: number;
+        };
+        /** PinIn */
+        PinIn: {
+            /** Pin */
+            pin: string;
+        };
         /** Product */
         Product: {
             /** Name */
@@ -778,6 +917,16 @@ export interface components {
             /** Edited */
             edited: string[];
         };
+        /** ReceivedFileOut */
+        ReceivedFileOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** RecrawlOut */
         RecrawlOut: {
             /**
@@ -796,6 +945,13 @@ export interface components {
          * @enum {string}
          */
         Role: "owner" | "admin" | "editor" | "viewer";
+        /** Shot */
+        Shot: {
+            /** Text */
+            text: string;
+            /** Icon */
+            icon: string;
+        };
         /** SignedUrlOut */
         SignedUrlOut: {
             /** Url */
@@ -1662,6 +1818,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecrawlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_photo_request_v1_brands__brand_id__photo_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoRequestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoRequestCreatedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_photo_request_v1_photo_requests__token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoRequestView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_photo_request_pin_v1_photo_requests__token__pin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_photo_v1_photo_requests__token__files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_send_photo_v1_photo_requests__token__files_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivedFileOut"];
                 };
             };
             /** @description Validation Error */

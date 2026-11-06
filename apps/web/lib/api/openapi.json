@@ -1156,6 +1156,191 @@
         }
       }
     },
+    "/v1/brands/{brand_id}/photo-requests": {
+      "post": {
+        "summary": "Create Photo Request",
+        "operationId": "create_photo_request_v1_brands__brand_id__photo_requests_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoRequestIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoRequestCreatedOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/photo-requests/{token}": {
+      "get": {
+        "summary": "Read Photo Request",
+        "operationId": "read_photo_request_v1_photo_requests__token__get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoRequestView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/photo-requests/{token}/pin": {
+      "post": {
+        "summary": "Check Photo Request Pin",
+        "operationId": "check_photo_request_pin_v1_photo_requests__token__pin_post",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/photo-requests/{token}/files": {
+      "post": {
+        "summary": "Send Photo",
+        "operationId": "send_photo_v1_photo_requests__token__files_post",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_send_photo_v1_photo_requests__token__files_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivedFileOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/storage/{key}": {
       "get": {
         "summary": "Download",
@@ -1490,6 +1675,32 @@
         "type": "array",
         "maxItems": 4,
         "minItems": 2
+      },
+      "Body_send_photo_v1_photo_requests__token__files_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pin"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_send_photo_v1_photo_requests__token__files_post"
       },
       "Body_upload_asset_v1_brands__brand_id__assets_post": {
         "properties": {
@@ -1970,6 +2181,148 @@
         "type": "array",
         "maxItems": 30
       },
+      "PhotoRequestCreatedOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pin"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "pin",
+          "expires_at"
+        ],
+        "title": "PhotoRequestCreatedOut",
+        "description": "The only response that carries the link."
+      },
+      "PhotoRequestIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "brand_name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Brand Name"
+          },
+          "vertical": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vertical"
+          },
+          "pin": {
+            "type": "boolean",
+            "title": "Pin",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "brand_name"
+        ],
+        "title": "PhotoRequestIn"
+      },
+      "PhotoRequestView": {
+        "properties": {
+          "brand_name": {
+            "type": "string",
+            "title": "Brand Name"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/Shot"
+            },
+            "type": "array",
+            "title": "Shots"
+          },
+          "sender_name": {
+            "type": "string",
+            "title": "Sender Name"
+          },
+          "sender_email": {
+            "type": "string",
+            "title": "Sender Email"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "pin_required": {
+            "type": "boolean",
+            "title": "Pin Required"
+          },
+          "files_received": {
+            "type": "integer",
+            "title": "Files Received"
+          },
+          "max_files": {
+            "type": "integer",
+            "title": "Max Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "brand_name",
+          "shots",
+          "sender_name",
+          "sender_email",
+          "expires_at",
+          "pin_required",
+          "files_received",
+          "max_files"
+        ],
+        "title": "PhotoRequestView",
+        "description": "What the owner's page shows: never the PIN, the recipient or ids."
+      },
+      "PinIn": {
+        "properties": {
+          "pin": {
+            "type": "string",
+            "maxLength": 16,
+            "title": "Pin"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pin"
+        ],
+        "title": "PinIn"
+      },
       "Product": {
         "properties": {
           "name": {
@@ -2373,6 +2726,25 @@
         ],
         "title": "ProfileVersionOut"
       },
+      "ReceivedFileOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ReceivedFileOut"
+      },
       "RecrawlOut": {
         "properties": {
           "brand_id": {
@@ -2402,6 +2774,24 @@
           "viewer"
         ],
         "title": "Role"
+      },
+      "Shot": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "icon": {
+            "type": "string",
+            "title": "Icon"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "icon"
+        ],
+        "title": "Shot"
       },
       "SignedUrlOut": {
         "properties": {
