@@ -1,7 +1,7 @@
 """asset_generation_fields
 
 Revision ID: 4f2a9c7e1b3d
-Revises: 66b653f813fe
+Revises: 63179dd2d47e
 Create Date: 2026-11-04 23:00:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '4f2a9c7e1b3d'
-down_revision: Union[str, Sequence[str], None] = '66b653f813fe'
+down_revision: Union[str, Sequence[str], None] = '63179dd2d47e'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
