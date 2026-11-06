@@ -334,6 +334,28 @@ class TestFR_D2:
         assert got["pillars"] == put["pillars"]
         assert got["saved_at"] == put["saved_at"]
 
+    async def test_fr_d2_8_second_job_replaces_only_the_pillars(self, env: Env) -> None:
+        await seed(env.c, env.brand_id, profile())
+        first = (await env.post_pillars()).json()["job_id"]
+        registry, _ = registry_for(env.c.engine)
+        await env.run(registry)
+        before = (await env.req("GET")).json()
+        second = (await env.post_pillars()).json()["job_id"]
+        assert second != first
+        new = four()
+        registry, _ = registry_for(env.c.engine, json.dumps({"pillars": new}))
+        await env.run(registry)
+        assert (await job_row(env.c.engine, uuid.UUID(second)))["result"] == {"outcome": "proposed"}
+        after = (await env.req("GET")).json()
+        assert after["pillars"] == new
+        assert after["pillars_job_id"] == second
+        assert after["proposed"] is True
+        rest = {k: v for k, v in after.items() if k not in ("pillars", "pillars_job_id")}
+        assert rest == {k: v for k, v in before.items() if k not in ("pillars", "pillars_job_id")}
+        # Read the stored JSONB directly: an in-place mutation would not have been written.
+        assert await scalar(env.c.engine, "SELECT fields -> 'pillars' FROM strategies") == new
+        assert await n_strategies(env.c.engine) == 1
+
     @pytest.mark.parametrize(
         "pillars",
         [
