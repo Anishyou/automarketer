@@ -241,6 +241,20 @@ class TestFR_D2:
         assert again.json()["job_id"] == b["job_id"]
         assert len(await pillar_jobs(env.c.engine)) == 1
 
+    async def test_fr_d2_5_post_after_cancel_queues_a_new_job(self, env: Env) -> None:
+        await seed(env.c, env.brand_id, profile())
+        first = (await env.post_pillars()).json()["job_id"]
+        # A running job keeps status running until its handler sees the cancel.
+        await sql(
+            env.c.engine,
+            "UPDATE jobs SET status = 'running', cancel_requested = true WHERE id = :i",
+            i=uuid.UUID(first),
+        )
+        r = await env.post_pillars()
+        assert r.status_code == 202, r.text
+        assert r.json()["job_id"] != first
+        assert len(await pillar_jobs(env.c.engine)) == 2
+
     async def test_fr_d2_5_no_profile_is_404_and_enqueues_nothing(self, env: Env) -> None:
         r = await env.post_pillars()
         assert r.status_code == 404

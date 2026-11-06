@@ -137,6 +137,7 @@ async def request_pillars(db: AsyncSession, workspace_id: uuid.UUID, brand_id: u
             Job.workspace_id == workspace_id,
             Job.type == "strategy_pillars",
             Job.status.in_([JobStatus.queued, JobStatus.running]),
+            Job.cancel_requested.is_(False),  # a job being cancelled will not deliver pillars
             Job.payload["brand_id"].astext == str(brand_id),
         )
         .order_by(Job.created_at.desc())
