@@ -203,6 +203,8 @@ class SafeHttpClient:
                 addresses = [ipaddress.ip_address(a) for a in await self._resolve(host, port)]
             except socket.gaierror:
                 raise FetchError("dns_error", host) from None
+            except UnicodeError:  # the IDNA encode in getaddrinfo: an empty or over-63-char label
+                raise FetchError("invalid_url", host) from None
         if not addresses:
             raise FetchError("dns_error", host)
         if not all(is_public_ip(a) for a in addresses):
