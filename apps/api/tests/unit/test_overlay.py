@@ -135,9 +135,21 @@ def test_fr_e4_5_transparent_logo_pixels_leave_base_unchanged() -> None:
     left, top, right, bottom = SAFE_ZONES["instagram_feed"].box
     bbox = changed_bbox(out)
     assert bbox is not None
-    # The red square is half the logo; the logo is at most 25 % x 12 % of the safe box.
-    assert bbox[2] - bbox[0] < 0.2 * (right - left)
-    assert bbox[3] - bbox[1] < 0.12 * (bottom - top)
+    # The logo fits 25 % x 12 % of the safe box (145 px square here) and its red square is half
+    # of it, so only about 73 px change; an opaque logo would change all 145.
+    side = 0.12 * (bottom - top)
+    assert bbox[2] - bbox[0] < 0.6 * side
+    assert bbox[3] - bbox[1] < 0.6 * side
+
+
+def test_fr_e4_transparent_base_is_flattened_onto_white() -> None:
+    im = Image.new("RGBA", (200, 100), (255, 0, 255, 0))  # hidden magenta under alpha 0
+    ImageDraw.Draw(im).rectangle((80, 30, 119, 69), fill=(0, 160, 0, 255))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    out = compose(spec("instagram_feed", "corner", image=buf.getvalue(), colour="#000000"))
+    assert out.getpixel((10, 10)) == (255, 255, 255)
+    assert out.getpixel((540, 675)) == (0, 160, 0)
 
 
 @pytest.mark.parametrize(
@@ -178,6 +190,22 @@ def test_fr_e4_7_bad_image_bytes() -> None:
 def test_fr_e4_7_bad_font() -> None:
     with pytest.raises(AppError) as e:
         compose(spec("instagram_feed", "caption", font=b"definitely not a font"))
+    assert (e.value.status, e.value.code) == (422, "invalid_font")
+
+
+def test_fr_e4_7_font_with_broken_glyphs_is_invalid_font() -> None:
+    path = next((Path(p) for p in FONTS if Path(p).exists()), None)
+    if path is None:
+        pytest.skip("no system TTF")
+    font = bytearray(path.read_bytes())
+    # The table directory: 12-byte header, then 16-byte records of tag, checksum, offset, length.
+    for i in range(int.from_bytes(font[4:6], "big")):
+        record = font[12 + 16 * i : 28 + 16 * i]
+        if record[:4] == b"glyf":
+            offset, length = int.from_bytes(record[8:12], "big"), int.from_bytes(record[12:], "big")
+            font[offset : offset + length] = bytes([0xFF]) * length
+    with pytest.raises(AppError) as e:
+        compose(spec("instagram_feed", "band", font=bytes(font)))
     assert (e.value.status, e.value.code) == (422, "invalid_font")
 
 

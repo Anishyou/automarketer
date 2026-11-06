@@ -117,7 +117,10 @@ def _headline(spec: OverlaySpec, unit: int, width: int, height: int, fill: str) 
     assert spec.headline is not None
     for step in range(SHRINK_STEPS):
         px = max(1, round(unit * HEADLINE_PX * 0.9**step))
-        im = text_image(spec.headline, load_font(spec.font, px), width, height, fill)
+        try:
+            im = text_image(spec.headline, load_font(spec.font, px), width, height, fill)
+        except OSError:  # FreeType reads glyph and hinting tables lazily, at the first render
+            raise _invalid_font() from None
         if im is not None:
             return im
     raise AppError("headline_too_long", 422, "This headline doesn't fit. Shorten it.")
@@ -138,10 +141,11 @@ def compose(spec: OverlaySpec) -> Image.Image:
             raise _invalid_font() from None
     zone = SAFE_ZONES[spec.placement]
     base = _image(spec.image)
+    if base.mode == "RGBA":  # transparent areas hold arbitrary RGB: flatten onto a white matte
+        base = Image.alpha_composite(Image.new("RGBA", base.size, "white"), base).convert("RGB")
     focal = spec.focal or asset_media.focal_point(base)
     canvas = (
         base.crop(asset_media.crop_box(*base.size, focal, zone.size))
-        .convert("RGB")
         .resize(zone.size, Image.Resampling.LANCZOS)
         .convert("RGBA")
     )
