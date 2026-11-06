@@ -201,7 +201,7 @@ class TestFR_B7_Job:
         await env.run(registry)
         await sql(
             env.c.engine,
-            "UPDATE jobs SET status = 'queued', run_at = now() WHERE id = :i",
+            "UPDATE jobs SET status = 'queued', run_after = now() WHERE id = :i",
             i=uuid.UUID(made["job_id"]),
         )
         await env.run(registry)
@@ -210,13 +210,18 @@ class TestFR_B7_Job:
 
     async def test_fr_b7_6_cancelled_job_saves_nothing_and_calls_nothing(self, env: Env) -> None:
         made = await env.create()
-        await sql(
-            env.c.engine,
-            "UPDATE jobs SET cancel_requested = true WHERE id = :i",
-            i=uuid.UUID(made["job_id"]),
-        )
         registry, fake = registry_for(env.c.engine)
-        await env.run(registry)
+        handler = importlib.import_module("app.workers.handlers.manual_profile")
+
+        # The queue never claims a queued job that already has the flag, so set it once claimed.
+        async def cancel_then_run(ctx: Any, payload: dict[str, Any]) -> Any:
+            await sql(
+                env.c.engine, "UPDATE jobs SET cancel_requested = true WHERE id = :i", i=ctx.job_id
+            )
+            return await handler.run(ctx, payload, registry=registry)
+
+        worker = make_worker(env.c.engine, handlers={"manual_profile": cancel_then_run})
+        assert await worker.run_once() is True
         row = await job_row(env.c.engine, uuid.UUID(made["job_id"]))
         assert row["status"] == "cancelled"
         assert await versions(env.c.engine, made["brand_id"]) == []
