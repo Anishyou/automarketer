@@ -4,9 +4,13 @@ between steps (FR-K3)."""
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.workers.handlers import crawl, noop
+from app.workers.handlers import crawl, manual_profile, noop
 from app.workers.queue import JobContext
 
 Handler = Callable[[JobContext, dict[str, Any]], Awaitable[dict[str, Any] | None]]
 
-HANDLERS: dict[str, Handler] = {"noop": noop.run, "crawl": crawl.run}
+HANDLERS: dict[str, Handler] = {
+    "noop": noop.run,
+    "crawl": crawl.run,
+    "manual_profile": manual_profile.run,
+}

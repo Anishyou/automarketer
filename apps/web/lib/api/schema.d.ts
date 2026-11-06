@@ -192,6 +192,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/brands/manual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Manual Brand */
+        post: operations["create_manual_brand_v1_workspaces__workspace_id__brands_manual_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/assets": {
         parameters: {
             query?: never;
@@ -576,6 +593,15 @@ export interface components {
              * Format: uri
              */
             url: string;
+        };
+        /** BrandManualIn */
+        BrandManualIn: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Vertical */
+            vertical: string;
         };
         /**
          * BrandProfile
@@ -1326,6 +1352,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BrandFromUrlIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandCreatedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_manual_brand_v1_workspaces__workspace_id__brands_manual_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrandManualIn"];
             };
         };
         responses: {

@@ -1,5 +1,6 @@
-"""Brand creation (FR-B1): a brand from a website URL and the crawl job that reads it, and the
-re-crawl that refreshes its profile (FR-B5)."""
+"""Brand creation: a brand from a website URL and the crawl job that reads it (FR-B1), a brand
+without a website and the manual_profile job that drafts its profile (FR-B7), and the re-crawl
+that refreshes a profile (FR-B5)."""
 
 import uuid
 
@@ -18,6 +19,30 @@ async def create_from_url(db: AsyncSession, workspace_id: uuid.UUID, url: str) -
     db.add(brand)
     await db.flush()
     job = await _enqueue_crawl(db, workspace_id, brand.id)
+    await db.commit()
+    return brand, job
+
+
+async def create_manual(
+    db: AsyncSession, workspace_id: uuid.UUID, *, name: str, description: str, vertical: str
+) -> tuple[Brand, Job]:
+    brand = Brand(workspace_id=workspace_id, website_url=None)
+    db.add(brand)
+    await db.flush()
+    job = await JobQueue.enqueue(
+        db,
+        workspace_id=workspace_id,
+        type="manual_profile",
+        payload={
+            "brand_id": str(brand.id),
+            "name": name,
+            "description": description,
+            "vertical": vertical,
+        },
+        # shortcut: one attempt, so a non-retryable provider error ends the job at once, but a
+        # 429/5xx gets only the registry's fallback route; a queue terminal-error flag would fix it.
+        max_attempts=1,
+    )
     await db.commit()
     return brand, job
 
