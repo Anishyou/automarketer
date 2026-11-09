@@ -471,6 +471,61 @@
         }
       }
     },
+    "/v1/brands/{brand_id}": {
+      "patch": {
+        "summary": "Update Brand",
+        "operationId": "update_brand_v1_brands__brand_id__patch",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandSettingsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brands/{brand_id}/assets": {
       "post": {
         "summary": "Upload Asset",
@@ -1354,6 +1409,140 @@
         }
       }
     },
+    "/v1/brands/{brand_id}/calendar/generate": {
+      "post": {
+        "summary": "Generate Calendar",
+        "operationId": "generate_calendar_v1_brands__brand_id__calendar_generate_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarJobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brands/{brand_id}/calendar": {
+      "get": {
+        "summary": "Get Calendar",
+        "operationId": "get_calendar_v1_brands__brand_id__calendar_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brands/{brand_id}/photo-requests": {
       "post": {
         "summary": "Create Photo Request",
@@ -1988,6 +2177,61 @@
         ],
         "title": "BrandManualIn"
       },
+      "BrandOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "website_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website Url"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "website_url",
+          "timezone",
+          "country",
+          "region"
+        ],
+        "title": "BrandOut"
+      },
       "BrandProfile": {
         "properties": {
           "name": {
@@ -2057,6 +2301,41 @@
         "title": "BrandProfile",
         "description": "What the brand is (FR-B4), synthesised from the crawl and edited by the user (FR-B5)."
       },
+      "BrandSettingsIn": {
+        "properties": {
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BrandSettingsIn",
+        "description": "Every key is optional. country and region are set together: country alone clears the\nregion, and country null clears both."
+      },
       "Cadence": {
         "properties": {
           "per_week": {
@@ -2100,6 +2379,76 @@
           "time"
         ],
         "title": "Cadence"
+      },
+      "CalendarJobOut": {
+        "properties": {
+          "brand_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Brand Id"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "brand_id",
+          "job_id"
+        ],
+        "title": "CalendarJobOut"
+      },
+      "CalendarOut": {
+        "properties": {
+          "brand_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Brand Id"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SlotOut"
+            },
+            "type": "array",
+            "title": "Slots"
+          }
+        },
+        "type": "object",
+        "required": [
+          "brand_id",
+          "timezone",
+          "slots"
+        ],
+        "title": "CalendarOut"
+      },
+      "CitesOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "holiday",
+              "offer",
+              "season"
+            ],
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label"
+        ],
+        "title": "CitesOut"
       },
       "Colours": {
         "items": {
@@ -2242,6 +2591,32 @@
           "y"
         ],
         "title": "Focal"
+      },
+      "GenerateIn": {
+        "properties": {
+          "weeks": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Weeks",
+            "default": 4
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "GenerateIn"
       },
       "HTTPValidationError": {
         "properties": {
@@ -3163,6 +3538,66 @@
           "expires_at"
         ],
         "title": "SignedUrlOut"
+      },
+      "SlotOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "facebook",
+              "gbp",
+              "linkedin"
+            ],
+            "title": "Platform"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "pillar": {
+            "type": "string",
+            "title": "Pillar"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "image",
+              "carousel",
+              "video"
+            ],
+            "title": "Format"
+          },
+          "idea": {
+            "type": "string",
+            "title": "Idea"
+          },
+          "why_now": {
+            "type": "string",
+            "title": "Why Now"
+          },
+          "cites": {
+            "$ref": "#/components/schemas/CitesOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "platform",
+          "starts_at",
+          "pillar",
+          "format",
+          "idea",
+          "why_now",
+          "cites"
+        ],
+        "title": "SlotOut"
       },
       "StrategyIn": {
         "properties": {

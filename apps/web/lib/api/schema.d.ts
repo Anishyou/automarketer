@@ -209,6 +209,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/brands/{brand_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Brand */
+        patch: operations["update_brand_v1_brands__brand_id__patch"];
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/assets": {
         parameters: {
             query?: never;
@@ -413,6 +430,40 @@ export interface paths {
         put?: never;
         /** Generate Pillars */
         post: operations["generate_pillars_v1_brands__brand_id__strategy_pillars_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/calendar/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Calendar */
+        post: operations["generate_calendar_v1_brands__brand_id__calendar_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Calendar */
+        get: operations["get_calendar_v1_brands__brand_id__calendar_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -639,6 +690,22 @@ export interface components {
             /** Vertical */
             vertical: string;
         };
+        /** BrandOut */
+        BrandOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Website Url */
+            website_url: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Country */
+            country: string | null;
+            /** Region */
+            region: string | null;
+        };
         /**
          * BrandProfile
          * @description What the brand is (FR-B4), synthesised from the crawl and edited by the user (FR-B5).
@@ -660,6 +727,19 @@ export interface components {
             hashtags: components["schemas"]["ProfileField_Strs_"];
             competitors: components["schemas"]["ProfileField_Strs_"];
         };
+        /**
+         * BrandSettingsIn
+         * @description Every key is optional. country and region are set together: country alone clears the
+         *     region, and country null clears both.
+         */
+        BrandSettingsIn: {
+            /** Timezone */
+            timezone?: string;
+            /** Country */
+            country?: string | null;
+            /** Region */
+            region?: string | null;
+        };
         /** Cadence */
         Cadence: {
             /** Per Week */
@@ -670,6 +750,41 @@ export interface components {
             days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
             /** Time */
             time: string;
+        };
+        /** CalendarJobOut */
+        CalendarJobOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /** CalendarOut */
+        CalendarOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /** Timezone */
+            timezone: string;
+            /** Slots */
+            slots: components["schemas"]["SlotOut"][];
+        };
+        /** CitesOut */
+        CitesOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "holiday" | "offer" | "season";
+            /** Label */
+            label: string;
         };
         Colours: components["schemas"]["Hex"][];
         /** CrawledIn */
@@ -728,6 +843,16 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /** GenerateIn */
+        GenerateIn: {
+            /**
+             * Weeks
+             * @default 4
+             */
+            weeks: number;
+            /** Starts On */
+            starts_on?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1063,6 +1188,36 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+        };
+        /** SlotOut */
+        SlotOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Pillar */
+            pillar: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "image" | "carousel" | "video";
+            /** Idea */
+            idea: string;
+            /** Why Now */
+            why_now: string;
+            cites: components["schemas"]["CitesOut"];
         };
         /** StrategyIn */
         StrategyIn: {
@@ -1530,6 +1685,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrandCreatedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_brand_v1_brands__brand_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrandSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandOut"];
                 };
             };
             /** @description Validation Error */
@@ -2109,6 +2299,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PillarsJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_calendar_v1_brands__brand_id__calendar_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_calendar_v1_brands__brand_id__calendar_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarOut"];
                 };
             };
             /** @description Validation Error */
