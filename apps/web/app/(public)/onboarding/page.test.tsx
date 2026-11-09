@@ -369,16 +369,16 @@ describe("FR-M1 real onboarding wizard", () => {
 
 describe("FR-K2 live crawl progress", () => {
   test("ac2_reading_shows_polled_progress_then_the_profile_and_stops_polling", async () => {
-    await startRead([
-      job("running", { progress: 40 }),
-      job("succeeded", { progress: 100, result: { pages: 12 } }),
-    ]);
+    // The job runs until the test has checked the Reading step, so no poll races the checks.
+    await startRead([job("running", { progress: 40 })]);
     expect(await h1(`Reading ${address}`)).toBeVisible();
     expect(bodyOf("POST /v1/workspaces/w1/brands")).toEqual({ url: `https://${address}` });
     const bar = screen.getByRole("progressbar", { name: "Pages read" });
     expect(bar).toHaveAttribute("aria-valuenow", "40");
     expect(screen.getByRole("button", { name: "Review profile" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
+    routes["GET /v1/jobs/j1"] = () =>
+      json(200, job("succeeded", { progress: 100, result: { pages: 12 } }));
     expect(await h1(`We've read ${address}`)).toBeVisible();
     expect(await screen.findByText("Profile ready. 12 pages read.", {}, SLOW)).toBeInTheDocument();
     expect(await screen.findByText("Nori Kitchen", {}, SLOW)).toBeInTheDocument();
@@ -489,11 +489,13 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     let done = false;
     routes["POST /v1/workspaces/w1/brands/manual"] = () =>
       json(202, { brand_id: "b1", job_id: "j1" });
-    routes["GET /v1/jobs/j1"] = () => {
-      if (done) return json(200, job("succeeded", { type: "manual_profile", progress: 100 }));
-      setTimeout(() => (done = true), 1500);
-      return json(200, job("running", { type: "manual_profile" }));
-    };
+    routes["GET /v1/jobs/j1"] = () =>
+      json(
+        200,
+        done
+          ? job("succeeded", { type: "manual_profile", progress: 100 })
+          : job("running", { type: "manual_profile" }),
+      );
     mount();
     await h1("What's your website?");
     click("I don't have a website");
@@ -506,11 +508,10 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     await h1("Choose how you'll post");
     await waitFor(() => expect(count("GET /v1/jobs/j1")).toBeGreaterThan(0), SLOW);
     expect(count("GET /v1/brands/b1/strategy")).toBe(0);
-    expect(done).toBe(false);
+    done = true; // the next poll finishes the manual job
     await waitFor(() => expect(count("GET /v1/brands/b1/strategy")).toBeGreaterThan(0), {
       timeout: 8000,
     });
-    expect(done).toBe(true);
   }, 15000);
 
   test("ac12_first_calendar_shows_progress_then_the_plan_in_the_brand_zone", async () => {
@@ -519,11 +520,13 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     try {
       withStrategy("Europe/London");
       let done = false;
-      routes["GET /v1/jobs/j2"] = () => {
-        if (done) return json(200, generateJob("succeeded", { progress: 100 }));
-        setTimeout(() => (done = true), 1200);
-        return json(200, generateJob("running", { progress: 40 }));
-      };
+      routes["GET /v1/jobs/j2"] = () =>
+        json(
+          200,
+          done
+            ? generateJob("succeeded", { progress: 100 })
+            : generateJob("running", { progress: 40 }),
+        );
       routes["GET /v1/brands/b1/calendar"] = () =>
         json(200, {
           brand_id: "b1",
@@ -533,6 +536,7 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
       await toFirstCalendar();
       expect(await screen.findByText("Planning posts", {}, SLOW)).toBeVisible();
       expect(screen.getByText("40 %")).toBeVisible();
+      done = true; // the next poll finishes the job
       expect(
         await screen.findByText(
           "2 posts planned. Nothing is posted until you approve it.",
@@ -604,5 +608,47 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
       "href",
       "/brands/b1/calendar",
     );
+  });
+
+  test("ac1_the_strategy_loads_only_once_the_step_is_reached", async () => {
+    withStrategy();
+    await toProfileStep();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeVisible());
+    await new Promise((r) => setTimeout(r, 300));
+    expect(count("GET /v1/brands/b1/strategy")).toBe(0);
+    click("Continue");
+    await h1("Choose how you'll post");
+    await waitFor(() => expect(count("GET /v1/brands/b1/strategy")).toBe(1), SLOW);
+  });
+
+  test("ac12_a_skipped_plan_plans_again_and_never_shows_as_planned", async () => {
+    withStrategy();
+    let posts = 0;
+    routes["POST /v1/brands/b1/calendar/generate"] = () =>
+      json(202, { brand_id: "b1", job_id: ++posts === 1 ? "j2" : "j3" });
+    // The first job was saved over meanwhile; the second plans.
+    routes["GET /v1/jobs/j2"] = () =>
+      json(200, generateJob("succeeded", { progress: 100, result: { outcome: "skipped" } }));
+    routes["GET /v1/jobs/j3"] = () =>
+      json(
+        200,
+        generateJob("succeeded", {
+          id: "j3",
+          progress: 100,
+          result: { outcome: "generated", slots: 1 },
+        }),
+      );
+    routes["GET /v1/brands/b1/calendar"] = () =>
+      json(200, {
+        brand_id: "b1",
+        timezone: "Europe/London",
+        slots: [slotOut("a", new Date(Date.now() + 2 * 86_400_000).toISOString())],
+      });
+    await toFirstCalendar();
+    expect(
+      await screen.findByText("1 posts planned. Nothing is posted until you approve it.", {}, SLOW),
+    ).toBeVisible();
+    expect(count("POST /v1/brands/b1/calendar/generate")).toBe(2);
+    expect(screen.queryByText(/^0 posts planned/)).toBeNull();
   });
 });

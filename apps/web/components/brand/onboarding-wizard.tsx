@@ -111,8 +111,10 @@ export type WizardPlan = {
   timezone: string;
   start: string;
 };
-// The Strategy step without `plans`: the caller loads, suggests pillars and saves.
+// The Strategy step without `plans`: the caller loads (from `onOpen`, when the step is first
+// reached), suggests pillars and saves.
 export type WizardStrategy = {
+  onOpen: () => void;
   load: StrategyLoad;
   value: Strategy | null; // null only while not ready
   onChange: (value: Strategy) => void;
@@ -251,6 +253,10 @@ export function OnboardingWizard({
   const live = strategy ? undefined : strategySteps?.[path];
   const liveValue = live?.load === "ready" ? live.value : null;
   const firstCalendar = plan ? undefined : firstCalendars?.[path];
+  const openStrategy = live?.onOpen;
+  React.useEffect(() => {
+    if (step === "strategy") openStrategy?.();
+  }, [step, openStrategy]);
   const chosen = platforms.filter((p) => strategy?.cadence[p.id]);
 
   // Focus the step heading on every step change (or the address, after a failed crawl). While
@@ -356,7 +362,18 @@ export function OnboardingWizard({
     }
     if (step === "strategy") {
       const value = strategy ?? liveValue;
-      if (value && hasStrategyErrors(strategyErrors(value))) return setStrategyShowErrors(true);
+      if (value && hasStrategyErrors(strategyErrors(value))) {
+        // Show the first error: focus its field, or bring a section's error into view.
+        setStrategyShowErrors(true);
+        setTimeout(() => {
+          const bad = formRef.current?.querySelector<HTMLElement>(
+            "[aria-invalid=true], [data-slot=field-error]",
+          );
+          bad?.scrollIntoView({ block: "center" });
+          if (bad?.matches("[aria-invalid=true]")) bad.focus();
+        });
+        return;
+      }
       if (live && liveValue) {
         setBusy(true);
         const ok = await live.save(liveValue);
@@ -781,13 +798,16 @@ export function OnboardingWizard({
           ) : live.load === "error" || !liveValue ? (
             <StrategyLoadError onRetry={live.onRetry} />
           ) : (
-            <div className="flex flex-col gap-8">
+            <div ref={formRef} className="flex flex-col gap-8">
               <PillarSuggestionBanner suggestion={live.suggestion} onRetry={live.onSuggest} />
-              <StrategyForm
-                value={liveValue}
-                errors={strategyShowErrors ? strategyErrors(liveValue) : {}}
-                onChange={live.onChange}
-              />
+              {/* Locked while saving, so nothing typed meanwhile is lost. */}
+              <fieldset disabled={busy} className="min-w-0">
+                <StrategyForm
+                  value={liveValue}
+                  errors={strategyShowErrors ? strategyErrors(liveValue) : {}}
+                  onChange={live.onChange}
+                />
+              </fieldset>
             </div>
           );
         // Until it loads there is nothing to save, so the way on is to skip.
@@ -802,11 +822,13 @@ export function OnboardingWizard({
       lead = "We proposed this from your profile. Change anything you like.";
       badge = strategy.proposed && <Badge variant="accent">Proposed</Badge>;
       content = (
-        <StrategyForm
-          value={strategy}
-          errors={strategyShowErrors ? strategyErrors(strategy) : {}}
-          onChange={(s) => setStrategies({ ...strategies, [path]: s })}
-        />
+        <div ref={formRef}>
+          <StrategyForm
+            value={strategy}
+            errors={strategyShowErrors ? strategyErrors(strategy) : {}}
+            onChange={(s) => setStrategies({ ...strategies, [path]: s })}
+          />
+        </div>
       );
       primary = submitButton("Continue");
       break;

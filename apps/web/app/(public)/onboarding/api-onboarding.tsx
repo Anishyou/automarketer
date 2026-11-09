@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { addDays } from "@/components/brand/calendar-screen";
+import { saveFailed } from "@/components/brand/strategy-screen";
 import {
   OnboardingWizard,
   type WizardAsk,
@@ -59,19 +60,26 @@ type Run = { url: string; brandId: string; jobId: string };
 const FINISHED = ["succeeded", "dead", "cancelled"];
 const BROWSER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-// One path's Strategy and First calendar. The strategy loads once the brand has a profile;
-// saving it starts the first calendar's generation, shown from tomorrow in the brand's zone.
+// One path's Strategy and First calendar. The strategy loads once the step is reached and the
+// brand has a profile; saving it starts the first calendar's generation, shown from tomorrow in
+// the brand's zone.
 function usePlan(brandId: string | null, ready: boolean, zone: string) {
   const { show: toast } = useToast();
-  const strategy = useStrategy(ready ? brandId : null);
+  const [opened, setOpened] = React.useState(false);
+  const strategy = useStrategy(ready && opened ? brandId : null);
   const [gen, setGen] = React.useState<string | null>(null); // the job, or "failed" (the POST)
   const job = useJob(gen && gen !== "failed" ? gen : null);
   const status = job.data?.status;
+  // Saved again while it planned (a second Continue gets the running job back): plan again.
+  const skipped =
+    status === "succeeded" &&
+    (job.data?.result as { outcome?: string } | null)?.outcome === "skipped";
   const from = addDays(formatInTimeZone(Date.now(), zone, "yyyy-MM-dd"), 1);
   const to = addDays(from, 28);
   const calendar = useQuery({
-    queryKey: ["calendar", brandId, from, to],
-    enabled: status === "succeeded",
+    // Per job, so an earlier plan never shows while a new one runs.
+    queryKey: ["calendar", brandId, from, to, gen],
+    enabled: status === "succeeded" && !skipped,
     retry: false,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/v1/brands/{brand_id}/calendar", {
@@ -82,7 +90,7 @@ function usePlan(brandId: string | null, ready: boolean, zone: string) {
     },
   });
 
-  const generate = async () => {
+  const generate = React.useCallback(async () => {
     setGen(null);
     try {
       const { data } = await api.POST("/v1/brands/{brand_id}/calendar/generate", {
@@ -92,9 +100,17 @@ function usePlan(brandId: string | null, ready: boolean, zone: string) {
       if (data) return setGen(data.job_id);
     } catch {}
     setGen("failed");
-  };
+  }, [brandId]);
+
+  const replanned = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!skipped || !gen || replanned.current === gen) return;
+    replanned.current = gen;
+    void generate();
+  }, [skipped, gen, generate]);
 
   const step: WizardStrategy = {
+    onOpen: () => setOpened(true),
     load: strategy.load,
     value: strategy.value,
     onChange: strategy.setValue,
@@ -102,12 +118,9 @@ function usePlan(brandId: string | null, ready: boolean, zone: string) {
     suggestion: strategy.suggestion,
     onSuggest: strategy.suggest,
     save: async (value) => {
-      if (!(await strategy.save(value))) {
-        toast({
-          variant: "error",
-          title: "Couldn't save the strategy",
-          description: "Check your connection and try again.",
-        });
+      const outcome = await strategy.save(value);
+      if (outcome !== "saved") {
+        toast(saveFailed(outcome));
         return false;
       }
       await generate(); // a failed generate still moves on: the first calendar offers a retry
@@ -128,7 +141,7 @@ function usePlan(brandId: string | null, ready: boolean, zone: string) {
                 timezone: zone,
                 start: fromZonedTime(from, zone).toISOString(),
               }
-            : { state: "planning", progress: job.data?.progress ?? 0 };
+            : { state: "planning", progress: skipped ? 0 : (job.data?.progress ?? 0) };
   return { step, first };
 }
 
