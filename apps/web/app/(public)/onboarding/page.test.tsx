@@ -265,22 +265,14 @@ describe("FR-M1 real onboarding wizard", () => {
     expect(count("PATCH /v1/brands/b1/profile")).toBe(0);
   });
 
-  test("ac6_unbuilt_steps_show_a_banner_and_send_no_request", async () => {
+  test("ac6_accounts_step_is_not_available_and_sends_no_request", async () => {
     await toStrategy();
+    await skipFrom("Choose how you'll post");
+    await h1("Connect your accounts");
     const before = calls.length;
     expect(screen.getByText("Not available yet")).toBeInTheDocument();
     click("Skip for now");
-    await h1("Connect your accounts");
-    expect(screen.getByText("Not available yet")).toBeInTheDocument();
-    click("Skip for now");
     await h1(/photos/i);
-    click("Skip for now");
-    await h1("Your first 4 weeks");
-    expect(screen.getByText("Not available yet")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Go to brand profile" })).toHaveAttribute(
-      "href",
-      "/brands/b1/profile",
-    );
     expect(calls.length).toBe(before);
   });
 
@@ -404,5 +396,213 @@ describe("FR-K2 live crawl progress", () => {
     await h1("What's your website?");
     expect(count("POST /v1/jobs/j1/cancel")).toBe(1);
     expect(screen.getByLabelText("Website")).toHaveValue(address);
+  });
+});
+
+const STRATEGY = {
+  brand_id: "b1",
+  objective: "awareness",
+  cadence: { instagram: { per_week: 2, auto: true, days: [], time: "18:00" } },
+  pillars: ["Menu", "Team", "Offers", "Events"].map((name) => ({ name, angles: [`${name} idea`] })),
+  languages: ["en"],
+  mix: { images: 60, carousels: 20, videos: 20 },
+  campaign_starts_on: null,
+  campaign_ends_on: null,
+  autopilot: false,
+  proposed: true,
+  saved_at: null,
+  pillars_job_id: null,
+};
+const slotOut = (id: string, starts_at: string) => ({
+  id,
+  platform: "instagram",
+  starts_at,
+  pillar: "Menu",
+  format: "image",
+  idea: `Idea ${id}`,
+  why_now: "Now",
+  cites: [],
+});
+const generateJob = (status: string, extra: object = {}) =>
+  job(status, { id: "j2", type: "calendar_generation", ...extra });
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+function withStrategy(tz: string | null = "Europe/London") {
+  routes["PATCH /v1/brands/b1"] = () =>
+    tz
+      ? json(200, { id: "b1", website_url: null, timezone: tz, country: null, region: null })
+      : json(500, err("internal"));
+  routes["GET /v1/brands/b1/strategy"] = () => json(200, STRATEGY);
+  routes["PUT /v1/brands/b1/strategy"] = () => json(200, { ...STRATEGY, proposed: false });
+  routes["POST /v1/brands/b1/calendar/generate"] = () =>
+    json(202, { brand_id: "b1", job_id: "j2" });
+}
+async function toStrategyStep() {
+  await toProfileStep();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeVisible());
+  click("Continue");
+  await h1("Choose how you'll post");
+  await screen.findByText("Proposed", {}, SLOW);
+}
+async function toFirstCalendar() {
+  await toStrategyStep();
+  click("Continue");
+  await h1("Connect your accounts");
+  click("Skip for now");
+  await h1(/photos/i);
+  click("Skip for now");
+  await h1("Your first 4 weeks");
+}
+
+describe("FR-M1 real onboarding wizard strategy and calendar", () => {
+  test("ac10_patches_the_timezone_then_continue_saves_and_starts_planning", async () => {
+    withStrategy();
+    routes["GET /v1/jobs/j2"] = () => json(200, generateJob("running"));
+    await toStrategyStep();
+    expect(bodyOf("PATCH /v1/brands/b1")).toEqual({ timezone: zone });
+    expect(count("PATCH /v1/brands/b1")).toBe(1);
+    expect(screen.queryByRole("button", { name: "Save strategy" })).toBeNull();
+    click("Continue");
+    await h1("Connect your accounts");
+    expect(screen.getByText("Not available yet")).toBeInTheDocument();
+    const order = calls
+      .filter((c) => c.path === "/v1/brands/b1/strategy" || c.path.endsWith("/generate"))
+      .map((c) => `${c.method} ${c.path}`);
+    expect(order.slice(-2)).toEqual([
+      "PUT /v1/brands/b1/strategy",
+      "POST /v1/brands/b1/calendar/generate",
+    ]);
+    expect(bodyOf("POST /v1/brands/b1/calendar/generate")).toEqual({});
+  });
+
+  test("ac10_a_500_on_the_put_shows_the_toast_and_stays", async () => {
+    withStrategy();
+    routes["PUT /v1/brands/b1/strategy"] = () => json(500, err("internal"));
+    await toStrategyStep();
+    click("Continue");
+    expect(await screen.findByText("Couldn't save the strategy", {}, SLOW)).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1, name: "Choose how you'll post" })).toBeVisible();
+    expect(count("POST /v1/brands/b1/calendar/generate")).toBe(0);
+  });
+
+  test("ac11_no_website_path_waits_for_the_manual_profile_job", async () => {
+    withStrategy();
+    let done = false;
+    routes["POST /v1/workspaces/w1/brands/manual"] = () =>
+      json(202, { brand_id: "b1", job_id: "j1" });
+    routes["GET /v1/jobs/j1"] = () => {
+      if (done) return json(200, job("succeeded", { type: "manual_profile", progress: 100 }));
+      setTimeout(() => (done = true), 1500);
+      return json(200, job("running", { type: "manual_profile" }));
+    };
+    mount();
+    await h1("What's your website?");
+    click("I don't have a website");
+    await h1("Tell us about your business");
+    fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Nori" } });
+    fireEvent.change(screen.getByLabelText("What you do"), { target: { value: "Sushi." } });
+    fireEvent.click(screen.getByLabelText("Industry"));
+    fireEvent.click(await screen.findByRole("option", { name: "Restaurant" }));
+    click("Continue");
+    await h1("Choose how you'll post");
+    await waitFor(() => expect(count("GET /v1/jobs/j1")).toBeGreaterThan(0), SLOW);
+    expect(count("GET /v1/brands/b1/strategy")).toBe(0);
+    expect(done).toBe(false);
+    await waitFor(() => expect(count("GET /v1/brands/b1/strategy")).toBeGreaterThan(0), {
+      timeout: 8000,
+    });
+    expect(done).toBe(true);
+  }, 15000);
+
+  test("ac12_first_calendar_shows_progress_then_the_plan_in_the_brand_zone", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-09T23:30:00Z"));
+    try {
+      withStrategy("Europe/London");
+      let done = false;
+      routes["GET /v1/jobs/j2"] = () => {
+        if (done) return json(200, generateJob("succeeded", { progress: 100 }));
+        setTimeout(() => (done = true), 1200);
+        return json(200, generateJob("running", { progress: 40 }));
+      };
+      routes["GET /v1/brands/b1/calendar"] = () =>
+        json(200, {
+          brand_id: "b1",
+          timezone: "Europe/London",
+          slots: [slotOut("a", "2026-11-11T18:00:00Z"), slotOut("b", "2026-11-20T18:00:00Z")],
+        });
+      await toFirstCalendar();
+      expect(await screen.findByText("Planning posts", {}, SLOW)).toBeVisible();
+      expect(screen.getByText("40 %")).toBeVisible();
+      expect(
+        await screen.findByText(
+          "2 posts planned. Nothing is posted until you approve it.",
+          {},
+          { timeout: 8000 },
+        ),
+      ).toBeVisible();
+      expect(screen.getByText("Times in London time.")).toBeVisible();
+      expect(screen.getByText("Week of 10 Nov")).toBeVisible();
+      expect(screen.getByText("Week of 1 Dec")).toBeVisible();
+      expect(screen.getByRole("link", { name: "Go to calendar" })).toHaveAttribute(
+        "href",
+        "/brands/b1/calendar",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20000);
+
+  test("ac12_the_calendar_request_spans_28_days_from_tomorrow_and_a_failed_patch_means_utc", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-09T23:30:00Z"));
+    try {
+      withStrategy(null);
+      routes["GET /v1/jobs/j2"] = () => json(200, generateJob("succeeded", { progress: 100 }));
+      routes["GET /v1/brands/b1/calendar"] = () =>
+        json(200, { brand_id: "b1", timezone: "UTC", slots: [] });
+      const searches: string[] = [];
+      const orig = globalThis.fetch;
+      vi.stubGlobal("fetch", (input: Request | string, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        const u = new URL(req.url);
+        if (u.pathname === "/v1/brands/b1/calendar") searches.push(u.search);
+        return orig(input, init);
+      });
+      await toFirstCalendar();
+      expect(await screen.findByText("Times in UTC.", {}, SLOW)).toBeVisible();
+      // 23:30 UTC on 9 Nov is still 9 Nov in UTC, so tomorrow is 10 Nov.
+      expect(searches).toContain("?from=2026-11-10&to=2026-12-08");
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20000);
+
+  test("ac12_a_dead_job_shows_the_banner_and_try_again_posts_generate_again", async () => {
+    withStrategy();
+    routes["GET /v1/jobs/j2"] = () => json(200, generateJob("dead"));
+    await toFirstCalendar();
+    expect(await screen.findByText("Couldn't plan your first 4 weeks", {}, SLOW)).toBeVisible();
+    expect(screen.getByText("Try again, or plan it later from the calendar.")).toBeVisible();
+    const before = count("POST /v1/brands/b1/calendar/generate");
+    click("Try again");
+    await waitFor(
+      () => expect(count("POST /v1/brands/b1/calendar/generate")).toBe(before + 1),
+      SLOW,
+    );
+  });
+
+  test("ac12_skipping_the_strategy_shows_nothing_planned_and_the_calendar_link", async () => {
+    await toStrategy();
+    await skipFrom("Choose how you'll post");
+    await skipFrom("Connect your accounts");
+    await h1(/photos/i);
+    click("Skip for now");
+    await h1("Your first 4 weeks");
+    expect(await screen.findByText("Nothing planned yet")).toBeVisible();
+    expect(screen.getByText("Save your strategy, then plan your calendar.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Go to calendar" })).toHaveAttribute(
+      "href",
+      "/brands/b1/calendar",
+    );
   });
 });
