@@ -450,7 +450,11 @@ class TestFR_E1:
     async def test_fr_e1_14_gate_runs_on_the_copy_and_the_real_photo(
         self, env: Env, rig: Rig
     ) -> None:
-        await seed(env.c, env.brand_id, profile(industry={"vertical": "nightlife"}))
+        await seed(
+            env.c,
+            env.brand_id,
+            profile(industry={"vertical": "nightlife", "speciality": "Cocktail bar"}),
+        )
         await env.save_strategy()
         _, data = await add_asset(env, rig, "blue", source="owner")
         await go(env, rig, await add_slot(env), net=Net())
