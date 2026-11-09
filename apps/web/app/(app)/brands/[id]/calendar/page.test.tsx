@@ -155,9 +155,11 @@ const card = (name: string) => screen.findByRole("button", { name }, SLOW);
 describe("FR-D4 real calendar", () => {
   test("ac5_week_view_requests_the_brand_local_week", async () => {
     pin("2026-11-09T23:30:00Z");
-    withSlots("Asia/Tokyo", []);
+    // One slot, so the grid shows instead of the empty state.
+    withSlots("Asia/Tokyo", [slot("a", "2026-11-12T03:00:00Z")]);
     await mount();
     await waitFor(() => expect(gets().length).toBeGreaterThan(0), SLOW);
+    await screen.findByRole("tab", { name: "Week" }, SLOW);
     expect(gets()[0]).toBe("");
     tab("Week");
     await waitFor(() => expect(gets()).toContain("?from=2026-11-09&to=2026-11-16"), SLOW);
