@@ -9,6 +9,7 @@ from app.workers.handlers import (
     crawl,
     manual_profile,
     noop,
+    post_generation,
     strategy_pillars,
 )
 from app.workers.queue import JobContext
@@ -21,4 +22,5 @@ HANDLERS: dict[str, Handler] = {
     "manual_profile": manual_profile.run,
     "strategy_pillars": strategy_pillars.run,
     "calendar_generation": calendar_generation.run,
+    "post_generation": post_generation.run,
 }

@@ -632,3 +632,70 @@ class TestFR_H7:
         r = await env.req("GET", "/calendar")
         assert r.status_code == 200, r.text
         assert r.json() == {"brand_id": str(env.brand_id), "timezone": "UTC", "slots": []}
+
+
+class TestFR_E1:
+    async def test_fr_e1_8_regeneration_keeps_slots_that_have_a_post(self, env: Env) -> None:
+        await env.ready()
+        six = [{"name": f"P{i}", "angles": ["a"]} for i in range(6)]
+        daily = {"per_week": 7, "auto": True, "days": [], "time": "18:00"}
+        await env.save_strategy(pillars=six, cadence={"instagram": daily})
+        start = next_monday()
+        cal_mod = importlib.import_module("app.domain.calendar")
+
+        def slot(platform: str, day: date, hour: int, pillar: str) -> Any:
+            return cal_mod.CalendarSlot(
+                workspace_id=env.c.workspace_id,
+                brand_id=env.brand_id,
+                platform=platform,
+                starts_at=datetime.combine(day, time(hour), UTC),
+                pillar=pillar,
+                format="image",
+                idea=f"{pillar} idea",
+                why_now=pillar,
+                cites_kind="season",
+                cites_label="winter",
+            )
+
+        kept = slot("instagram", start + timedelta(days=1), 18, "P0")
+        stray = slot("linkedin", start + timedelta(days=2), 10, "Stray")
+        async with AsyncSession(env.c.engine, expire_on_commit=False) as s:
+            s.add_all([kept, stray])
+            await s.flush()
+            s.add(
+                importlib.import_module("app.domain.posts").Post(
+                    workspace_id=env.c.workspace_id,
+                    brand_id=env.brand_id,
+                    slot_id=kept.id,
+                    status="needs_review",
+                )
+            )
+            await s.commit()
+        kept_id, stray_id = kept.id, stray.id
+        job_id = (await env.generate(starts_on=start.isoformat(), weeks=1)).json()["job_id"]
+        registry, _ = registry_for(env.c.engine)
+        await env.run(registry)
+        row = await job_row(env.c.engine, uuid.UUID(job_id))
+        assert row["status"] == "succeeded", row["error"]
+        got = await rows(env.c.engine, "SELECT * FROM calendar_slots ORDER BY starts_at")
+        ids = {s["id"] for s in got}
+        assert kept_id in ids
+        assert stray_id not in ids
+        q = "SELECT count(*) FROM posts WHERE slot_id = :s"
+        assert await scalar(env.c.engine, q, s=kept_id) == 1
+        new = [s for s in got if s["id"] != kept_id]
+        assert row["result"] == {"outcome": "generated", "slots": len(new)}
+        assert len(new) == 6  # seven daily slots, the one within 2 h of the kept slot dropped
+        assert all(str(s["job_id"]) == job_id for s in new)
+        kept_at = next(s["starts_at"] for s in got if s["id"] == kept_id)
+        assert all(
+            abs(s["starts_at"] - kept_at) >= timedelta(hours=2)
+            for s in new
+            if s["platform"] == "instagram"
+        )
+        # The days next to the kept slot do not repeat its pillar.
+        for offset in (0, 2):
+            day = start + timedelta(days=offset)
+            on_day = [s for s in new if s["starts_at"].date() == day]
+            assert on_day
+            assert all(s["pillar"] != "P0" for s in on_day)

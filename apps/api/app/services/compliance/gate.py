@@ -39,6 +39,7 @@ LINK_UNREACHABLE = "link_unreachable"
 MODERATION_TEXT = "moderation_text"
 MODERATION_IMAGE = "moderation_image"
 MODERATION_FAILED = "moderation_failed"
+NO_VISUAL = "no_visual"  # set by post generation (FR-N2) when a post has no image
 BUILT_IN = {
     BANNED_WORD,
     COMPETITOR_NAME,
@@ -50,6 +51,7 @@ BUILT_IN = {
     MODERATION_TEXT,
     MODERATION_IMAGE,
     MODERATION_FAILED,
+    NO_VISUAL,
 }
 
 URL = re.compile(r"https?://[^\s<>\"')\]]+", re.IGNORECASE)

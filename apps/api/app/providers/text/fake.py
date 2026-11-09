@@ -102,6 +102,27 @@ def _calendar_ideas(output: type[BaseModel]) -> str:
     return json.dumps({"ideas": [{"idea": i, "why_now": w, "offer": None} for i, w in pairs]})
 
 
+# Post copy (FR-E1): one Nori Kitchen post, about its real food (shows_real).
+_POST_COPY = {
+    "hook": "Eighteen hours in the pot.",
+    "body": "Our tonkotsu broth simmers from first light until the doors open.\nRich, silky and "
+    "served with fresh noodles every lunch.",
+    "cta": "Book a counter seat for lunch this week.",
+    "alt_text": "A bowl of tonkotsu ramen with sliced pork and a soft egg on a wooden counter",
+    "image_subject": "A steaming bowl of tonkotsu ramen on a wooden counter, warm light",
+    "shows_real": True,
+}
+_POST_TAGS = ["ramen", "tonkotsu", "japanesefood", "lunchtime", "eatlocal"]
+_FIRST_COMMENT = "Ask for extra chilli oil at the counter."
+
+
+def _post_copy(output: type[BaseModel]) -> str:
+    props = output.model_json_schema()["properties"]
+    n = props["hashtags"].get("minItems", 0)  # as few hashtags as the platform allows
+    extra = {"first_comment": _FIRST_COMMENT} if "first_comment" in props else {}
+    return json.dumps({**_POST_COPY, "hashtags": _POST_TAGS[:n], **extra})
+
+
 # Output class name -> JSON text (or a function of the output class giving it) returned once the
 # script is empty. Later jobs add entries.
 CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
@@ -109,6 +130,7 @@ CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
     "CalendarIdeas": _calendar_ideas,
     "ClaimCheck": '{"claims": []}',  # the brand-safety gate (FR-E5): no unsupported claim
     "ContentPillars": json.dumps(_CONTENT_PILLARS),
+    "PostCopy": _post_copy,
 }
 
 
