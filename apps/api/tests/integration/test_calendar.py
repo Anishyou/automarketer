@@ -310,32 +310,52 @@ class TestFR_D3:
     async def test_fr_d3_12b_generating_twice_replaces_only_the_window(self, env: Env) -> None:
         await env.ready()
         start = next_monday(5)
-        outside = importlib.import_module("app.domain.calendar").CalendarSlot(
-            workspace_id=env.c.workspace_id,
-            brand_id=env.brand_id,
-            platform="facebook",
-            starts_at=datetime.combine(start - timedelta(days=10), datetime.min.time(), UTC)
-            + timedelta(hours=19),
-            pillar="Old",
-            format="image",
-            idea="Old idea",
-            why_now="Old",
-            cites_kind="season",
-            cites_label="winter",
+
+        def slot(platform: str, day: date, hour: int, pillar: str) -> Any:
+            return importlib.import_module("app.domain.calendar").CalendarSlot(
+                workspace_id=env.c.workspace_id,
+                brand_id=env.brand_id,
+                platform=platform,
+                starts_at=datetime.combine(day, datetime.min.time(), UTC) + timedelta(hours=hour),
+                pillar=pillar,
+                format="image",
+                idea=f"{pillar} idea",
+                why_now=pillar,
+                cites_kind="season",
+                cites_label="winter",
+            )
+
+        async def add(*rows: Any) -> None:
+            async with AsyncSession(env.c.engine) as s:
+                s.add_all(rows)
+                await s.commit()
+
+        # Kept: one before the window and one after it.
+        await add(
+            slot("facebook", start - timedelta(days=10), 19, "Old"),
+            slot("facebook", start + timedelta(days=30), 19, "Later"),
         )
-        async with AsyncSession(env.c.engine) as s:
-            s.add(outside)
-            await s.commit()
         registry, _ = registry_for(env.c.engine)
+        jobs = []
         for _ in range(2):
-            assert (await env.generate(starts_on=start.isoformat())).status_code == 202
+            r = await env.generate(starts_on=start.isoformat())
+            assert r.status_code == 202
+            jobs.append(uuid.UUID(r.json()["job_id"]))
             await env.run(registry)
-            if _ == 0:
+            if not _:
                 first = await env.slots()
+                # A slot in the window the new plan does not reproduce: the second run removes it.
+                await add(slot("linkedin", start + timedelta(days=2), 10, "Stray"))
+        assert jobs[0] != jobs[1]
+        row = await job_row(env.c.engine, jobs[1])
+        assert row["result"] == {"outcome": "generated", "slots": 16}
         second = await env.slots()
-        assert len(second) == 17
+        assert len(second) == 18
         assert second == first
-        assert [s for s in second if s["pillar"] == "Old"][0]["idea"] == "Old idea"
+        for j, n in ((jobs[0], 0), (jobs[1], 16)):
+            q = "SELECT count(*) FROM calendar_slots WHERE job_id = :j"
+            assert await scalar(env.c.engine, q, j=j) == n
+        assert {s["pillar"] for s in second} >= {"Old", "Later"}
         assert len(await gen_jobs(env.c.engine)) == 2
 
     async def test_fr_d3_12c_strategy_saved_during_the_call_is_skipped(self, env: Env) -> None:
