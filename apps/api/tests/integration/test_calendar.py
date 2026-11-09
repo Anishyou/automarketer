@@ -1,0 +1,562 @@
+import importlib
+import json
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, date, datetime, timedelta
+from functools import partial
+from typing import Any
+
+import holidays
+import httpx
+import pytest
+from dateutil.zoneinfo import get_zonefile_instance
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from tests.conftest import Committed
+from tests.helpers import as_, client_for, job_row, make_app, make_worker, sql
+from tests.integration.test_brand_profile import profile, seed
+from tests.integration.test_crawl_job import HOME, make_brand, other_workspace
+
+MARKER = "EVIDENCE-ONLY-MARKER"
+COLS = "platform, starts_at, pillar, format, idea, why_now, cites_kind, cites_label"
+
+
+def fake_mod() -> Any:
+    return importlib.import_module("app.providers.text.fake")
+
+
+def cal() -> Any:
+    return importlib.import_module("app.services.strategy.calendar")
+
+
+def registry_for(engine: AsyncEngine, *script: Any) -> tuple[Any, Any]:
+    reg = importlib.import_module("app.providers.registry")
+    fake = fake_mod().FakeTextProvider(list(script))
+    registry = reg.ProviderRegistry(
+        engine, text_providers={"fake": fake}, default=reg.Route("fake", "fake")
+    )
+    return registry, fake
+
+
+def handler() -> Any:
+    return importlib.import_module("app.workers.handlers.calendar_generation")
+
+
+def strategy_body(**changes: Any) -> dict[str, Any]:
+    """The AC 1 strategy: propose(CANNED profile) with the 5 CANNED pillars."""
+    brands = importlib.import_module("app.domain.brands")
+    prof = brands.BrandProfile.model_validate(json.loads(fake_mod().CANNED["BrandProfile"]))
+    f = importlib.import_module("app.services.strategy.strategies").propose(prof)
+    pillars = json.loads(fake_mod().CANNED["ContentPillars"])["pillars"]
+    body = {**f.model_dump(mode="json"), "pillars": pillars, "autopilot": False}
+    return {**body, **changes}
+
+
+def canned_ideas(n: int) -> list[dict[str, Any]]:
+    model = cal().ideas_model(n)
+    out: list[dict[str, Any]] = json.loads(fake_mod().CANNED["CalendarIdeas"](model))["ideas"]
+    return out
+
+
+def next_monday(days_ahead: int = 2) -> date:
+    d = datetime.now(UTC).date() + timedelta(days=days_ahead)
+    return d + timedelta(days=-d.weekday() % 7)
+
+
+async def scalar(engine: AsyncEngine, q: str, **p: Any) -> Any:
+    async with engine.connect() as conn:
+        return (await conn.execute(text(q), p)).scalar_one()
+
+
+async def rows(engine: AsyncEngine, q: str, **p: Any) -> list[dict[str, Any]]:
+    async with engine.connect() as conn:
+        return [dict(r._mapping) for r in await conn.execute(text(q), p)]
+
+
+async def gen_jobs(engine: AsyncEngine) -> list[dict[str, Any]]:
+    return await rows(engine, "SELECT * FROM jobs WHERE type = 'calendar_generation'")
+
+
+class Env:
+    def __init__(
+        self, c: Committed, client: httpx.AsyncClient, token: str, brand_id: uuid.UUID
+    ) -> None:
+        self.c, self.client, self.token, self.brand_id = c, client, token, brand_id
+
+    @property
+    def url(self) -> str:
+        return f"/v1/brands/{self.brand_id}"
+
+    async def req(
+        self, method: str, path: str, token: str | None = None, **kw: Any
+    ) -> httpx.Response:
+        return await self.client.request(
+            method, self.url + path, headers=as_(token or self.token), **kw
+        )
+
+    async def patch(self, body: dict[str, Any], token: str | None = None) -> httpx.Response:
+        return await self.client.patch(self.url, json=body, headers=as_(token or self.token))
+
+    async def save_strategy(self, **changes: Any) -> None:
+        r = await self.req("PUT", "/strategy", json=strategy_body(**changes))
+        assert r.status_code == 200, r.text
+
+    async def ready(self, tz: str = "UTC", **settings: Any) -> None:
+        """Profile, saved strategy and brand settings."""
+        await seed(self.c, self.brand_id, profile())
+        await self.save_strategy()
+        r = await self.patch({"timezone": tz, **settings})
+        assert r.status_code == 200, r.text
+
+    async def generate(self, token: str | None = None, **body: Any) -> httpx.Response:
+        return await self.req("POST", "/calendar/generate", token=token, json=body)
+
+    async def run(self, registry: Any) -> None:
+        # Only the job under test may be claimable (lessons, 013).
+        await sql(
+            self.c.engine,
+            "UPDATE jobs SET status = 'succeeded' WHERE type <> 'calendar_generation'"
+            " AND status = 'queued'",
+        )
+        worker = make_worker(
+            self.c.engine,
+            handlers={"calendar_generation": partial(handler().run, registry=registry)},
+        )
+        assert await worker.run_once() is True
+
+    async def slots(self) -> list[dict[str, Any]]:
+        return await rows(
+            self.c.engine,
+            f"SELECT {COLS} FROM calendar_slots ORDER BY starts_at, platform",  # noqa: S608
+        )
+
+    async def brand_row(self) -> dict[str, Any]:
+        q = "SELECT timezone, country, region FROM brands WHERE id = :i"
+        return (await rows(self.c.engine, q, i=self.brand_id))[0]
+
+
+@pytest.fixture
+async def env(committed: Committed) -> AsyncIterator[Env]:
+    app = make_app()
+
+    async def override() -> AsyncIterator[AsyncSession]:
+        async with AsyncSession(committed.engine, expire_on_commit=False) as s:
+            yield s
+
+    app.dependency_overrides[importlib.import_module("app.db.session").get_db] = override
+    async with client_for(app) as client:
+        client.base_url = httpx.URL("https://test")
+        brand_id = await make_brand(committed.engine, committed.workspace_id, HOME)
+        yield Env(committed, client, await committed.sign_in("editor"), brand_id)
+
+
+class TestFR_D3:
+    async def test_fr_d3_8_post_queues_one_job_and_reuses_it(self, env: Env) -> None:
+        await env.ready()
+        start = (datetime.now(UTC).date() + timedelta(days=3)).isoformat()
+        r = await env.generate(starts_on=start)
+        assert r.status_code == 202, r.text
+        b = r.json()
+        assert set(b) == {"brand_id", "job_id"}
+        assert b["brand_id"] == str(env.brand_id)
+        row = await job_row(env.c.engine, uuid.UUID(b["job_id"]))
+        assert row["type"] == "calendar_generation"
+        assert row["max_attempts"] == 1
+        assert row["payload"] == {"brand_id": str(env.brand_id), "starts_on": start, "weeks": 4}
+        assert (await env.generate()).json()["job_id"] == b["job_id"]
+        await sql(
+            env.c.engine,
+            "UPDATE jobs SET status = 'running', cancel_requested = true WHERE id = :i",
+            i=uuid.UUID(b["job_id"]),
+        )
+        assert (await env.generate()).json()["job_id"] != b["job_id"]
+        assert len(await gen_jobs(env.c.engine)) == 2
+
+    async def test_fr_d3_8_default_start_is_tomorrow_in_the_brand_zone(self, env: Env) -> None:
+        await env.ready("Pacific/Kiritimati")
+        zone = get_zonefile_instance().get("Pacific/Kiritimati")
+        tomorrow = datetime.now(zone).date() + timedelta(days=1)
+        r = await env.generate()
+        assert r.status_code == 202, r.text
+        row = await job_row(env.c.engine, uuid.UUID(r.json()["job_id"]))
+        assert row["payload"]["starts_on"] == tomorrow.isoformat()
+        assert row["payload"]["weeks"] == 4
+
+    async def test_fr_d3_9_no_strategy_is_409(self, env: Env) -> None:
+        await seed(env.c, env.brand_id, profile())
+        r = await env.generate()
+        assert r.status_code == 409
+        assert r.json()["error"]["code"] == "strategy_not_saved"
+        assert await gen_jobs(env.c.engine) == []
+
+    async def test_fr_d3_9_proposed_strategy_is_409(self, env: Env) -> None:
+        await seed(env.c, env.brand_id, profile())
+        await sql(
+            env.c.engine,
+            "INSERT INTO strategies (id, workspace_id, brand_id, fields, autopilot)"
+            " VALUES (:i, :w, :b, CAST(:f AS jsonb), false)",
+            i=uuid.uuid4(),
+            w=env.c.workspace_id,
+            b=env.brand_id,
+            f=json.dumps({k: v for k, v in strategy_body().items() if k != "autopilot"}),
+        )
+        r = await env.generate()
+        assert r.status_code == 409
+        assert r.json()["error"]["code"] == "strategy_not_saved"
+        assert await gen_jobs(env.c.engine) == []
+
+    async def test_fr_d3_9_no_profile_is_404(self, env: Env) -> None:
+        await env.save_strategy()
+        r = await env.generate()
+        assert r.status_code == 404
+        assert r.json()["error"]["code"] == "profile_not_found"
+        assert await gen_jobs(env.c.engine) == []
+
+    async def test_fr_d3_9_start_today_is_invalid_start(self, env: Env) -> None:
+        await env.ready()
+        r = await env.generate(starts_on=datetime.now(UTC).date().isoformat())
+        assert r.status_code == 422
+        assert r.json()["error"]["code"] == "invalid_start"
+        assert await gen_jobs(env.c.engine) == []
+
+    @pytest.mark.parametrize("body", [{"weeks": 0}, {"weeks": 9}, {"surprise": 1}])
+    async def test_fr_d3_9_bad_body_is_validation_error(
+        self, body: dict[str, Any], env: Env
+    ) -> None:
+        await env.ready()
+        r = await env.generate(**body)
+        assert r.status_code == 422
+        assert r.json()["error"]["code"] == "validation_error"
+        assert await gen_jobs(env.c.engine) == []
+
+    async def test_fr_d3_9_foreign_brand_is_404(self, env: Env) -> None:
+        async with other_workspace(env.c) as ws:
+            foreign = await make_brand(env.c.engine, ws, HOME)
+            r = await env.client.post(
+                f"/v1/brands/{foreign}/calendar/generate", json={}, headers=as_(env.token)
+            )
+        assert r.status_code == 404
+        assert r.json()["error"]["code"] == "brand_not_found"
+        assert await gen_jobs(env.c.engine) == []
+
+    async def test_fr_d3_10_end_to_end_with_fake_providers(
+        self, env: Env, fake_providers: Any
+    ) -> None:
+        data = profile()
+        data["name"]["evidence"] = {"url": HOME, "snippet": MARKER}
+        await seed(env.c, env.brand_id, data)
+        await env.save_strategy()
+        assert (await env.patch({"timezone": "Europe/London"})).status_code == 200
+        start = next_monday()
+        end = start + timedelta(days=28)
+        job_id = (await env.generate(starts_on=start.isoformat())).json()["job_id"]
+        await env.run(fake_providers)
+        row = await job_row(env.c.engine, uuid.UUID(job_id))
+        assert row["status"] == "succeeded", row["error"]
+        assert row["result"] == {"outcome": "generated", "slots": 16}
+        n = await scalar(
+            env.c.engine,
+            "SELECT count(*) FROM usage_records WHERE job_id = :j",
+            j=uuid.UUID(job_id),
+        )
+        assert n == 1
+        r = await env.req("GET", f"/calendar?from={start}&to={end}")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["timezone"] == "Europe/London"
+        assert body["brand_id"] == str(env.brand_id)
+        got = body["slots"]
+        assert len(got) == 16
+        assert all(s["starts_at"].endswith("Z") for s in got)
+        assert [s["starts_at"] for s in got] == sorted(s["starts_at"] for s in got)
+        assert [(s["idea"], s["why_now"]) for s in got] == [
+            (i["idea"], i["why_now"]) for i in canned_ideas(16)
+        ]
+        (call,) = fake_providers.text_providers["fake"].calls
+        guide = importlib.import_module("app.services.strategy.verticals").guide_for("restaurant")
+        assert guide.must[0] in call["prompt"]
+        assert MARKER not in call["prompt"]
+        assert call["output"] == "CalendarIdeas"
+
+    async def test_fr_d3_12a_rerun_of_same_job_changes_nothing(self, env: Env) -> None:
+        await env.ready()
+        job_id = (await env.generate()).json()["job_id"]
+        registry, fake = registry_for(env.c.engine)
+        await env.run(registry)
+        before = await rows(env.c.engine, "SELECT * FROM calendar_slots ORDER BY id")
+        assert before
+        await sql(
+            env.c.engine,
+            "UPDATE jobs SET status = 'queued', run_after = now() WHERE id = :i",
+            i=uuid.UUID(job_id),
+        )
+        await env.run(registry)
+        assert len(fake.calls) == 1
+        assert await rows(env.c.engine, "SELECT * FROM calendar_slots ORDER BY id") == before
+        row = await job_row(env.c.engine, uuid.UUID(job_id))
+        assert row["result"] == {"outcome": "generated", "slots": len(before)}
+
+    async def test_fr_d3_12b_generating_twice_replaces_only_the_window(self, env: Env) -> None:
+        await env.ready()
+        start = next_monday(5)
+        outside = importlib.import_module("app.domain.calendar").CalendarSlot(
+            workspace_id=env.c.workspace_id,
+            brand_id=env.brand_id,
+            platform="facebook",
+            starts_at=datetime.combine(start - timedelta(days=10), datetime.min.time(), UTC)
+            + timedelta(hours=19),
+            pillar="Old",
+            format="image",
+            idea="Old idea",
+            why_now="Old",
+            cites_kind="season",
+            cites_label="winter",
+        )
+        async with AsyncSession(env.c.engine) as s:
+            s.add(outside)
+            await s.commit()
+        registry, _ = registry_for(env.c.engine)
+        for _ in range(2):
+            assert (await env.generate(starts_on=start.isoformat())).status_code == 202
+            await env.run(registry)
+            if _ == 0:
+                first = await env.slots()
+        second = await env.slots()
+        assert len(second) == 17
+        assert second == first
+        assert [s for s in second if s["pillar"] == "Old"][0]["idea"] == "Old idea"
+        assert len(await gen_jobs(env.c.engine)) == 2
+
+    async def test_fr_d3_12c_strategy_saved_during_the_call_is_skipped(self, env: Env) -> None:
+        await env.ready()
+        registry, _ = registry_for(env.c.engine)
+        first = (await env.generate()).json()["job_id"]
+        await env.run(registry)
+        before = await env.slots()
+        assert len(before) == 16
+        second = (await env.generate()).json()["job_id"]
+        assert second != first
+        registry, fake = registry_for(env.c.engine)
+        complete_json = fake.complete_json
+
+        async def save_then_complete(**kw: Any) -> Any:
+            await env.save_strategy(objective="sales")
+            return await complete_json(**kw)
+
+        fake.complete_json = save_then_complete
+        await env.run(registry)
+        assert len(fake.calls) == 1
+        row = await job_row(env.c.engine, uuid.UUID(second))
+        assert row["status"] == "succeeded"
+        assert row["result"] == {"outcome": "skipped"}
+        assert await env.slots() == before
+        n = await scalar(
+            env.c.engine,
+            "SELECT count(*) FROM calendar_slots WHERE job_id = :j",
+            j=uuid.UUID(first),
+        )
+        assert n == 16
+
+    async def test_fr_d3_12d_kept_slot_within_two_hours_drops_the_planned_one(
+        self, env: Env
+    ) -> None:
+        await env.ready()
+        await env.save_strategy(
+            cadence={"instagram": {"per_week": 1, "auto": False, "days": ["mon"], "time": "00:30"}}
+        )
+        start = next_monday()
+        kept = importlib.import_module("app.domain.calendar").CalendarSlot(
+            workspace_id=env.c.workspace_id,
+            brand_id=env.brand_id,
+            platform="instagram",
+            starts_at=datetime.combine(start, datetime.min.time(), UTC) - timedelta(minutes=30),
+            pillar="Kept",
+            format="image",
+            idea="Kept idea",
+            why_now="Kept",
+            cites_kind="season",
+            cites_label="winter",
+        )
+        async with AsyncSession(env.c.engine) as s:
+            s.add(kept)
+            await s.commit()
+        job_id = (await env.generate(starts_on=start.isoformat())).json()["job_id"]
+        registry, _ = registry_for(env.c.engine)
+        await env.run(registry)
+        row = await job_row(env.c.engine, uuid.UUID(job_id))
+        assert row["result"] == {"outcome": "generated", "slots": 3}
+        got = await env.slots()
+        assert len(got) == 4
+        assert got[0]["pillar"] == "Kept"
+        assert got[1]["starts_at"] == datetime.combine(
+            start + timedelta(days=7), datetime.min.time(), UTC
+        ) + timedelta(minutes=30)
+
+    async def test_fr_d3_12e_cancel_ends_the_job_cancelled_with_no_slots(self, env: Env) -> None:
+        await env.ready()
+        job_id = (await env.generate()).json()["job_id"]
+        registry, fake = registry_for(env.c.engine)
+        complete_json = fake.complete_json
+
+        async def cancel_then_complete(**kw: Any) -> Any:
+            await sql(
+                env.c.engine,
+                "UPDATE jobs SET cancel_requested = true WHERE id = :i",
+                i=uuid.UUID(job_id),
+            )
+            return await complete_json(**kw)
+
+        fake.complete_json = cancel_then_complete
+        await env.run(registry)
+        row = await job_row(env.c.engine, uuid.UUID(job_id))
+        assert row["status"] == "cancelled"
+        assert await env.slots() == []
+
+    async def test_fr_a3_14_viewer_reads_but_cannot_generate_or_patch(self, env: Env) -> None:
+        await env.ready()
+        viewer = await env.c.sign_in("viewer")
+        assert (await env.req("GET", "/calendar", token=viewer)).status_code == 200
+        assert (await env.generate(token=viewer)).status_code == 403
+        assert (await env.patch({"timezone": "Europe/Berlin"}, token=viewer)).status_code == 403
+        assert await gen_jobs(env.c.engine) == []
+        assert (await env.brand_row())["timezone"] == "UTC"
+
+
+def early_may() -> tuple[date, str]:
+    tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    names = holidays.country_holidays("GB", years=[tomorrow.year, tomorrow.year + 1])
+    return min((d, n) for d, n in names.items() if "Early May" in n and d >= tomorrow)
+
+
+class TestFR_D6:
+    async def test_fr_d6_11_holiday_slot_cites_the_holiday(self, env: Env) -> None:
+        await env.ready("Europe/London", country="GB")
+        day, name = early_may()
+        job_id = (await env.generate(starts_on=day.isoformat(), weeks=1)).json()["job_id"]
+        registry, fake = registry_for(env.c.engine)
+        await env.run(registry)
+        assert (await job_row(env.c.engine, uuid.UUID(job_id)))["status"] == "succeeded"
+        got = (await env.req("GET", f"/calendar?from={day}&to={day + timedelta(days=7)}")).json()
+        on_day = [s for s in got["slots"] if s["starts_at"].startswith(day.isoformat())]
+        assert on_day
+        assert on_day[0]["cites"] == {"kind": "holiday", "label": name}
+        prompt = fake.calls[0]["prompt"]
+        data, _ = json.JSONDecoder().raw_decode(prompt[prompt.index("{") :])
+        entry = next(s for s in data["slots"] if s["date"] == day.isoformat())
+        assert entry["holiday"] == name
+
+    async def test_fr_d6_11_offer_index_cites_the_offer(self, env: Env) -> None:
+        await env.ready()
+        ideas = [
+            {"idea": f"Idea {i}", "why_now": "Now", "offer": 0 if i == 0 else None}
+            for i in range(16)
+        ]
+        await env.generate()
+        registry, _ = registry_for(env.c.engine, json.dumps({"ideas": ideas}))
+        await env.run(registry)
+        start = datetime.now(UTC).date()
+        got = (
+            await env.req("GET", f"/calendar?from={start}&to={start + timedelta(days=60)}")
+        ).json()
+        assert got["slots"][0]["cites"] == {"kind": "offer", "label": "Happy hour hand rolls"}
+        assert got["slots"][1]["cites"]["kind"] == "season"
+
+    async def test_fr_d6_11_offer_index_out_of_range_fails_the_job(self, env: Env) -> None:
+        await env.ready()
+        ideas = [{"idea": f"Idea {i}", "why_now": "Now", "offer": 5} for i in range(16)]
+        job_id = (await env.generate()).json()["job_id"]
+        registry, _ = registry_for(env.c.engine, json.dumps({"ideas": ideas}))
+        await env.run(registry)
+        row = await job_row(env.c.engine, uuid.UUID(job_id))
+        assert row["status"] in ("failed", "dead")
+        assert row["error"]["code"] == "provider_invalid_output"
+        assert await env.slots() == []
+
+
+class TestFR_H7:
+    async def test_fr_h7_6_patch_sets_clears_and_keeps(self, env: Env) -> None:
+        assert await env.brand_row() == {"timezone": "UTC", "country": None, "region": None}
+        r = await env.patch({"timezone": "Europe/Berlin", "country": "DE", "region": "BY"})
+        assert r.status_code == 200, r.text
+        assert r.json() == {
+            "id": str(env.brand_id),
+            "website_url": HOME,
+            "timezone": "Europe/Berlin",
+            "country": "DE",
+            "region": "BY",
+        }
+        assert await env.brand_row() == {
+            "timezone": "Europe/Berlin",
+            "country": "DE",
+            "region": "BY",
+        }
+        r = await env.patch({"country": "GB"})
+        assert r.status_code == 200, r.text
+        assert (r.json()["country"], r.json()["region"]) == ("GB", None)
+        assert r.json()["timezone"] == "Europe/Berlin"
+        assert (await env.patch({})).status_code == 200
+        assert (await env.brand_row())["country"] == "GB"
+        r = await env.patch({"country": None})
+        assert (r.json()["country"], r.json()["region"]) == (None, None)
+        assert await env.brand_row() == {
+            "timezone": "Europe/Berlin",
+            "country": None,
+            "region": None,
+        }
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"timezone": "Mars/Base"},
+            {"timezone": "europe/london"},
+            {"timezone": "UTC\u0000"},
+            {"timezone": None},
+            {"country": "gb"},
+            {"country": "GBR"},
+            {"country": "XX"},
+            {"region": "BY"},
+            {"country": "GB", "region": "ZZZ"},
+            {"surprise": 1},
+        ],
+    )
+    async def test_fr_h7_6_invalid_patch_is_422_and_changes_nothing(
+        self, body: dict[str, Any], env: Env
+    ) -> None:
+        assert (await env.patch({"timezone": "Europe/Berlin", "country": "DE"})).status_code == 200
+        before = await env.brand_row()
+        r = await env.client.patch(
+            env.url,
+            content=json.dumps(body),
+            headers={**as_(env.token), "content-type": "application/json"},
+        )
+        assert r.status_code == 422, r.text
+        assert r.json()["error"]["code"] == "validation_error"
+        assert await env.brand_row() == before
+
+    async def test_fr_h7_6_foreign_brand_is_404(self, env: Env) -> None:
+        async with other_workspace(env.c) as ws:
+            foreign = await make_brand(env.c.engine, ws, HOME)
+            r = await env.client.patch(
+                f"/v1/brands/{foreign}", json={"timezone": "Europe/Berlin"}, headers=as_(env.token)
+            )
+        assert r.status_code == 404
+        assert r.json()["error"]["code"] == "brand_not_found"
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "from=2027-01-10&to=2027-01-10",
+            "from=2027-01-10&to=2027-01-09",
+            "from=2027-01-10&to=2027-04-14",
+        ],
+    )
+    async def test_fr_h7_13_bad_range_is_422(self, query: str, env: Env) -> None:
+        r = await env.req("GET", f"/calendar?{query}")
+        assert r.status_code == 422
+        assert r.json()["error"]["code"] == "invalid_range"
+
+    async def test_fr_h7_13_new_brand_has_utc_and_no_slots(self, env: Env) -> None:
+        r = await env.req("GET", "/calendar")
+        assert r.status_code == 200, r.text
+        assert r.json() == {"brand_id": str(env.brand_id), "timezone": "UTC", "slots": []}
