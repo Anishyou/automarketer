@@ -366,13 +366,15 @@ BrandMark. It mounts the Tooltip provider and the Toast provider and viewport on
   visit and uploads each picked file ("Couldn't upload {name}" / "Add it later in Assets." on a
   failure). Right after a brand is created (either path) the wizard sends `PATCH /v1/brands/{id}`
   with the browser's timezone once; the answer's zone is the brand zone, and a failure leaves
-  `UTC` and shows nothing. Strategy loads the brand's strategy once the profile exists (the
-  no-website path waits for the `manual_profile` job): Skeletons while it loads, the "Couldn't load
+  `UTC` and shows nothing. Strategy loads the brand's strategy when the step is first reached (the
+  no-website path also waits for the `manual_profile` job), so pillars are suggested from the
+  profile as saved on the Profile step: Skeletons while it loads, the "Couldn't load
   the strategy" Banner with "Try again" when it fails, then `StrategyForm` with Badge "Proposed",
   the pillar suggestion Banners of the strategy screen below and no save action; the three pillar
-  errors of the strategy screen apply. Until the strategy has loaded the primary is "Skip for
-  now". "Continue" sends `PUT …/strategy` (a failure toasts "Couldn't save the strategy" / "Check
-  your connection and try again." and stays), then `POST …/calendar/generate` `{}`, and goes on
+  errors and limits of the strategy screen apply, and "Continue" with an error focuses the first
+  invalid field (or scrolls to the section's error). The form is locked while it saves. Until the
+  strategy has loaded the primary is "Skip for now". "Continue" sends `PUT …/strategy` (a failure
+  toasts the strategy screen's save failure and stays), then `POST …/calendar/generate` `{}`, and goes on
   even when that POST fails. Accounts is not available yet: its h1, then Banner "Not available
   yet" / "We're still building this step. Skip it for now; you can set it up later.", primary
   "Skip for now". First calendar: while the job runs, "Planning posts" with "{n} %" and a Progress
@@ -380,7 +382,9 @@ BrandMark. It mounts the Tooltip provider and the Toast provider and viewport on
   the zone's last part, `_` as spaces, and "time") and `CalendarPreview` from tomorrow in the
   brand zone (`GET …/calendar` 28 days); a failed job or POST shows Banner danger "Couldn't plan
   your first 4 weeks" / "Try again, or plan it later from the calendar." with "Try again" (plans
-  again); a skipped Strategy shows Banner "Nothing planned yet" / "Save your strategy, then plan
+  again). A plan that ends skipped (the strategy was saved again while it ran, for example after
+  Back and Continue) is planned again at once and shows "Planning posts" meanwhile; an earlier
+  plan never shows while a new one runs. A skipped Strategy shows Banner "Nothing planned yet" / "Save your strategy, then plan
   your calendar." The primary is the link "Go to calendar" to `/brands/{id}/calendar`. Photos has no shot list before sending (no API gives one) and the PIN
   line reads "We'll show the PIN once the link is sent. Share it with them separately."; the sent
   view shows the server's PIN and date. Errors on the email field: "Enter an email like
@@ -417,12 +421,18 @@ BrandMark. It mounts the Tooltip provider and the Toast provider and viewport on
   or try again." with "Try again". Three more pillar errors than the prototype: "Add at least 4
   pillars." under the Content pillars heading, "Each pillar needs its own name." on a pillar whose
   name repeats an earlier one (ignoring case and spaces), "Add an example angle." on a named pillar
-  with no angle. A failed save toasts "Couldn't save the strategy" / "Check your connection and
-  try again." and keeps the form.
+  with no angle. The form keeps to the API's limits: pillar names stop at 40 characters and angles
+  at 120, "Add angle" is disabled at 5 (Tooltip "Up to 5 angles"), and a mix value that isn't a
+  whole number from 0 to 100 shows "Use whole numbers from 0 to 100." The form is locked while it
+  saves. A failed save toasts "Couldn't save the strategy" with "Some of it is outside what we can
+  plan. Check each section and try again." for a 422, else "Check your connection and try
+  again.", and keeps the form.
 - `/brands/[id]/calendar` (in the shell, title "Calendar · AutoMarketer", no pill): the Calendar
   screen on the API, showing the planned slots (no posts exist yet), every date and time in the
-  brand zone from `GET …/calendar`. It opens on the Month view (the Week view starts on today's
-  week in the brand zone). The caption counts everything planned from today; each grid loads its
+  brand zone from `GET …/calendar`. It opens on the Month view on a desktop and on the Week view
+  below `lg` (month cells are too small for text cards); the Week view starts on today's week in
+  the brand zone. The caption counts everything planned from today through today + 28, the last
+  day a generation plans; each grid loads its
   own days, a Skeleton card per day with `aria-busy` while it loads; a failure (including a range
   too far ahead) shows Banner danger "Couldn't load the calendar" / "Check your connection and try
   again." with "Try again". Cards are text cards: the time and platform icon over the idea as
@@ -432,8 +442,9 @@ BrandMark. It mounts the Tooltip provider and the Toast provider and viewport on
   Moving is not available yet: cards don't drag, the hint reads "Open a post to see its idea.
   Moving posts isn't available yet.", and the Sheet's date field and "Move post" are disabled with
   the Tooltip "Moving posts isn't available yet". "Generate the next 4 weeks" follows its job:
-  "Planning the next 4 weeks" with "{n} %" and a Progress "Planning posts" (cards from tomorrow on
-  are Skeletons), then toasts "Next 4 weeks planned" / "{n} posts planned. Nothing is posted until
+  "Planning the next 4 weeks" with "{n} %" (a status region) and a Progress "Planning posts"
+  (cards from tomorrow on are Skeletons; when the button that started it is gone, focus moves to
+  the progress), then toasts "Next 4 weeks planned" / "{n} posts planned. Nothing is posted until
   you approve it.", "Your strategy changed while we planned" / "Generate again to plan with the
   new one." (a skipped plan), "Save your strategy first" / "We plan the calendar from your saved
   strategy." with "Go to strategy" (409), or "Couldn't plan the calendar" / "Try again, or come
