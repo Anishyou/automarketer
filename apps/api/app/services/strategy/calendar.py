@@ -57,6 +57,10 @@ WINDOWS: dict[Platform, str] = {
 }
 SOUTHERN = {"AR", "AU", "BR", "CL", "NZ", "PY", "UY", "ZA"}
 GAP = timedelta(hours=2)  # the least time between two slots of one platform
+# Date bounds: dateutil's bundled zones end in 2037, and dates near year 1 or 9999 overflow.
+MAX_LEAD = timedelta(days=365)  # the latest start after tomorrow
+EARLIEST = date(2000, 1, 1)  # the earliest date a calendar range may read
+MAX_AHEAD = timedelta(days=730)  # the latest end of a range after today
 
 CALENDAR_SYSTEM = (
     "You write the post ideas for a brand's content calendar. The user message holds the brand "
@@ -279,8 +283,8 @@ async def request(
     await brand_profile.get(db, workspace_id, brand_id)
     tomorrow = datetime.now(zone(timezone)).date() + timedelta(days=1)
     start = starts_on or tomorrow
-    if start < tomorrow:
-        raise AppError("invalid_start", 422, "The calendar can start tomorrow at the earliest.")
+    if not tomorrow <= start <= tomorrow + MAX_LEAD:
+        raise AppError("invalid_start", 422, "The calendar starts from tomorrow to a year ahead.")
     pending = await db.scalar(
         select(Job)
         .where(
@@ -415,8 +419,13 @@ async def list_slots(
     tz = zone(timezone)
     today = datetime.now(tz).date()
     start, end = from_ or today, to or today + timedelta(days=28)
-    if not start < end <= start + timedelta(days=92):
-        raise AppError("invalid_range", 422, "to must be after from, and at most 92 days after it.")
+    # Comparisons and a difference only, so far dates cannot overflow.
+    if not (EARLIEST <= start < end <= today + MAX_AHEAD and (end - start).days <= 92):
+        raise AppError(
+            "invalid_range",
+            422,
+            "to must be after from and at most 92 days after it, from 2000 to 2 years ahead.",
+        )
     rows = await db.scalars(
         select(CalendarSlot).where(
             CalendarSlot.workspace_id == workspace_id,

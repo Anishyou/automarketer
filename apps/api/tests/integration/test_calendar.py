@@ -220,6 +220,18 @@ class TestFR_D3:
         assert r.json()["error"]["code"] == "invalid_start"
         assert await gen_jobs(env.c.engine) == []
 
+    @pytest.mark.parametrize("days", [366, None])
+    async def test_fr_d3_9_far_start_is_invalid_start(self, days: int | None, env: Env) -> None:
+        await env.ready()
+        tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+        start = date(9999, 12, 28) if days is None else tomorrow + timedelta(days=days)
+        r = await env.generate(starts_on=start.isoformat())
+        assert r.status_code == 422
+        assert r.json()["error"]["code"] == "invalid_start"
+        assert await gen_jobs(env.c.engine) == []
+        r = await env.generate(starts_on=(tomorrow + timedelta(days=365)).isoformat())
+        assert r.status_code == 202, r.text
+
     @pytest.mark.parametrize("body", [{"weeks": 0}, {"weeks": 9}, {"surprise": 1}])
     async def test_fr_d3_9_bad_body_is_validation_error(
         self, body: dict[str, Any], env: Env
@@ -583,6 +595,9 @@ class TestFR_H7:
             "from=2027-01-10&to=2027-01-10",
             "from=2027-01-10&to=2027-01-09",
             "from=2027-01-10&to=2027-04-14",
+            "from=9999-12-01&to=9999-12-02",
+            "from=0001-01-01&to=0001-01-02",
+            "from=1999-12-31&to=2000-01-02",
         ],
     )
     async def test_fr_h7_13_bad_range_is_422(self, query: str, env: Env) -> None:
