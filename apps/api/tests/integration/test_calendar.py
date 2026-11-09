@@ -375,6 +375,24 @@ class TestFR_D3:
         assert {s["pillar"] for s in second} >= {"Old", "Later"}
         assert len(await gen_jobs(env.c.engine)) == 2
 
+    async def test_fr_d3_12f_next_window_does_not_repeat_the_previous_day_pillar(
+        self, env: Env
+    ) -> None:
+        await env.ready()
+        six = [{"name": f"P{i}", "angles": ["a"]} for i in range(6)]
+        daily = {"per_week": 7, "auto": True, "days": [], "time": "18:00"}
+        await env.save_strategy(pillars=six, cadence={"instagram": daily})
+        start = next_monday()
+        registry, _ = registry_for(env.c.engine)
+        for week in range(2):
+            day = (start + timedelta(days=7 * week)).isoformat()
+            assert (await env.generate(starts_on=day, weeks=1)).status_code == 202
+            await env.run(registry)
+        got = await env.slots()
+        assert len(got) == 14
+        pillars = [s["pillar"] for s in got]  # one slot a day, in date order
+        assert all(a != b for a, b in zip(pillars, pillars[1:], strict=False))
+
     async def test_fr_d3_12c_strategy_saved_during_the_call_is_skipped(self, env: Env) -> None:
         await env.ready()
         registry, _ = registry_for(env.c.engine)

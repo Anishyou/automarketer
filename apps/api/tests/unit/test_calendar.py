@@ -123,6 +123,23 @@ class TestFR_D3:
         assert len(by_day) == 14
         assert all(len(v) == len(set(v)) for v in by_day.values())
 
+    def test_fr_d3_1_no_pillar_repeat_across_a_window_boundary(self) -> None:
+        f = fields({"instagram": auto(7)})
+        alone = plan(f, MON, 1)
+        assert (alone[0].pillar, alone[-1].pillar) == ("P0", "P2")
+        before, after = MON - timedelta(days=1), MON + timedelta(days=7)
+        seeded = cal().plan(
+            f,
+            MON,
+            1,
+            timezone="Europe/London",
+            country=None,
+            region=None,
+            nearby=[(before, "P0"), (after, "P2")],
+        )
+        assert seeded[0].pillar != "P0"
+        assert seeded[-1].pillar != "P2"
+
     def test_fr_d3_7_output_model_is_strict_and_canned_validates(self) -> None:
         from openai.lib._pydantic import to_strict_json_schema
 

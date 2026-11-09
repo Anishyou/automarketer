@@ -6,6 +6,7 @@ times become UTC through dateutil's bundled tzdata, so every OS plans the same s
 import json
 import uuid
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Annotated, Any, Literal, NamedTuple, get_args
@@ -15,7 +16,7 @@ import structlog
 from dateutil.tz import resolve_imaginary
 from dateutil.zoneinfo import get_zonefile_instance
 from pydantic import BaseModel, ConfigDict, Field, create_model
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.api.validation import CONTROL_CHARS
@@ -148,8 +149,11 @@ def plan(
     timezone: str,
     country: str | None,
     region: str | None,
+    nearby: Iterable[tuple[date, str]] = (),
 ) -> list[PlannedSlot]:
     """The slots of `weeks` 7-day blocks from `starts_on`, by local date then Platform order.
+    `nearby` holds the (local date, pillar) of kept slots next to the window, so a pillar never
+    repeats on consecutive days across a window boundary.
     Deterministic: the same inputs give the same plan. `fields` needs pillars (a saved one has)."""
     drafts: list[_Draft] = []
     for b in range(weeks):
@@ -198,6 +202,8 @@ def plan(
     pillars = [p.name for p in fields.pillars]
     pillar_used: Counter[str] = Counter()
     pillar_days: defaultdict[date, set[str]] = defaultdict(set)
+    for day, name in nearby:
+        pillar_days[day].add(name)
     shares: dict[Format, int] = {
         "image": fields.mix.images,
         "carousel": fields.mix.carousels,
@@ -207,9 +213,11 @@ def plan(
     k = 0
     out: list[PlannedSlot] = []
     for s in drafts:
-        same, previous = pillar_days[s.day], pillar_days[s.day - timedelta(days=1)]
+        same = pillar_days[s.day]
+        # The next day only holds pillars when it is a kept slot's day after the window.
+        around = pillar_days[s.day - timedelta(days=1)] | pillar_days[s.day + timedelta(days=1)]
         pool = (
-            [p for p in pillars if p not in same and p not in previous]
+            [p for p in pillars if p not in same and p not in around]
             or [p for p in pillars if p not in same]
             or pillars
         )
@@ -345,8 +353,33 @@ async def generate(
             )
         ).one()
         timezone, country, region = brand.timezone, brand.country, brand.region
+        tz = zone(timezone)
+        end = starts_on + timedelta(days=7 * weeks)
+        # Kept slots on the local day before and the local day after the window (FR-D3 pillars).
+        at = CalendarSlot.starts_at
+        near = await db.execute(
+            select(CalendarSlot.starts_at, CalendarSlot.pillar).where(
+                CalendarSlot.workspace_id == workspace_id,
+                CalendarSlot.brand_id == brand_id,
+                or_(
+                    (at >= to_utc(starts_on - timedelta(days=1), "00:00", tz))
+                    & (at < to_utc(starts_on, "00:00", tz)),
+                    (at >= to_utc(end, "00:00", tz))
+                    & (at < to_utc(end + timedelta(days=1), "00:00", tz)),
+                ),
+            )
+        )
+        nearby = [(t.astimezone(tz).date(), pillar) for t, pillar in near]
     profile = BrandProfile.model_validate(current.fields)
-    slots = plan(fields, starts_on, weeks, timezone=timezone, country=country, region=region)
+    slots = plan(
+        fields,
+        starts_on,
+        weeks,
+        timezone=timezone,
+        country=country,
+        region=region,
+        nearby=nearby,
+    )
     await ctx.raise_if_cancelled()
     out = await registry.structured(
         ideas_model(len(slots)),
@@ -360,11 +393,7 @@ async def generate(
     await ctx.raise_if_cancelled()
     cites = [_cite(s, idea, profile.offers.value) for s, idea in zip(slots, out.ideas, strict=True)]
 
-    tz = zone(timezone)
-    window = (
-        to_utc(starts_on, "00:00", tz),
-        to_utc(starts_on + timedelta(days=7 * weeks), "00:00", tz),
-    )
+    window = (to_utc(starts_on, "00:00", tz), to_utc(end, "00:00", tz))
     mine = (CalendarSlot.workspace_id == workspace_id, CalendarSlot.brand_id == brand_id)
     async with AsyncSession(engine) as db:
         await brand_profile._lock_brand(db, workspace_id, brand_id)
