@@ -15,6 +15,10 @@ class Brand(WorkspaceScoped, Base):
     __tablename__ = "brands"
 
     website_url: Mapped[str | None] = mapped_column(String(2048))  # NULL for manual brands (FR-B7)
+    # Calendar slots are planned in this IANA zone (FR-H7), with the country's holidays (FR-D6).
+    timezone: Mapped[str] = mapped_column(String(64), server_default=text("'UTC'"))
+    country: Mapped[str | None] = mapped_column(String(2))  # ISO 3166-1 alpha-2
+    region: Mapped[str | None] = mapped_column(String(32))  # a holidays subdivision of country
 
 
 class CrawlPage(WorkspaceScoped, Base):

@@ -1,9 +1,12 @@
 """POST /v1/workspaces/{workspace_id}/brands: a brand from a website URL (FR-B1), and
-/brands/manual: a brand without one (FR-B7)."""
+/brands/manual: a brand without one (FR-B7). PATCH /v1/brands/{brand_id}: its time zone (FR-H7)
+and the country and region whose holidays its calendar uses (FR-D6)."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Self
 
+import holidays
+from dateutil.zoneinfo import get_zonefile_instance
 from fastapi import APIRouter, Depends
 from pydantic import (
     AfterValidator,
@@ -12,8 +15,11 @@ from pydantic import (
     HttpUrl,
     StringConstraints,
     UrlConstraints,
+    model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
+from app.api.brand_profile import BrandAccess, brand_access
 from app.api.deps import Db, authorize
 from app.api.validation import CONTROL, TEXT_CONTROL, refuse
 from app.core.permissions import Permission
@@ -23,6 +29,7 @@ router = APIRouter(
     prefix="/v1/workspaces",
     dependencies=[Depends(authorize(read=Permission.view, write=Permission.edit))],
 )
+brand_router = APIRouter(prefix="/v1/brands", dependencies=[Depends(brand_access)])
 
 
 def _fits_column(url: HttpUrl) -> HttpUrl:
@@ -56,6 +63,51 @@ class BrandManualIn(BaseModel):
     vertical: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 
 
+def _zone_name(name: str) -> str:
+    if name not in get_zonefile_instance().zones:
+        raise ValueError("must be an IANA time zone name, such as Europe/London")
+    return name
+
+
+def _holiday_country(code: str) -> str:
+    if code not in holidays.list_supported_countries():
+        raise ValueError("must be a country with a public holiday calendar")
+    return code
+
+
+class BrandSettingsIn(BaseModel):
+    """Every key is optional. country and region are set together: country alone clears the
+    region, and country null clears both."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    timezone: Annotated[str, AfterValidator(_zone_name)] | SkipJsonSchema[None] = None
+    country: (
+        Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$"), AfterValidator(_holiday_country)]
+        | None
+    ) = None
+    region: str | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if "timezone" in self.model_fields_set and self.timezone is None:
+            raise ValueError("timezone must not be null")
+        if "region" in self.model_fields_set and "country" not in self.model_fields_set:
+            raise ValueError("region needs country")
+        regions = holidays.list_supported_countries().get(self.country or "", [])
+        if self.region is not None and self.region not in regions:
+            raise ValueError("region must be a subdivision of country")
+        return self
+
+
+class BrandOut(BaseModel):
+    id: uuid.UUID
+    website_url: str | None
+    timezone: str
+    country: str | None
+    region: str | None
+
+
 class BrandCreatedOut(BaseModel):
     brand_id: uuid.UUID
     job_id: uuid.UUID
@@ -73,3 +125,14 @@ async def create_manual_brand(
 ) -> BrandCreatedOut:
     brand, job = await brands.create_manual(db, workspace_id, **body.model_dump())
     return BrandCreatedOut(brand_id=brand.id, job_id=job.id)
+
+
+@brand_router.patch("/{brand_id}")
+async def update_brand(
+    brand_id: uuid.UUID, body: BrandSettingsIn, db: Db, member: BrandAccess
+) -> BrandOut:
+    changes = body.model_dump(exclude_unset=True)
+    if "country" in changes:
+        changes.setdefault("region", None)
+    brand = await brands.update_settings(db, member.workspace_id, brand_id, changes)
+    return BrandOut.model_validate(brand, from_attributes=True)
