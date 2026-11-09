@@ -16,7 +16,7 @@ import structlog
 from dateutil.tz import resolve_imaginary
 from dateutil.zoneinfo import get_zonefile_instance
 from pydantic import BaseModel, ConfigDict, Field, create_model
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.api.validation import CONTROL_CHARS
@@ -24,6 +24,7 @@ from app.core.errors import AppError
 from app.domain.brands import Brand, BrandProfile, Offer
 from app.domain.calendar import CalendarSlot
 from app.domain.jobs import Job, JobStatus
+from app.domain.posts import Post
 from app.domain.strategy import Day, Platform, Strategy, StrategyFields
 from app.providers.registry import ProviderRegistry
 from app.services import brand_profile
@@ -57,6 +58,7 @@ WINDOWS: dict[Platform, str] = {
     "linkedin": "08:30",
 }
 SOUTHERN = {"AR", "AU", "BR", "CL", "NZ", "PY", "UY", "ZA"}
+HAS_POST = exists().where(Post.slot_id == CalendarSlot.id)
 GAP = timedelta(hours=2)  # the least time between two slots of one platform
 # Date bounds: dateutil's bundled zones end in 2037, and dates near year 1 or 9999 overflow.
 MAX_LEAD = timedelta(days=365)  # the latest start after tomorrow
@@ -214,7 +216,8 @@ def plan(
     out: list[PlannedSlot] = []
     for s in drafts:
         same = pillar_days[s.day]
-        # The next day only holds pillars when it is a kept slot's day after the window.
+        # The next day only holds pillars when it has a kept slot: after the window, or one with a
+        # post inside it.
         around = pillar_days[s.day - timedelta(days=1)] | pillar_days[s.day + timedelta(days=1)]
         pool = (
             [p for p in pillars if p not in same and p not in around]
@@ -336,7 +339,7 @@ async def generate(
     ctx: JobContext,
 ) -> dict[str, Any]:
     """FR-D3: plans the window, asks the LLM for the ideas, then replaces the brand's slots in the
-    window. A strategy saved again while the job ran wins: nothing is written."""
+    window that have no post. A strategy saved again while the job ran wins: nothing is written."""
     async with AsyncSession(engine) as db:
         done = await db.scalar(
             select(func.count()).select_from(CalendarSlot).where(CalendarSlot.job_id == job_id)
@@ -355,7 +358,8 @@ async def generate(
         timezone, country, region = brand.timezone, brand.country, brand.region
         tz = zone(timezone)
         end = starts_on + timedelta(days=7 * weeks)
-        # Kept slots on the local day before and the local day after the window (FR-D3 pillars).
+        # Kept slots on the local day before and the local day after the window, and the ones in
+        # it that have a post (FR-D3 pillars).
         at = CalendarSlot.starts_at
         near = await db.execute(
             select(CalendarSlot.starts_at, CalendarSlot.pillar).where(
@@ -366,6 +370,9 @@ async def generate(
                     & (at < to_utc(starts_on, "00:00", tz)),
                     (at >= to_utc(end, "00:00", tz))
                     & (at < to_utc(end + timedelta(days=1), "00:00", tz)),
+                    (at >= to_utc(starts_on, "00:00", tz))
+                    & (at < to_utc(end, "00:00", tz))
+                    & HAS_POST,
                 ),
             )
         )
@@ -402,7 +409,10 @@ async def generate(
             return {"outcome": "skipped"}  # saved again while the job ran
         await db.execute(
             delete(CalendarSlot).where(
-                *mine, CalendarSlot.starts_at >= window[0], CalendarSlot.starts_at < window[1]
+                *mine,
+                CalendarSlot.starts_at >= window[0],
+                CalendarSlot.starts_at < window[1],
+                ~HAS_POST,  # a slot with a post stays, with its post (FR-E1)
             )
         )
         kept = (

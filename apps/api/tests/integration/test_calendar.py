@@ -659,7 +659,7 @@ class TestFR_E1:
 
         kept = slot("instagram", start + timedelta(days=1), 18, "P0")
         stray = slot("linkedin", start + timedelta(days=2), 10, "Stray")
-        async with AsyncSession(env.c.engine) as s:
+        async with AsyncSession(env.c.engine, expire_on_commit=False) as s:
             s.add_all([kept, stray])
             await s.flush()
             s.add(
