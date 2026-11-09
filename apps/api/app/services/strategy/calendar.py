@@ -117,6 +117,11 @@ def ideas_model(n: int) -> type[CalendarIdeas]:
     return create_model("CalendarIdeas", __base__=CalendarIdeas, ideas=(ideas, ...))
 
 
+def now() -> datetime:
+    """The current time; tests replace it to pin "today" in a brand's zone."""
+    return datetime.now(UTC)
+
+
 def zone(name: str) -> tzinfo:
     tz: tzinfo = get_zonefile_instance().zones[name]
     return tz
@@ -281,7 +286,7 @@ async def request(
     ).scalar_one()
     await _saved_strategy(db, workspace_id, brand_id)
     await brand_profile.get(db, workspace_id, brand_id)
-    tomorrow = datetime.now(zone(timezone)).date() + timedelta(days=1)
+    tomorrow = now().astimezone(zone(timezone)).date() + timedelta(days=1)
     start = starts_on or tomorrow
     if not tomorrow <= start <= tomorrow + MAX_LEAD:
         raise AppError("invalid_start", 422, "The calendar starts from tomorrow to a year ahead.")
@@ -417,7 +422,7 @@ async def list_slots(
         )
     ).scalar_one()
     tz = zone(timezone)
-    today = datetime.now(tz).date()
+    today = now().astimezone(tz).date()
     start, end = from_ or today, to or today + timedelta(days=28)
     # Comparisons and a difference only, so far dates cannot overflow.
     if not (EARLIEST <= start < end <= today + MAX_AHEAD and (end - start).days <= 92):

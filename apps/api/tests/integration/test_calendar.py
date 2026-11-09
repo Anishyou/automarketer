@@ -2,7 +2,7 @@ import importlib
 import json
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from typing import Any
 
@@ -173,10 +173,15 @@ class TestFR_D3:
         assert (await env.generate()).json()["job_id"] != b["job_id"]
         assert len(await gen_jobs(env.c.engine)) == 2
 
-    async def test_fr_d3_8_default_start_is_tomorrow_in_the_brand_zone(self, env: Env) -> None:
+    async def test_fr_d3_8_default_start_is_tomorrow_in_the_brand_zone(
+        self, env: Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         await env.ready("Pacific/Kiritimati")
-        zone = get_zonefile_instance().get("Pacific/Kiritimati")
-        tomorrow = datetime.now(zone).date() + timedelta(days=1)
+        # At 12:00 UTC it is already the next day in Kiritimati (UTC+14), so the brand's tomorrow
+        # is two UTC days ahead and a UTC-based start would differ.
+        today = datetime.now(UTC).date()
+        monkeypatch.setattr(cal(), "now", lambda: datetime.combine(today, time(12), UTC))
+        tomorrow = today + timedelta(days=2)
         r = await env.generate()
         assert r.status_code == 202, r.text
         row = await job_row(env.c.engine, uuid.UUID(r.json()["job_id"]))
