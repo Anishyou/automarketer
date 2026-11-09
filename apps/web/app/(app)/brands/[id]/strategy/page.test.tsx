@@ -238,7 +238,12 @@ describe("FR-M1 real strategy page", () => {
     const last = names.length - 1;
     setPillarName(0, "Offers");
     setPillarName(1, " offers ");
+    // Only pillar 1 repeats a name, and the new pillar gets an angle, so each error shows once.
+    setPillarName(2, "Events");
     setPillarName(last, "Extra");
+    fireEvent.change(screen.getAllByLabelText("Example angle")[last], {
+      target: { value: "Extra idea" },
+    });
     click("Save strategy");
     expect(await screen.findByText("Each pillar needs its own name.")).toBeVisible();
     // A named pillar with only blank angles.
