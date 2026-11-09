@@ -117,7 +117,11 @@ export type Strategy = {
   savedAt: string | null;
 };
 
+// While pillars are suggested (FR-D2): the job's progress; "failed" once it or its request failed.
+export type PillarSuggestion = { progress: number } | "failed" | null;
+
 export type CalendarSlot = {
+  id?: string; // the API slot's id, the React key where present
   brandId: string;
   at: string;
   platform: Platform;

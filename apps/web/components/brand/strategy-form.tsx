@@ -58,6 +58,7 @@ const newCadence: Cadence = { perWeek: 2, auto: true, days: [], time: "18:00" };
 export type StrategyErrors = {
   platforms?: string;
   days?: Partial<Record<Platform, string>>;
+  fewPillars?: string;
   pillars?: (string | undefined)[];
   languages?: string;
   mix?: string;
@@ -72,10 +73,21 @@ export function strategyErrors(s: Strategy): StrategyErrors {
       .filter(([, c]) => !c.auto && c.days.length === 0)
       .map(([p]) => [p, "Pick at least one day."]),
   );
-  const pillars = s.pillars.map((p) => (p.name.trim() ? undefined : "Name this pillar."));
+  // Close to the API's casefold: upper first so "ß" and "SS" meet.
+  const key = (name: string) => name.trim().toUpperCase().toLowerCase();
+  const pillars = s.pillars.map((p, i) =>
+    !p.name.trim()
+      ? "Name this pillar."
+      : s.pillars.slice(0, i).some((q) => key(q.name) === key(p.name))
+        ? "Each pillar needs its own name."
+        : p.angles.some((a) => a.trim())
+          ? undefined
+          : "Add an example angle.",
+  );
   const total = mixTotal(s);
   return {
     platforms: chosen.length ? undefined : "Pick at least one platform.",
+    fewPillars: s.pillars.length >= 4 ? undefined : "Add at least 4 pillars.",
     days: Object.keys(days).length ? days : undefined,
     pillars: pillars.some(Boolean) ? pillars : undefined,
     languages: s.languages.some((l) => l.on) ? undefined : "Pick at least one language.",
@@ -301,6 +313,7 @@ export function StrategyForm({
             </Button>
           </DisabledReason>
         </div>
+        {errors.fewPillars && <FieldError>{errors.fewPillars}</FieldError>}
         <div className="grid gap-4 md:grid-cols-2">
           {value.pillars.map((pillar, i) => (
             <Card key={i} className="gap-3 p-4 lg:p-4">
