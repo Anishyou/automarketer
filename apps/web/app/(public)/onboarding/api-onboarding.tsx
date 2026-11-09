@@ -2,14 +2,19 @@
 
 import * as React from "react";
 import { format } from "date-fns";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { addDays } from "@/components/brand/calendar-screen";
+import { saveFailed } from "@/components/brand/strategy-screen";
 import {
   OnboardingWizard,
   type WizardAsk,
   type WizardBusiness,
+  type WizardCalendar,
   type WizardCrawl,
   type WizardFailure,
   type WizardPath,
+  type WizardStrategy,
 } from "@/components/brand/onboarding-wizard";
 import { photoRequestError, type SentRequest } from "@/components/brand/photo-request-form";
 import type { ProfileFields } from "@/components/brand/types";
@@ -19,6 +24,7 @@ import { useToast } from "@/components/ui/toast";
 import { api, ApiError, isUnauthenticated } from "@/lib/api/client";
 import { jobQuery, useJob } from "@/lib/api/jobs";
 import { toFields, toPatch } from "@/lib/api/profile";
+import { NEXT_4_WEEKS, toSlot, useStrategy } from "@/lib/api/strategy";
 import { upload } from "@/lib/api/upload";
 
 // Crawl failure codes by the failure block they show; any other code is "other".
@@ -51,8 +57,97 @@ const SOMETHING_WRONG = {
 
 type Run = { url: string; brandId: string; jobId: string };
 
+const FINISHED = ["succeeded", "dead", "cancelled"];
+const BROWSER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+// One path's Strategy and First calendar. The strategy loads once the step is reached and the
+// brand has a profile; saving it starts the first calendar's generation, shown from tomorrow in
+// the brand's zone.
+function usePlan(brandId: string | null, ready: boolean, zone: string) {
+  const { show: toast } = useToast();
+  const [opened, setOpened] = React.useState(false);
+  const strategy = useStrategy(ready && opened ? brandId : null);
+  const [gen, setGen] = React.useState<string | null>(null); // the job, or "failed" (the POST)
+  const job = useJob(gen && gen !== "failed" ? gen : null);
+  const status = job.data?.status;
+  // Saved again while it planned (a second Continue gets the running job back): plan again.
+  const skipped =
+    status === "succeeded" &&
+    (job.data?.result as { outcome?: string } | null)?.outcome === "skipped";
+  const from = addDays(formatInTimeZone(Date.now(), zone, "yyyy-MM-dd"), 1);
+  const to = addDays(from, 28);
+  const calendar = useQuery({
+    // Per job, so an earlier plan never shows while a new one runs.
+    queryKey: ["calendar", brandId, from, to, gen],
+    enabled: status === "succeeded" && !skipped,
+    retry: false,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/v1/brands/{brand_id}/calendar", {
+        params: { path: { brand_id: brandId! }, query: { from, to } },
+      });
+      if (!data) throw new ApiError(response.status, error);
+      return data;
+    },
+  });
+
+  const generate = React.useCallback(async () => {
+    setGen(null);
+    try {
+      const { data } = await api.POST("/v1/brands/{brand_id}/calendar/generate", {
+        params: { path: { brand_id: brandId! } },
+        body: NEXT_4_WEEKS,
+      });
+      if (data) return setGen(data.job_id);
+    } catch {}
+    setGen("failed");
+  }, [brandId]);
+
+  const replanned = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!skipped || !gen || replanned.current === gen) return;
+    replanned.current = gen;
+    void generate();
+  }, [skipped, gen, generate]);
+
+  const step: WizardStrategy = {
+    onOpen: () => setOpened(true),
+    load: strategy.load,
+    value: strategy.value,
+    onChange: strategy.setValue,
+    onRetry: strategy.reload,
+    suggestion: strategy.suggestion,
+    onSuggest: strategy.suggest,
+    save: async (value) => {
+      const outcome = await strategy.save(value);
+      if (outcome !== "saved") {
+        toast(saveFailed(outcome));
+        return false;
+      }
+      await generate(); // a failed generate still moves on: the first calendar offers a retry
+      return true;
+    },
+  };
+  const first: WizardCalendar =
+    gen === null
+      ? { state: "none" }
+      : gen === "failed" || (status !== "succeeded" && FINISHED.includes(status ?? ""))
+        ? { state: "failed", onRetry: generate }
+        : calendar.isError
+          ? { state: "failed", onRetry: () => void calendar.refetch() }
+          : calendar.data
+            ? {
+                state: "ready",
+                slots: calendar.data.slots.map((s) => toSlot(s, brandId!)),
+                timezone: zone,
+                start: fromZonedTime(from, zone).toISOString(),
+              }
+            : { state: "planning", progress: skipped ? 0 : (job.data?.progress ?? 0) };
+  return { step, first };
+}
+
 // The onboarding wizard on the API (FR-M1): POST a brand from the address, poll its crawl job
-// (FR-K2), then the profile it made. Strategy, accounts and the first calendar have no API yet.
+// (FR-K2), then the profile it made; set the brand's zone to the browser's (FR-H7); load, save
+// and plan the strategy (FR-D1, FR-D4). Accounts have no API yet.
 export function ApiOnboarding() {
   const { show: toast } = useToast();
   const queryClient = useQueryClient();
@@ -66,6 +161,8 @@ export function ApiOnboarding() {
   });
   const [run, setRun] = React.useState<Run | null>(null);
   const [manual, setManual] = React.useState<string | null>(null); // the no-website brand
+  const [manualJob, setManualJob] = React.useState<string | null>(null);
+  const [zones, setZones] = React.useState<Record<string, string>>({});
   const uploaded = React.useRef(new WeakSet<File>());
   const job = useJob(run?.jobId ?? null);
   const succeeded = job.data?.status === "succeeded";
@@ -81,6 +178,11 @@ export function ApiOnboarding() {
     },
   });
   const fields = React.useMemo(() => profile.data && toFields(profile.data), [profile.data]);
+  // The no-website brand's profile exists once its manual_profile job finished.
+  const manualStatus = useJob(manualJob).data?.status;
+  const zoneOf = (brandId: string | null) => (brandId && zones[brandId]) || "UTC";
+  const website = usePlan(run?.brandId ?? null, Boolean(fields), zoneOf(run?.brandId ?? null));
+  const none = usePlan(manual, FINISHED.includes(manualStatus ?? ""), zoneOf(manual));
 
   if (me.isError && !isUnauthenticated(me.error)) {
     return (
@@ -106,6 +208,17 @@ export function ApiOnboarding() {
     );
   }
   const workspace = me.data.memberships[0].workspace_id;
+
+  // A new brand plans in the browser's zone (FR-H7); when that fails it stays in UTC.
+  const setZone = async (brandId: string) => {
+    try {
+      const { data } = await api.PATCH("/v1/brands/{brand_id}", {
+        params: { path: { brand_id: brandId } },
+        body: { timezone: BROWSER_ZONE },
+      });
+      if (data) setZones((z) => ({ ...z, [brandId]: data.timezone }));
+    } catch {}
+  };
 
   const status = job.data?.status;
   const code = (job.data?.error as { code?: string } | null)?.code;
@@ -140,6 +253,7 @@ export function ApiOnboarding() {
         body: { url: `https://${address}` },
       });
       if (data) {
+        void setZone(data.brand_id);
         // The Reading step opens on the job's first answer, not on an empty bar.
         await queryClient.prefetchQuery(jobQuery(data.job_id));
         setRun({ url: address, brandId: data.brand_id, jobId: data.job_id });
@@ -182,6 +296,8 @@ export function ApiOnboarding() {
       });
       if (data) {
         queryClient.setQueryData(["profile", run!.brandId], data);
+        // The proposed strategy follows the profile.
+        void queryClient.invalidateQueries({ queryKey: ["strategy", run!.brandId] });
         return true;
       }
     } catch {}
@@ -208,12 +324,14 @@ export function ApiOnboarding() {
           },
         });
         brandId = data?.brand_id ?? null;
+        setManualJob(data?.job_id ?? null);
       } catch {}
       if (!brandId) {
         toast(SOMETHING_WRONG);
         return false;
       }
       setManual(brandId);
+      void setZone(brandId);
     }
     for (const f of business.files) {
       if (uploaded.current.has(f.file)) continue;
@@ -264,9 +382,9 @@ export function ApiOnboarding() {
     }
   };
 
-  const toProfile = (brandId: string | null | undefined) => ({
-    label: "Go to brand profile",
-    href: `/brands/${brandId}/profile`,
+  const toCalendar = (brandId: string | null | undefined) => ({
+    label: "Go to calendar",
+    href: `/brands/${brandId}/calendar`,
   });
 
   return (
@@ -279,7 +397,9 @@ export function ApiOnboarding() {
       saveBusiness={saveBusiness}
       photos={{ website: NO_PHOTOS, none: NO_PHOTOS }}
       sendPhotos={sendPhotos}
-      finish={{ website: toProfile(run?.brandId), none: toProfile(manual) }}
+      strategySteps={{ website: website.step, none: none.step }}
+      firstCalendars={{ website: website.first, none: none.first }}
+      finish={{ website: toCalendar(run?.brandId), none: toCalendar(manual) }}
       basePath=""
       hideLogo
     />

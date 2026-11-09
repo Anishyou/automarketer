@@ -126,6 +126,12 @@ make build       # docker build api + next build
   `GET /v1/jobs/{job_id}` polled every second until the job finishes (FR-K2; `jobQuery` to
   prefetch); `apps/web/lib/api/profile.ts` — `toFields`/`toPatch` between the API profile and the
   view's `ProfileFields`
+- `apps/web/app/(app)/brands/[id]/strategy/` — the strategy page (`StrategyScreen`);
+  `apps/web/app/(app)/brands/[id]/calendar/` — the calendar (`CalendarScreen`: slots as text cards in
+  the brand zone from `GET …/calendar`, generation through its job, no moving);
+  `apps/web/lib/api/strategy.ts` — `toStrategy`/`toStrategyIn`/`toSlot` between the API and the view
+  types, `useStrategy` (load, edits, one pillar suggestion per visit, PUT) shared by the strategy page
+  and the onboarding wizard, `useBrandHeader` (masthead from the profile)
 
 - `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope

@@ -53,11 +53,16 @@ const mixes = [
   { key: "carousels", label: "Carousels", fill: "bg-chart-2" },
   { key: "videos", label: "Videos", fill: "bg-chart-4" },
 ] as const;
+// The API's limits: names and angles are capped by the inputs, 5 angles by Add angle.
+const NAME_MAX = 40;
+const ANGLE_MAX = 120;
+const ANGLES_MAX = 5;
 const newCadence: Cadence = { perWeek: 2, auto: true, days: [], time: "18:00" };
 
 export type StrategyErrors = {
   platforms?: string;
   days?: Partial<Record<Platform, string>>;
+  fewPillars?: string;
   pillars?: (string | undefined)[];
   languages?: string;
   mix?: string;
@@ -72,14 +77,29 @@ export function strategyErrors(s: Strategy): StrategyErrors {
       .filter(([, c]) => !c.auto && c.days.length === 0)
       .map(([p]) => [p, "Pick at least one day."]),
   );
-  const pillars = s.pillars.map((p) => (p.name.trim() ? undefined : "Name this pillar."));
+  // Close to the API's casefold: upper first so "ß" and "SS" meet.
+  const key = (name: string) => name.trim().toUpperCase().toLowerCase();
+  const pillars = s.pillars.map((p, i) =>
+    !p.name.trim()
+      ? "Name this pillar."
+      : s.pillars.slice(0, i).some((q) => key(q.name) === key(p.name))
+        ? "Each pillar needs its own name."
+        : p.angles.some((a) => a.trim())
+          ? undefined
+          : "Add an example angle.",
+  );
   const total = mixTotal(s);
   return {
     platforms: chosen.length ? undefined : "Pick at least one platform.",
+    fewPillars: s.pillars.length >= 4 ? undefined : "Add at least 4 pillars.",
     days: Object.keys(days).length ? days : undefined,
     pillars: pillars.some(Boolean) ? pillars : undefined,
     languages: s.languages.some((l) => l.on) ? undefined : "Pick at least one language.",
-    mix: total === 100 ? undefined : `Make the mix add up to 100 %. It's ${total} % now.`,
+    mix: Object.values(s.mix).some((n) => !Number.isInteger(n) || n < 0 || n > 100)
+      ? "Use whole numbers from 0 to 100."
+      : total === 100
+        ? undefined
+        : `Make the mix add up to 100 %. It's ${total} % now.`,
   };
 }
 export const hasStrategyErrors = (e: StrategyErrors) => Object.values(e).some(Boolean);
@@ -301,6 +321,7 @@ export function StrategyForm({
             </Button>
           </DisabledReason>
         </div>
+        {errors.fewPillars && <FieldError>{errors.fewPillars}</FieldError>}
         <div className="grid gap-4 md:grid-cols-2">
           {value.pillars.map((pillar, i) => (
             <Card key={i} className="gap-3 p-4 lg:p-4">
@@ -310,6 +331,7 @@ export function StrategyForm({
                   <Input
                     id={`${id}-pillar-${i}`}
                     value={pillar.name}
+                    maxLength={NAME_MAX}
                     aria-invalid={Boolean(errors.pillars?.[i]) || undefined}
                     onChange={(e) => setPillar(i, e.target.value)}
                   />
@@ -338,6 +360,7 @@ export function StrategyForm({
                   <Input
                     id={`${id}-pillar-${i}-angle-${k}`}
                     value={angle}
+                    maxLength={ANGLE_MAX}
                     onChange={(e) =>
                       setPillar(
                         i,
@@ -348,16 +371,21 @@ export function StrategyForm({
                   />
                 </div>
               ))}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="w-fit"
-                onClick={() => setPillar(i, pillar.name, [...pillar.angles, ""])}
+              <DisabledReason
+                reason={pillar.angles.length >= ANGLES_MAX ? "Up to 5 angles" : undefined}
               >
-                <Plus aria-hidden />
-                Add angle
-              </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="w-fit"
+                  disabled={pillar.angles.length >= ANGLES_MAX}
+                  onClick={() => setPillar(i, pillar.name, [...pillar.angles, ""])}
+                >
+                  <Plus aria-hidden />
+                  Add angle
+                </Button>
+              </DisabledReason>
             </Card>
           ))}
         </div>
