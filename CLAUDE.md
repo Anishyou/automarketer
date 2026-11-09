@@ -177,8 +177,10 @@ make build       # docker build api + next build
   `BrandProfileVersion` (version NULL = the draft) live in `app/domain/brands.py`;
   `apps/api/app/api/brand_profile.py` — `/v1/brands/{brand_id}/profile…` and `/recrawl` (`services/brands.recrawl`);
   `apps/api/app/api/brands.py` — `POST /v1/workspaces/{workspace_id}/brands` (`services/brands.create_from_url`, a
-  `crawl` job) and `POST /v1/workspaces/{workspace_id}/brands/manual` (`services/brands.create_manual`, no website,
-  a `manual_profile` job)
+  `crawl` job), `POST /v1/workspaces/{workspace_id}/brands/manual` (`services/brands.create_manual`, no website,
+  a `manual_profile` job) and `PATCH /v1/brands/{brand_id}` (`brand_router`, `services/brands.update_settings`) for
+  the brand's `timezone` (IANA name, default `UTC`), `country` (holidays alpha-2, null at creation) and `region`
+  (a subdivision of it; set together with `country`)
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
   soft delete/restore, signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours
@@ -193,6 +195,14 @@ make build       # docker build api + next build
   (`GET/PUT /v1/brands/{brand_id}/strategy`; GET without a row returns the defaults and writes nothing;
   `POST …/strategy/pillars` queues the `strategy_pillars` job, 409 `strategy_saved` once saved, because the job
   only fills a proposed strategy); control-character checks for JSONB text in `app/api/validation.py`
+- Calendar (FR-D3/D6/H7): model `CalendarSlot` in `app/domain/calendar.py` (`calendar_slots`, UTC `starts_at`, the
+  unit posts attach to), service `app/services/strategy/calendar.py` (`plan` is pure: days, times, pillars, formats,
+  holiday pull and season are code, the LLM writes only ideas via `ideas_model(n)`; local times become UTC only
+  through dateutil's bundled zones, `get_zonefile_instance()` + `resolve_imaginary`, never `zoneinfo`), router
+  `app/api/calendar.py` (`POST /v1/brands/{brand_id}/calendar/generate` queues `calendar_generation`, 409
+  `strategy_not_saved` without a saved strategy; `GET …/calendar?from=&to=` in local dates); the job in
+  `app/workers/handlers/calendar_generation.py` replaces only the brand's slots inside its window and writes nothing
+  when the strategy was saved again meanwhile
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
   `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
   in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,
