@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -58,12 +59,42 @@ async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[dict[s
     if "{job_id}" in path:
         ids["job_id"] = (await queue_cls().enqueue(db, workspace_id=workspace.id, type="noop")).id
         return ids, "jobs"
-    if "{brand_id}" not in path and "{asset_id}" not in path:
+    if not any(p in path for p in ("{brand_id}", "{asset_id}", "{calendar_slot_id}", "{post_id}")):
         return ids, "workspaces"
     ids["brand_id"] = uuid.uuid4()
     await db.execute(
         insert(Base.metadata.tables["brands"]).values(id=ids["brand_id"], workspace_id=workspace.id)
     )
+    if "{calendar_slot_id}" in path or "{post_id}" in path:
+        ids["calendar_slot_id"] = uuid.uuid4()
+        await db.execute(
+            insert(Base.metadata.tables["calendar_slots"]).values(
+                id=ids["calendar_slot_id"],
+                workspace_id=workspace.id,
+                brand_id=ids["brand_id"],
+                platform="instagram",
+                starts_at=datetime.now(UTC),
+                pillar="p",
+                format="image",
+                idea="i",
+                why_now="w",
+                cites_kind="season",
+                cites_label="winter",
+            )
+        )
+        if "{post_id}" not in path:
+            return ids, "calendar_slots"
+        ids["post_id"] = uuid.uuid4()
+        await db.execute(
+            insert(Base.metadata.tables["posts"]).values(
+                id=ids["post_id"],
+                workspace_id=workspace.id,
+                brand_id=ids["brand_id"],
+                slot_id=ids["calendar_slot_id"],
+                status="needs_review",
+            )
+        )
+        return ids, "posts"
     if "{asset_id}" not in path:
         return ids, "brands"
     ids["asset_id"] = uuid.uuid4()
@@ -99,12 +130,20 @@ class TestFR_A3:
         url = WS.format(workspace.id)
         got = await auth_client.get(url, headers=headers)
         assert got.status_code == 200
-        assert got.json() == {"id": str(workspace.id), "name": "Nori Kitchen"}
+        assert got.json() == {
+            "id": str(workspace.id),
+            "name": "Nori Kitchen",
+            "ai_images": "fallback_only",
+        }
         renamed = await auth_client.patch(
             url, json={"name": "  Night Owl Group  "}, headers=headers
         )
         assert renamed.status_code == 200
-        assert renamed.json() == {"id": str(workspace.id), "name": "Night Owl Group"}
+        assert renamed.json() == {
+            "id": str(workspace.id),
+            "name": "Night Owl Group",
+            "ai_images": "fallback_only",
+        }
         assert await name_of(db_session, workspace.id) == "Night Owl Group"
 
     @pytest.mark.parametrize("role", ["editor", "viewer"])
@@ -120,7 +159,7 @@ class TestFR_A3:
         url = WS.format(workspace.id)
         got = await auth_client.get(url, headers=headers)
         assert got.status_code == 200
-        assert set(got.json()) == {"id", "name"}
+        assert set(got.json()) == {"id", "name", "ai_images"}
         denied = await auth_client.patch(url, json={"name": "Hijacked"}, headers=headers)
         assert denied.status_code == 403
         assert err(denied)["code"] == "forbidden"
@@ -224,3 +263,48 @@ class TestNFR_S1:
         )
         assert response.status_code == 404
         assert err(response)["code"] == table.removesuffix("s") + "_not_found"
+
+
+class TestFR_N2:
+    async def test_fr_n2_17_default_patch_and_persist(
+        self, auth_client: AsyncClient, db_session: AsyncSession, workspace: Any, sign_in: SignIn
+    ) -> None:
+        headers = as_(await sign_in("owner"))
+        url = WS.format(workspace.id)
+        assert (await auth_client.get(url, headers=headers)).json()["ai_images"] == "fallback_only"
+        r = await auth_client.patch(url, json={"ai_images": "never"}, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json() == {"id": str(workspace.id), "name": "Nori Kitchen", "ai_images": "never"}
+        assert (await auth_client.get(url, headers=headers)).json()["ai_images"] == "never"
+        assert await name_of(db_session, workspace.id) == "Nori Kitchen"
+        r = await auth_client.patch(url, json={"name": "Renamed"}, headers=headers)
+        assert r.json() == {"id": str(workspace.id), "name": "Renamed", "ai_images": "never"}
+
+    async def test_fr_n2_17_editor_cannot_change_it(
+        self, auth_client: AsyncClient, workspace: Any, sign_in: SignIn
+    ) -> None:
+        headers = as_(await sign_in("editor"))
+        url = WS.format(workspace.id)
+        r = await auth_client.patch(url, json={"ai_images": "never"}, headers=headers)
+        assert r.status_code == 403
+        assert err(r)["code"] == "forbidden"
+        got = await auth_client.get(url, headers=headers)
+        assert got.json()["ai_images"] == "fallback_only"
+
+    @pytest.mark.parametrize("body", [{"ai_images": "sometimes"}, {}, {"surprise": 1}])
+    async def test_fr_n2_17_invalid_patch_is_422(
+        self,
+        body: dict[str, Any],
+        auth_client: AsyncClient,
+        workspace: Any,
+        sign_in: SignIn,
+    ) -> None:
+        headers = as_(await sign_in("owner"))
+        r = await auth_client.patch(WS.format(workspace.id), json=body, headers=headers)
+        assert r.status_code == 422
+        assert err(r)["code"] == "validation_error"
+
+    def test_fr_e1_18_new_routes_take_part_in_the_sweeps(self) -> None:
+        assert ("POST", "/v1/calendar-slots/{calendar_slot_id}/generate") in WRITES
+        assert ("GET", "/v1/posts/{post_id}") in SCOPED
+        assert ("GET", "/v1/brands/{brand_id}/posts") in SCOPED
