@@ -3,6 +3,7 @@ from app.domain import (  # noqa: F401
     accounts,
     assets,
     brands,
+    calendar,
     jobs,
     photo_requests,
     strategy,
