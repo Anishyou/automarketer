@@ -75,7 +75,8 @@ make build       # docker build api + next build
   `dependencies=[Depends(authorize(read=…, write=…))]` and gets the workspace from the `{workspace_id}`
   path parameter; routes for a workspace-owned resource (`/v1/jobs/{job_id}`) get it from that row
   through `authorize(..., resource=Job)` (unknown, foreign and malformed ids all give 404
-  `job_not_found`). A new public route is added to `PUBLIC` in `tests/api/test_route_protection.py`
+  `job_not_found`); a multi-word resource takes a snake_case parameter and code
+  (`resource=CalendarSlot`: `{calendar_slot_id}`, `calendar_slot_not_found`). A new public route is added to `PUBLIC` in `tests/api/test_route_protection.py`
   in the same PR. Never use `include_in_schema=False`.
 - Jobs: enqueue with `JobQueue.enqueue(db, workspace_id=…, type=…, payload=…)` inside the caller's
   transaction (it never commits); a job type is a handler in `app/workers/handlers/` registered in
@@ -201,12 +202,22 @@ make build       # docker build api + next build
   through dateutil's bundled zones, `get_zonefile_instance()` + `resolve_imaginary`, never `zoneinfo`), router
   `app/api/calendar.py` (`POST /v1/brands/{brand_id}/calendar/generate` queues `calendar_generation`, 409
   `strategy_not_saved` without a saved strategy; `GET …/calendar?from=&to=` in local dates); the job in
-  `app/workers/handlers/calendar_generation.py` replaces only the brand's slots inside its window and writes nothing
-  when the strategy was saved again meanwhile
+  `app/workers/handlers/calendar_generation.py` replaces only the brand's slots inside its window that have no post
+  and writes nothing when the strategy was saved again meanwhile
+- Posts (FR-E1/E2/N2): models `Post` (one per slot, `status`) and `PostVariant` (one platform's copy, hashtags without
+  `#`, `link`, visual, `ai_generated`, `review_flags`) in `app/domain/posts.py`; `Workspace.ai_images`
+  (`allowed | fallback_only | never`, default `fallback_only`) in `app/domain/accounts.py`, set by
+  `PATCH /v1/workspaces/{workspace_id}`; service `app/services/post_generation.py` (`PLATFORM_RULES` per platform:
+  caption limit, hashtag counts, link, first comment, image aspect; `compose` builds the caption; `post_copy_model`
+  caps every field so the worst case fits; `plan_visual` picks real photo / AI image / none; owner, uploaded, then
+  crawled photos, least used first; the gate's flags plus `no_visual` are stored); the `post_generation` job
+  (`app/workers/handlers/post_generation.py`, payload `{slot_id}`) writes the post in `needs_review` under the brand
+  lock the calendar write takes; router `app/api/posts.py` (`POST /v1/calendar-slots/{calendar_slot_id}/generate`,
+  409 `post_exists`; `GET /v1/posts/{post_id}`; `GET /v1/brands/{brand_id}/posts?status=&cursor=&limit=`)
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
   `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
   in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,
-  `moderation_image`, `moderation_failed` (block) and `competitor_name`, `hashtag_count`, `unsupported_claim`,
+  `moderation_image`, `moderation_failed`, `no_visual` (block) and `competitor_name`, `hashtag_count`, `unsupported_claim`,
   `claims_check_failed`, `too_many_links`, `link_unreachable` (warn); links are checked with `SafeHttpClient.head`
 
 ## Do not touch
