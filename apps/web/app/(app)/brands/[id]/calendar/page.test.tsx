@@ -71,6 +71,7 @@ const job = (status: string, extra: object = {}) => ({
 
 type Call = { method: string; path: string; search: string; body: unknown };
 let calls: Call[];
+let desktop: boolean;
 let routes: Record<string, (c: Call) => Response | Promise<Response>>;
 const count = (key: string) => calls.filter((c) => `${c.method} ${c.path}` === key).length;
 const gets = () =>
@@ -82,6 +83,7 @@ beforeEach(() => {
   nav.replace.mockReset();
   nav.push.mockReset();
   calls = [];
+  desktop = true;
   routes = {
     "GET /v1/me": () => json(200, ME),
     "GET /v1/brands/b1/profile": () => json(200, PROFILE),
@@ -101,7 +103,7 @@ beforeEach(() => {
     return h ? h(call) : json(404, err("not_found"));
   });
   window.matchMedia = ((q: string) => ({
-    matches: false,
+    matches: desktop && q === "(min-width: 1024px)",
     media: q,
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -228,15 +230,13 @@ describe("FR-D4 real calendar", () => {
     withSlots("Europe/London", [slot("a", "2026-10-26T18:00:00Z")]);
     routes["POST /v1/brands/b1/calendar/generate"] = () =>
       json(202, { brand_id: "b1", job_id: "j1" });
-    routes["GET /v1/jobs/j1"] = () => {
-      if (done)
-        return json(
-          200,
-          job("succeeded", { progress: 100, result: { outcome: "generated", slots: 16 } }),
-        );
-      setTimeout(() => (done = true), 1200);
-      return json(200, job("running", { progress: 0 }));
-    };
+    routes["GET /v1/jobs/j1"] = () =>
+      done
+        ? json(
+            200,
+            job("succeeded", { progress: 100, result: { outcome: "generated", slots: 16 } }),
+          )
+        : json(200, job("running", { progress: 0 }));
     await mount();
     await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
     const before = gets().length;
@@ -252,6 +252,7 @@ describe("FR-D4 real calendar", () => {
       "aria-busy",
       "true",
     );
+    done = true; // the next poll finishes the job
     expect(
       await screen.findByText(
         "16 posts planned. Nothing is posted until you approve it.",
@@ -314,11 +315,32 @@ describe("FR-D4 real calendar", () => {
   });
 
   test("ac9_a_500_on_the_grid_request_shows_the_error_banner", async () => {
-    routes["GET /v1/brands/b1/calendar"] = () => json(500, err("internal"));
+    pin("2026-10-20T12:00:00Z");
+    let fail = true;
+    // Only the October grid (from its first Monday, 28 Sep) fails; the zone and caption load.
+    routes["GET /v1/brands/b1/calendar"] = (c) =>
+      fail && c.search.startsWith("?from=2026-09-28")
+        ? json(500, err("internal"))
+        : json(200, cal("Europe/London", [slot("a", "2026-10-26T18:00:00Z")]));
     await mount();
     expect(await screen.findByText("Couldn't load the calendar", {}, SLOW)).toBeVisible();
     expect(screen.getByText("Check your connection and try again.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Month" })).toBeInTheDocument();
+    fail = false;
+    click("Try again");
+    expect(await card("Mon 26 Oct, 18:00, Instagram, Menu hero")).toBeVisible();
+    expect(screen.queryByText("Couldn't load the calendar")).toBeNull();
+  });
+
+  test("ac5_the_caption_counts_through_the_last_generated_day_and_a_phone_opens_on_week", async () => {
+    pin("2026-10-20T12:00:00Z");
+    desktop = false;
+    withSlots("Europe/London", [slot("a", "2026-10-21T17:00:00Z")]);
+    await mount();
+    // Today to today + 29: a generation from tomorrow plans through 17 Nov.
+    await waitFor(() => expect(gets()).toContain("?from=2026-10-20&to=2026-11-18"), SLOW);
+    expect(await screen.findByRole("tab", { name: "Week", selected: true }, SLOW)).toBeVisible();
+    await waitFor(() => expect(gets()).toContain("?from=2026-10-19&to=2026-10-26"), SLOW);
   });
 });
 

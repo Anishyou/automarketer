@@ -3,7 +3,8 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarScreen, type CalendarItem } from "@/components/brand/calendar-screen";
+import { formatInTimeZone } from "date-fns-tz";
+import { addDays, CalendarScreen, type CalendarItem } from "@/components/brand/calendar-screen";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiError } from "@/lib/api/client";
 import { useJob } from "@/lib/api/jobs";
@@ -35,11 +36,21 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
     if (!data) throw new ApiError(response.status, error);
     return data;
   };
-  // Without a range: the zone, and everything planned from today (the caption).
+  // Without a range: the brand's zone (the only API that gives it).
   const summary = useQuery({
     queryKey: ["calendar", brandId],
     retry: false, // the error Banner's Try again is the retry
     queryFn: () => get(),
+  });
+  const tz = summary.data?.timezone;
+  // Everything planned from today, for the caption: through today + 28, the last day a
+  // generation (tomorrow + 4 weeks) plans.
+  const today = tz && formatInTimeZone(Date.now(), tz, "yyyy-MM-dd");
+  const planned = useQuery({
+    queryKey: ["calendar", brandId, "planned", today],
+    enabled: Boolean(today),
+    retry: false,
+    queryFn: () => get({ from: today!, to: addDays(today!, 29) }),
   });
   const [range, setRange] = React.useState<Range | null>(null);
   const onRange = React.useCallback((from: string, to: string) => setRange({ from, to }), []);
@@ -96,7 +107,6 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
 
   const items = (out: Out | undefined): CalendarItem[] =>
     (out?.slots ?? []).map((s) => ({ kind: "slot", id: s.id, ...toSlot(s, brandId) }));
-  const tz = summary.data?.timezone;
   const progress = job.data?.progress ?? 0;
   return (
     <CalendarScreen
@@ -106,12 +116,19 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
       basePath=""
       timezone={tz ?? "UTC"}
       now={new Date().toISOString()}
-      defaultView="month"
+      // Month on a desktop; a phone's month cells are too small for text cards, so Week there.
+      defaultView={
+        typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches
+          ? "month"
+          : "week"
+      }
       items={items(grid.data)}
-      planned={items(summary.data)}
-      load={tz ? "ready" : summary.isError ? "error" : "loading"}
+      planned={items(planned.data)}
+      load={planned.data ? "ready" : summary.isError || planned.isError ? "error" : "loading"}
       gridLoad={grid.data ? "ready" : grid.isError ? "error" : "loading"}
-      onRetry={() => void (tz ? grid.refetch() : summary.refetch())}
+      onRetry={() =>
+        void (!tz ? summary.refetch() : !planned.data ? planned.refetch() : grid.refetch())
+      }
       onRange={tz ? onRange : undefined}
       generating={
         genJob

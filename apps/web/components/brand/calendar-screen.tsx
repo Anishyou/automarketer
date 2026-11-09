@@ -135,6 +135,14 @@ export function CalendarScreen({
     if (failed) setAnchor(dayOf(failed.at));
   }
 
+  // Generating from the empty state removes the button that had focus: hand focus to the progress.
+  const progressRef = React.useRef<HTMLDivElement>(null);
+  const isGenerating = Boolean(generating);
+  React.useEffect(() => {
+    if (isGenerating && (!document.activeElement || document.activeElement === document.body))
+      progressRef.current?.focus();
+  }, [isGenerating]);
+
   const sorted = [...items].sort((a, b) => a.at.localeCompare(b.at));
   const last = [...planned].sort((a, b) => a.at.localeCompare(b.at)).at(-1);
   const empty = load === "ready" && planned.length === 0 && !generating;
@@ -380,8 +388,12 @@ export function CalendarScreen({
       />
 
       {generating && (
-        <div className="flex flex-col gap-2 rounded-xl bg-card p-3">
-          <div className="flex items-center justify-between gap-3 text-caption">
+        <div
+          ref={progressRef}
+          tabIndex={-1}
+          className="flex flex-col gap-2 rounded-xl bg-card p-3 focus:outline-none"
+        >
+          <div role="status" className="flex items-center justify-between gap-3 text-caption">
             <span className="font-medium">{generating.title}</span>
             <span className="tabular-nums">{generating.count}</span>
           </div>
