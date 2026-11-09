@@ -6,6 +6,7 @@ from app.domain import (  # noqa: F401
     calendar,
     jobs,
     photo_requests,
+    posts,
     strategy,
     usage,
 )
