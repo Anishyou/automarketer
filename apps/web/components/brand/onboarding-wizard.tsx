@@ -44,7 +44,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { cn, initials } from "@/lib/utils";
 import { BrandSheet, type SheetForming, type SheetPhoto } from "./brand-sheet";
-import { CalendarPreview } from "./calendar-preview";
+import { CalendarPreview, zoneName } from "./calendar-preview";
 import { PhotoRequestForm, type PhotoRequestAsk, type SentRequest } from "./photo-request-form";
 import {
   ProfileForm,
@@ -56,9 +56,16 @@ import {
 import { useReturnFocus } from "./return-focus";
 import { StrategyForm, hasStrategyErrors, strategyErrors } from "./strategy-form";
 import {
+  PillarSuggestionBanner,
+  StrategyLoadError,
+  StrategySkeleton,
+  type StrategyLoad,
+} from "./strategy-screen";
+import {
   industries,
   platforms,
   type CalendarSlot,
+  type PillarSuggestion,
   type Platform,
   type ProfileFields,
   type Shot,
@@ -104,6 +111,23 @@ export type WizardPlan = {
   timezone: string;
   start: string;
 };
+// The Strategy step without `plans`: the caller loads, suggests pillars and saves.
+export type WizardStrategy = {
+  load: StrategyLoad;
+  value: Strategy | null; // null only while not ready
+  onChange: (value: Strategy) => void;
+  onRetry: () => void;
+  suggestion: PillarSuggestion;
+  onSuggest: () => void;
+  save: (value: Strategy) => Promise<boolean>; // false when it failed (and said so)
+};
+// The First calendar without `plans`: nothing planned (no strategy saved), planning, failed, or
+// the plan from `start` (ISO) in `timezone`.
+export type WizardCalendar =
+  | { state: "none" }
+  | { state: "planning"; progress: number }
+  | { state: "failed"; onRetry: () => void }
+  | { state: "ready"; slots: CalendarSlot[]; timezone: string; start: string };
 export type WizardPhotos = { email: string; shots: Shot[]; pin?: string };
 export type WizardAsk = PhotoRequestAsk & { brandName: string; vertical: string };
 
@@ -152,6 +176,8 @@ export function OnboardingWizard({
   photos,
   sendPhotos,
   plans,
+  strategySteps,
+  firstCalendars,
   finish,
   basePath,
   hideLogo,
@@ -167,6 +193,8 @@ export function OnboardingWizard({
   photos: Record<Path, WizardPhotos>;
   sendPhotos: (path: Path, ask: WizardAsk) => Promise<SentRequest | string>;
   plans?: Record<Path, WizardPlan>;
+  strategySteps?: Record<Path, WizardStrategy>;
+  firstCalendars?: Record<Path, WizardCalendar>;
   finish: Record<Path, { label: string; href: string }>;
   basePath: string;
   hideLogo?: boolean;
@@ -220,6 +248,9 @@ export function OnboardingWizard({
 
   const plan = plans?.[path];
   const strategy = strategies[path];
+  const live = strategy ? undefined : strategySteps?.[path];
+  const liveValue = live?.load === "ready" ? live.value : null;
+  const firstCalendar = plan ? undefined : firstCalendars?.[path];
   const chosen = platforms.filter((p) => strategy?.cadence[p.id]);
 
   // Focus the step heading on every step change (or the address, after a failed crawl). While
@@ -324,8 +355,14 @@ export function OnboardingWizard({
       return setStep("strategy");
     }
     if (step === "strategy") {
-      if (strategy && hasStrategyErrors(strategyErrors(strategy)))
-        return setStrategyShowErrors(true);
+      const value = strategy ?? liveValue;
+      if (value && hasStrategyErrors(strategyErrors(value))) return setStrategyShowErrors(true);
+      if (live && liveValue) {
+        setBusy(true);
+        const ok = await live.save(liveValue);
+        setBusy(false);
+        if (!ok) return;
+      }
       return setStep("accounts");
     }
     if (step === "accounts") return setStep("photos");
@@ -735,6 +772,28 @@ export function OnboardingWizard({
 
     case "strategy":
       title = "Choose how you'll post";
+      if (live) {
+        lead = "We proposed this from your profile. Change anything you like.";
+        badge = liveValue?.proposed && <Badge variant="accent">Proposed</Badge>;
+        content =
+          live.load === "loading" ? (
+            <StrategySkeleton />
+          ) : live.load === "error" || !liveValue ? (
+            <StrategyLoadError onRetry={live.onRetry} />
+          ) : (
+            <div className="flex flex-col gap-8">
+              <PillarSuggestionBanner suggestion={live.suggestion} onRetry={live.onSuggest} />
+              <StrategyForm
+                value={liveValue}
+                errors={strategyShowErrors ? strategyErrors(liveValue) : {}}
+                onChange={live.onChange}
+              />
+            </div>
+          );
+        // Until it loads there is nothing to save, so the way on is to skip.
+        primary = submitButton(liveValue ? "Continue" : "Skip for now");
+        break;
+      }
       if (!strategy) {
         content = unavailable;
         primary = submitButton("Skip for now");
@@ -866,6 +925,56 @@ export function OnboardingWizard({
           <Link href={finish[path].href}>{finish[path].label}</Link>
         </Button>
       );
+      if (firstCalendar) {
+        if (firstCalendar.state === "none")
+          content = (
+            <Banner
+              title="Nothing planned yet"
+              description="Save your strategy, then plan your calendar."
+            />
+          );
+        else if (firstCalendar.state === "failed")
+          content = (
+            <Banner
+              variant="danger"
+              title="Couldn't plan your first 4 weeks"
+              description="Try again, or plan it later from the calendar."
+              action={
+                <Button type="button" variant="secondary" size="sm" onClick={firstCalendar.onRetry}>
+                  Try again
+                </Button>
+              }
+            />
+          );
+        else if (firstCalendar.state === "planning")
+          content = (
+            <section className="flex flex-col gap-3">
+              <div className="flex items-baseline justify-between gap-4">
+                <h2 className="text-headline">Planning posts</h2>
+                <span className="text-caption text-muted-foreground tabular-nums">
+                  {`${firstCalendar.progress} %`}
+                </span>
+              </div>
+              <Progress value={firstCalendar.progress} aria-label="Planning posts" />
+            </section>
+          );
+        else {
+          lead = `${firstCalendar.slots.length} posts planned. Nothing is posted until you approve it.`;
+          content = (
+            <div className="flex flex-col gap-6">
+              <p className="-mt-6 text-caption text-muted-foreground">
+                {`Times in ${zoneName(firstCalendar.timezone)}.`}
+              </p>
+              <CalendarPreview
+                slots={firstCalendar.slots}
+                start={firstCalendar.start}
+                timezone={firstCalendar.timezone}
+              />
+            </div>
+          );
+        }
+        break;
+      }
       if (!plan || !strategy) {
         content = unavailable;
         break;
@@ -875,7 +984,7 @@ export function OnboardingWizard({
       content = (
         <div className="flex flex-col gap-6">
           <p className="-mt-6 text-caption text-muted-foreground">
-            {`Times in ${plan.timezone.split("/")[1].replaceAll("_", " ")} time.`}
+            {`Times in ${zoneName(plan.timezone)}.`}
           </p>
           <CalendarPreview slots={slots} start={plan.start} timezone={plan.timezone} />
         </div>
