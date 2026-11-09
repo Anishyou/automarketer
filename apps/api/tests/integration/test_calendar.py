@@ -270,7 +270,17 @@ class TestFR_D3:
         assert len(got) == 16
         assert all(s["starts_at"].endswith("Z") for s in got)
         assert [s["starts_at"] for s in got] == sorted(s["starts_at"] for s in got)
-        assert [(s["idea"], s["why_now"]) for s in got] == [
+        # The ideas follow the plan order: local date, then Platform order (GET sorts by time).
+        london = get_zonefile_instance().get("Europe/London")
+        plats = ["instagram", "facebook", "gbp", "linkedin"]
+        planned = sorted(
+            got,
+            key=lambda s: (
+                datetime.fromisoformat(s["starts_at"]).astimezone(london).date(),
+                plats.index(s["platform"]),
+            ),
+        )
+        assert [(s["idea"], s["why_now"]) for s in planned] == [
             (i["idea"], i["why_now"]) for i in canned_ideas(16)
         ]
         (call,) = fake_providers.text_providers["fake"].calls
@@ -425,8 +435,9 @@ class TestFR_D3:
 
 def early_may() -> tuple[date, str]:
     tomorrow = datetime.now(UTC).date() + timedelta(days=1)
+    # The Early May bank holiday; holidays names it "May Day".
     names = holidays.country_holidays("GB", years=[tomorrow.year, tomorrow.year + 1])
-    return min((d, n) for d, n in names.items() if "Early May" in n and d >= tomorrow)
+    return min((d, n) for d, n in names.items() if n == "May Day" and d >= tomorrow)
 
 
 class TestFR_D6:
@@ -459,8 +470,11 @@ class TestFR_D6:
         got = (
             await env.req("GET", f"/calendar?from={start}&to={start + timedelta(days=60)}")
         ).json()
-        assert got["slots"][0]["cites"] == {"kind": "offer", "label": "Happy hour hand rolls"}
-        assert got["slots"][1]["cites"]["kind"] == "season"
+        # The first planned slot may not be the earliest (a Thursday's facebook 19:00 comes
+        # before its gbp 12:00 in plan order), so check the one offer citation and the rest.
+        cites = [s["cites"] for s in got["slots"]]
+        assert cites.count({"kind": "offer", "label": "Happy hour hand rolls"}) == 1
+        assert sum(c["kind"] == "season" for c in cites) == 15
 
     async def test_fr_d6_11_offer_index_out_of_range_fails_the_job(self, env: Env) -> None:
         await env.ready()

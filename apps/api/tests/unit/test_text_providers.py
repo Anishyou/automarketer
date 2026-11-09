@@ -150,7 +150,10 @@ class TestFR_E7:
 
     def test_fr_e7_10_script_is_a_deque_and_canned_holds_json_text(self) -> None:
         assert isinstance(fake_mod().FakeTextProvider(["a"]).script, deque)
-        assert all(isinstance(json.loads(v), dict) for v in fake_mod().CANNED.values())
+        # A value is JSON text, or a function of the output class giving it (FR-D3 calendar ideas).
+        values = fake_mod().CANNED.values()
+        assert all(isinstance(json.loads(v), dict) for v in values if isinstance(v, str))
+        assert all(isinstance(v, str) or callable(v) for v in values)
 
 
 class TestNFR_R4:
