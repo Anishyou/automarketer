@@ -12,6 +12,7 @@ from app.api import (
     auth,
     brand_profile,
     brands,
+    calendar,
     health,
     jobs,
     metrics,
@@ -82,10 +83,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(workspaces.router)
     app.include_router(jobs.router)
     app.include_router(brands.router)
+    app.include_router(brands.brand_router)
     app.include_router(assets.brand_router)
     app.include_router(assets.router)
     app.include_router(brand_profile.router)
     app.include_router(strategy.router)
+    app.include_router(calendar.router)
     app.include_router(photo_requests.brand_router)
     app.include_router(photo_requests.router)
     if settings.storage_backend == "local":

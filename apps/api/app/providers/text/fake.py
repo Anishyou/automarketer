@@ -2,7 +2,7 @@
 
 import json
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from pydantic import BaseModel
@@ -75,9 +75,38 @@ _CONTENT_PILLARS = {
     ]
 }
 
-# Output class name -> JSON text returned once the script is empty. Later jobs add entries.
-CANNED: dict[str, str] = {
+# Calendar ideas (FR-D3): Nori Kitchen's first slots, as in apps/web/mocks/calendar.ts.
+_CALENDAR_IDEAS = [
+    ("Pumpkin miso ramen, only on Halloween", "Halloween ramen night on Saturday"),
+    ("The weekday lunch set, back for winter", "First cold week"),
+    ("Carving lanterns with the kitchen team", "Halloween ramen night on Saturday"),
+    ("Tonight's Halloween menu, dish by dish", "Halloween ramen night tonight"),
+    ("Tonkotsu, 18 hours in the pot", "First cold week"),
+    ("Warm up at lunch for under 15 pounds", "First cold week"),
+    ("A regular's bonfire night order", "Bonfire night on 5 Nov"),
+    ("Rolling noodles before the doors open", "Saturday lunch rush"),
+    ("Five gyoza, five fillings", "New winter fillings this week"),
+    ("Lunch set with a free green tea refill", "Mid-week lunch slump"),
+    ("Sake tasting evening, 20 seats", "Tasting on 19 Nov"),
+    ("A review in our guest's words", "Weekend bookings open"),
+    ("Choosing the winter sake list", "Tasting on 19 Nov"),
+    ("Gift cards for the festive season", "Christmas parties start booking"),
+    ("Tonight: the sake tasting", "Tasting tonight"),
+    ("Winter miso ramen arrives", "First frost forecast"),
+]
+
+
+def _calendar_ideas(output: type[BaseModel]) -> str:
+    n = output.model_json_schema()["properties"]["ideas"]["maxItems"]  # as many as the slots
+    pairs = [_CALENDAR_IDEAS[i % len(_CALENDAR_IDEAS)] for i in range(n)]
+    return json.dumps({"ideas": [{"idea": i, "why_now": w, "offer": None} for i, w in pairs]})
+
+
+# Output class name -> JSON text (or a function of the output class giving it) returned once the
+# script is empty. Later jobs add entries.
+CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
     "BrandProfile": json.dumps(_BRAND_PROFILE),
+    "CalendarIdeas": _calendar_ideas,
     "ClaimCheck": '{"claims": []}',  # the brand-safety gate (FR-E5): no unsupported claim
     "ContentPillars": json.dumps(_CONTENT_PILLARS),
 }
@@ -99,7 +128,8 @@ class FakeTextProvider(TextProvider):
                 raise item
             text = item
         elif name in CANNED:
-            text = CANNED[name]
+            canned = CANNED[name]
+            text = canned if isinstance(canned, str) else canned(output)
         else:
             raise LookupError(f"FakeTextProvider has no canned output for {name}")
         return TextCompletion(text, (len(system) + len(prompt)) // 4, len(text) // 4)
