@@ -57,7 +57,8 @@ export function BrandMark({
   );
 }
 
-// The small brand context above brand screens: mark, name, and the website as plain text.
+// The small brand context above brand screens: mark, name, and the website as plain text
+// ("No website" when it has none; no line when it is not known).
 export function BrandMasthead({
   name,
   logo,
@@ -67,7 +68,7 @@ export function BrandMasthead({
   name: string;
   logo?: string | null;
   colour?: string | null;
-  website: string | null;
+  website?: string | null;
 }) {
   return (
     <div className="flex items-center gap-3">
@@ -80,7 +81,9 @@ export function BrandMasthead({
       />
       <div className="flex min-w-0 flex-col">
         <p className="truncate text-headline">{name}</p>
-        <p className="truncate text-caption text-muted-foreground">{website ?? "No website"}</p>
+        {website !== undefined && (
+          <p className="truncate text-caption text-muted-foreground">{website ?? "No website"}</p>
+        )}
       </div>
     </div>
   );
