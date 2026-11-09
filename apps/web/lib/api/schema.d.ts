@@ -137,8 +137,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Rename Workspace */
-        patch: operations["rename_workspace_v1_workspaces__workspace_id__patch"];
+        /** Update Workspace */
+        patch: operations["update_workspace_v1_workspaces__workspace_id__patch"];
         trace?: never;
     };
     "/v1/jobs/{job_id}": {
@@ -462,6 +462,57 @@ export interface paths {
         };
         /** Get Calendar */
         get: operations["get_calendar_v1_brands__brand_id__calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/calendar-slots/{calendar_slot_id}/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Post */
+        post: operations["generate_post_v1_calendar_slots__calendar_slot_id__generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/posts/{post_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Post */
+        get: operations["get_post_v1_posts__post_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Posts */
+        get: operations["list_posts_v1_brands__brand_id__posts_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1042,6 +1093,65 @@ export interface components {
             /** Pin */
             pin: string;
         };
+        /** PostJobOut */
+        PostJobOut: {
+            /**
+             * Slot Id
+             * Format: uuid
+             */
+            slot_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /** PostOut */
+        PostOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /**
+             * Slot Id
+             * Format: uuid
+             */
+            slot_id: string;
+            /** Job Id */
+            job_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "failed";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Pillar */
+            pillar: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Variants */
+            variants: components["schemas"]["VariantOut"][];
+        };
+        /** PostPage */
+        PostPage: {
+            /** Items */
+            items: components["schemas"]["PostOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** Product */
         Product: {
             /** Name */
@@ -1166,6 +1276,20 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+        };
+        /** ReviewFlag */
+        ReviewFlag: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "block" | "warn";
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Match */
+            match?: string | null;
         };
         /**
          * Role
@@ -1296,6 +1420,46 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** VariantOut */
+        VariantOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /** Text */
+            text: string;
+            /** Hashtags */
+            hashtags: string[];
+            /** Caption */
+            caption: string;
+            /** Alt Text */
+            alt_text: string;
+            /** First Comment */
+            first_comment: string | null;
+            /** Link */
+            link: string | null;
+            /** Language */
+            language: string;
+            /**
+             * Visual Source
+             * @enum {string}
+             */
+            visual_source: "owner" | "uploaded" | "crawled" | "generated" | "none";
+            /** Asset Id */
+            asset_id: string | null;
+            /** Ai Generated */
+            ai_generated: boolean;
+            /** Visual Reason */
+            visual_reason: string;
+            /** Review Flags */
+            review_flags: components["schemas"]["ReviewFlag"][];
+        };
         /** VersionSummaryOut */
         VersionSummaryOut: {
             /** Version */
@@ -1313,7 +1477,9 @@ export interface components {
         /** WorkspaceIn */
         WorkspaceIn: {
             /** Name */
-            name: string;
+            name?: string | null;
+            /** Ai Images */
+            ai_images?: ("allowed" | "fallback_only" | "never") | null;
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -1324,6 +1490,11 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /**
+             * Ai Images
+             * @enum {string}
+             */
+            ai_images: "allowed" | "fallback_only" | "never";
         };
     };
     responses: never;
@@ -1531,7 +1702,7 @@ export interface operations {
             };
         };
     };
-    rename_workspace_v1_workspaces__workspace_id__patch: {
+    update_workspace_v1_workspaces__workspace_id__patch: {
         parameters: {
             query?: never;
             header?: never;
@@ -2368,6 +2539,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_post_v1_calendar_slots__calendar_slot_id__generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                calendar_slot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_post_v1_posts__post_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_posts_v1_brands__brand_id__posts_get: {
+        parameters: {
+            query?: {
+                status?: ("draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "failed") | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostPage"];
                 };
             };
             /** @description Validation Error */

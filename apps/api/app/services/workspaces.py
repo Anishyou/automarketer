@@ -1,4 +1,4 @@
-"""Workspace lookup, membership and rename (FR-A3)."""
+"""Workspace lookup, membership and settings: name (FR-A3) and AI images (FR-N2)."""
 
 import uuid
 
@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.domain.accounts import Membership, Workspace
+from app.domain.accounts import AiImages, Membership, Workspace
 
 
 async def membership(
@@ -26,8 +26,14 @@ async def get(db: AsyncSession, workspace_id: uuid.UUID) -> Workspace:
     return workspace
 
 
-async def rename(db: AsyncSession, workspace_id: uuid.UUID, name: str) -> Workspace:
+async def update(
+    db: AsyncSession, workspace_id: uuid.UUID, *, name: str | None, ai_images: AiImages | None
+) -> Workspace:
+    """Sets the fields that are not None."""
     workspace = await get(db, workspace_id)
-    workspace.name = name
+    if name is not None:
+        workspace.name = name
+    if ai_images is not None:
+        workspace.ai_images = ai_images
     await db.commit()
     return workspace
