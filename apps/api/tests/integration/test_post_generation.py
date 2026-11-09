@@ -279,6 +279,17 @@ class TestFR_E1:
         assert r.json()["error"]["code"] == "strategy_not_saved"
         assert await job_count(env) == 0
 
+    async def test_fr_e1_2_slot_deleted_after_authorize_is_404(self, env: Env) -> None:
+        await env.ready()
+        slot = await add_slot(env)
+        await sql(env.c.engine, "DELETE FROM calendar_slots WHERE id = :i", i=slot)
+        errors = importlib.import_module("app.core.errors")
+        async with AsyncSession(env.c.engine) as s:
+            with pytest.raises(errors.AppError) as caught:
+                await pg().request(s, env.c.workspace_id, slot)
+        assert (caught.value.code, caught.value.status) == ("calendar_slot_not_found", 404)
+        assert await job_count(env) == 0
+
     async def test_fr_e1_2_no_profile_is_404(self, env: Env) -> None:
         await env.save_strategy()
         slot = await add_slot(env)
@@ -384,9 +395,10 @@ class TestFR_E1:
             "First cold week",
             "instagram",
             strategy_body()["objective"],
-            "en",
         ):
             assert needle in prompt, needle
+        data = json.loads(prompt.removeprefix(pg().POST_PROMPT_HEADER))
+        assert data["language"] == strategy_body()["languages"][0]
         assert MARKER not in prompt
         assert "confidence" not in prompt
         assert call["system"] == pg().POST_SYSTEM

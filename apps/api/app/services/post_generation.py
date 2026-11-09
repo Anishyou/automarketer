@@ -65,7 +65,7 @@ TAG_MAX = 30
 BODY_MAX = 5000
 HASHTAG = rf"[^\s#,{CONTROL_CHARS}]{{1,{TAG_MAX}}}"
 # Multi-line text keeps tab, LF and CR (app.api.validation.TEXT_CONTROL).
-MULTILINE = r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]*$"
+MULTILINE_CHARS = r"\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f"
 ONE_IMAGE = " It is planned as one image, because carousels and videos come later."
 NO_VISUAL_MESSAGE = (
     "This post has no image. Add a photo from the asset library, or ask the owner for photos."
@@ -120,7 +120,8 @@ def body_cap(rule: PlatformRule) -> int:
 
 def post_copy_model(platform: Platform) -> type[PostCopy]:
     rule = PLATFORM_RULES[platform]
-    body = Annotated[str, Field(min_length=1, max_length=body_cap(rule), pattern=MULTILINE)]
+    # The cap is a pattern quantifier: OpenAI strict mode takes no minLength/maxLength.
+    body = Annotated[str, Field(pattern=rf"^[^{MULTILINE_CHARS}]{{1,{body_cap(rule)}}}$")]
     tags = Annotated[
         list[Annotated[str, Field(pattern=rf"^{HASHTAG}$")]],
         Field(min_length=rule.min_tags, max_length=rule.max_tags),
@@ -206,13 +207,13 @@ def build_post_prompt(
 async def request(db: AsyncSession, workspace_id: uuid.UUID, slot_id: uuid.UUID) -> Job:
     """The slot's queued or running post_generation job, else a new one."""
     # The slot row lock makes two quick clicks share one job.
-    slot = (
-        await db.scalars(
-            select(CalendarSlot)
-            .where(CalendarSlot.id == slot_id, CalendarSlot.workspace_id == workspace_id)
-            .with_for_update()
-        )
-    ).one()
+    slot = await db.scalar(
+        select(CalendarSlot)
+        .where(CalendarSlot.id == slot_id, CalendarSlot.workspace_id == workspace_id)
+        .with_for_update()
+    )
+    if slot is None:  # deleted after authorize, e.g. by a calendar regeneration
+        raise AppError("calendar_slot_not_found", 404, "Calendar slot not found")
     if await db.scalar(select(Post.id).where(Post.slot_id == slot_id)) is not None:
         raise AppError("post_exists", 409, "This slot already has a post.")
     await calendar._saved_strategy(db, workspace_id, slot.brand_id)

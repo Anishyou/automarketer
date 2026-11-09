@@ -1,7 +1,9 @@
 import importlib
+import json
 from typing import Any
 
 import pytest
+from openai.lib._pydantic import to_strict_json_schema
 from pydantic import BaseModel, ValidationError
 
 LIMITS = {"instagram": 2200, "facebook": 63206, "gbp": 1500, "linkedin": 3000}
@@ -17,13 +19,18 @@ def model(platform: str) -> type[BaseModel]:
     return m
 
 
+def cap(platform: str) -> int:
+    """The body cap; a pattern quantifier, since strict mode takes no maxLength."""
+    n: int = pg().body_cap(pg().PLATFORM_RULES[platform])
+    return n
+
+
 def worst(platform: str) -> dict[str, Any]:
     """Every field at its maximum length and item count."""
-    props = model(platform).model_json_schema()["properties"]
     n = TAGS[platform][1]
     out: dict[str, Any] = {
         "hook": "h" * 150,
-        "body": "b" * props["body"]["maxLength"],
+        "body": "b" * cap(platform),
         "cta": "c" * 150,
         "hashtags": [f"{i:02d}" + "x" * 28 for i in range(n)],
         "alt_text": "a" * 250,
@@ -63,9 +70,8 @@ class TestFR_E1:
 
     @pytest.mark.parametrize("platform", list(LIMITS))
     def test_fr_e1_5_body_one_over_the_cap_is_rejected(self, platform: str) -> None:
-        cap = model(platform).model_json_schema()["properties"]["body"]["maxLength"]
         with pytest.raises(ValidationError):
-            model(platform)(**{**valid(platform), "body": "b" * (cap + 1)})
+            model(platform)(**{**valid(platform), "body": "b" * (cap(platform) + 1)})
 
     @pytest.mark.parametrize("platform", list(LIMITS))
     def test_fr_e1_5_hook_with_a_newline_is_rejected(self, platform: str) -> None:
@@ -90,6 +96,12 @@ class TestFR_E1:
         tags = ["Tag", "tag", "c", "d", "e"]
         with pytest.raises(ValidationError):
             model(platform)(**{**valid(platform), "hashtags": tags})
+
+    @pytest.mark.parametrize("platform", list(LIMITS))
+    def test_fr_e1_5_schema_is_strict_safe(self, platform: str) -> None:
+        schema = json.dumps(to_strict_json_schema(model(platform)))
+        assert "maxLength" not in schema
+        assert "minLength" not in schema
 
     def test_fr_e1_5_first_comment_only_on_instagram(self) -> None:
         assert "first_comment" in model("instagram").model_json_schema()["properties"]
