@@ -36,7 +36,7 @@ export function StrategyScreen({
       onChange={setStrategy}
       save={async (s) => {
         setStrategy({ ...s, proposed: false, savedAt: now });
-        return true;
+        return "saved";
       }}
     >
       <PrototypeStates hint="Pick a state to see the strategy while loading or when loading fails.">

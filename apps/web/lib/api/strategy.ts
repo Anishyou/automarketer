@@ -7,6 +7,7 @@ import type {
   PillarSuggestion,
   Platform,
   Strategy,
+  StrategySave,
 } from "@/components/brand/types";
 import { api, ApiError } from "./client";
 import { useJob } from "./jobs";
@@ -17,6 +18,7 @@ type In = components["schemas"]["StrategyIn"];
 type SlotOut = components["schemas"]["SlotOut"];
 
 const FINISHED = ["succeeded", "dead", "cancelled"];
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 // The API calls Google Business Profile `gbp`; every other platform id is the same.
 const toView = (p: string) => (p === "gbp" ? "google_business" : p) as Platform;
 const toApi = (p: Platform) => (p === "google_business" ? "gbp" : p);
@@ -103,10 +105,11 @@ export function useStrategy(brandId: string | null) {
   });
   const out = query.data;
   const loaded = React.useMemo(() => out && toStrategy(out), [out]);
-  // Edits belong to the brand they were made on.
-  const [edits, setEdits] = React.useState<{ brandId: string; value: Strategy } | null>(null);
-  const value = (edits && edits.brandId === brandId ? edits.value : loaded) ?? null;
-  const setValue = (v: Strategy) => brandId && setEdits({ brandId, value: v });
+  // Edits belong to the strategy they were made on: language rows map to its tags by position, so
+  // a different strategy underneath (another brand, a new proposal) starts the form again.
+  const [edits, setEdits] = React.useState<{ out: Out; value: Strategy } | null>(null);
+  const value = (edits && edits.out === out ? edits.value : loaded) ?? null;
+  const setValue = (v: Strategy) => out && setEdits({ out, value: v });
 
   const [pillarsJob, setPillarsJob] = React.useState<string | null>(null);
   const [failed, setFailed] = React.useState(false);
@@ -142,29 +145,33 @@ export function useStrategy(brandId: string | null) {
     setPillarsJob(null);
     if (status !== "succeeded") return setFailed(true);
     void refetch().then(({ data }) => {
-      if (data)
-        setEdits((e) =>
-          e && e.value.pillars.length === 0
-            ? { ...e, value: { ...e.value, pillars: data.pillars } }
-            : e,
-        );
+      if (!data) return;
+      setEdits((e) =>
+        e && same(e.out.languages, data.languages)
+          ? {
+              out: data,
+              value: e.value.pillars.length ? e.value : { ...e.value, pillars: data.pillars },
+            }
+          : null,
+      );
     });
   }, [pillarsJob, status, refetch]);
 
-  const save = async (v: Strategy) => {
-    if (!out) return false;
+  const save = async (v: Strategy): Promise<StrategySave> => {
+    if (!out) return "error";
     try {
-      const { data } = await api.PUT("/v1/brands/{brand_id}/strategy", {
+      const { data, response } = await api.PUT("/v1/brands/{brand_id}/strategy", {
         ...path,
         body: toStrategyIn(v, out),
       });
       if (data) {
         queryClient.setQueryData(["strategy", brandId], data);
         setEdits(null);
-        return true;
+        return "saved";
       }
+      if (response.status === 422) return "invalid";
     } catch {}
-    return false;
+    return "error";
   };
 
   return {

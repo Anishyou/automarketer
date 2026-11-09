@@ -117,6 +117,9 @@ export type Strategy = {
   savedAt: string | null;
 };
 
+// A strategy save: "invalid" when the API refused the values (422).
+export type StrategySave = "saved" | "invalid" | "error";
+
 // While pillars are suggested (FR-D2): the job's progress; "failed" once it or its request failed.
 export type PillarSuggestion = { progress: number } | "failed" | null;
 

@@ -260,15 +260,13 @@ describe("FR-M1 real strategy page", () => {
       json(200, done ? STRATEGY : { ...STRATEGY, pillars: [] });
     routes["POST /v1/brands/b1/strategy/pillars"] = () =>
       json(202, { brand_id: "b1", job_id: "j1" });
-    routes["GET /v1/jobs/j1"] = () => {
-      if (done) return json(200, job("succeeded", { progress: 100 }));
-      setTimeout(() => (done = true), 1200);
-      return json(200, job("running", { progress: 0 }));
-    };
+    routes["GET /v1/jobs/j1"] = () =>
+      json(200, done ? job("succeeded", { progress: 100 }) : job("running", { progress: 0 }));
     await mount();
     expect(await screen.findByText("Suggesting content pillars", {}, SLOW)).toBeVisible();
     expect(screen.getByText("We're writing them from your brand profile.")).toBeVisible();
     expect(screen.getByRole("progressbar", { name: "Suggesting pillars" })).toBeVisible();
+    done = true; // the next poll finishes the job
     await waitFor(() => expect(screen.getAllByLabelText("Pillar name")).toHaveLength(5), {
       timeout: 8000,
     });
@@ -288,5 +286,34 @@ describe("FR-M1 real strategy page", () => {
     expect(count("POST /v1/brands/b1/strategy/pillars")).toBe(1);
     click("Try again");
     await waitFor(() => expect(count("POST /v1/brands/b1/strategy/pillars")).toBe(2), SLOW);
+  });
+});
+
+describe("FR-M1 strategy limits", () => {
+  test("ac3_the_form_keeps_to_the_api_limits", async () => {
+    await mount();
+    await screen.findByText("Proposed", {}, SLOW);
+    expect(screen.getAllByLabelText("Pillar name")[0]).toHaveAttribute("maxlength", "40");
+    expect(screen.getAllByLabelText("Example angle")[0]).toHaveAttribute("maxlength", "120");
+    const addAngle = () => screen.getAllByRole("button", { name: "Add angle" })[0];
+    for (let i = 0; i < 4; i++) fireEvent.click(addAngle());
+    expect(addAngle()).toBeDisabled(); // 5 angles
+    // Fractions and negatives fail even when the mix adds up to 100.
+    fireEvent.change(screen.getByLabelText("Images"), { target: { value: "60.5" } });
+    fireEvent.change(screen.getByLabelText("Carousels"), { target: { value: "19.5" } });
+    click("Save strategy");
+    expect(await screen.findByText("Use whole numbers from 0 to 100.")).toBeVisible();
+    expect(count("PUT /v1/brands/b1/strategy")).toBe(0);
+  });
+
+  test("ac2_a_422_on_save_says_the_values_not_the_connection", async () => {
+    routes["PUT /v1/brands/b1/strategy"] = () => json(422, err("validation_error"));
+    await mount();
+    await screen.findByText("Proposed", {}, SLOW);
+    click("Save strategy");
+    expect(await screen.findByText("Couldn't save the strategy", {}, SLOW)).toBeVisible();
+    expect(
+      screen.getByText("Some of it is outside what we can plan. Check each section and try again."),
+    ).toBeVisible();
   });
 });

@@ -10,9 +10,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { BrandHeader, BrandTitle, type HeaderBrand } from "./brand-header";
 import { StrategyForm, hasStrategyErrors, strategyErrors } from "./strategy-form";
-import type { PillarSuggestion, Strategy } from "./types";
+import type { PillarSuggestion, Strategy, StrategySave } from "./types";
 
 export type StrategyLoad = "ready" | "loading" | "error";
+
+// What a failed save says. A 422 means the values, not the connection.
+export const saveFailed = (outcome: Exclude<StrategySave, "saved">) => ({
+  variant: "error" as const,
+  title: "Couldn't save the strategy",
+  description:
+    outcome === "invalid"
+      ? "Some of it is outside what we can plan. Check each section and try again."
+      : "Check your connection and try again.",
+});
 
 export function StrategySkeleton() {
   return (
@@ -100,7 +110,7 @@ export function StrategyScreen({
   onRetry: () => void;
   value: Strategy | null; // null only while not ready
   onChange: (value: Strategy) => void;
-  save: (value: Strategy) => Promise<boolean>; // false when it failed
+  save: (value: Strategy) => Promise<StrategySave>;
   suggestion?: PillarSuggestion;
   onSuggest?: () => void;
   children?: React.ReactNode;
@@ -108,7 +118,7 @@ export function StrategyScreen({
   const { show: toast } = useToast();
   const [showErrors, setShowErrors] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
-  const formRef = React.useRef<HTMLDivElement>(null);
+  const formRef = React.useRef<HTMLFieldSetElement>(null);
   const ready = load === "ready" && value !== null;
   const errors = showErrors && value ? strategyErrors(value) : {};
 
@@ -125,15 +135,11 @@ export function StrategyScreen({
     }
     setShowErrors(false);
     setSaving(true);
-    const ok = await save(value);
+    const outcome = await save(value);
     setSaving(false);
-    if (ok) toast({ title: "Strategy saved", variant: "success" });
-    else
-      toast({
-        variant: "error",
-        title: "Couldn't save the strategy",
-        description: "Check your connection and try again.",
-      });
+    toast(
+      outcome === "saved" ? { title: "Strategy saved", variant: "success" } : saveFailed(outcome),
+    );
   };
 
   return (
@@ -171,9 +177,10 @@ export function StrategyScreen({
       {load === "loading" && <StrategySkeleton />}
       {load === "error" && <StrategyLoadError onRetry={onRetry} />}
       {ready && (
-        <div ref={formRef} className="max-w-3xl">
+        // Locked while saving, so nothing typed meanwhile is lost when the saved strategy returns.
+        <fieldset ref={formRef} disabled={saving} className="max-w-3xl min-w-0">
           <StrategyForm value={value} errors={errors} onChange={onChange} />
-        </div>
+        </fieldset>
       )}
       {children}
     </div>
