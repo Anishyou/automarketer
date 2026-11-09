@@ -1,8 +1,9 @@
 """Brand creation: a brand from a website URL and the crawl job that reads it (FR-B1), a brand
 without a website and the manual_profile job that drafts its profile (FR-B7), and the re-crawl
-that refreshes a profile (FR-B5)."""
+that refreshes a profile (FR-B5), and the brand's time zone, country and region (FR-H7, FR-D6)."""
 
 import uuid
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,6 +46,23 @@ async def create_manual(
     )
     await db.commit()
     return brand, job
+
+
+async def update_settings(
+    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, changes: dict[str, Any]
+) -> Brand:
+    """Sets the brand's timezone, country and region from `changes` (validated by the router)."""
+    brand = (
+        await db.scalars(
+            select(Brand)
+            .where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
+            .with_for_update()
+        )
+    ).one()
+    for name, value in changes.items():
+        setattr(brand, name, value)
+    await db.commit()
+    return brand
 
 
 async def recrawl(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> Job:
