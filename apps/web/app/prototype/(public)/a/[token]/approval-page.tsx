@@ -1,13 +1,18 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
-import { CircleCheck, Clock, Info, Link2Off, Minus, PencilLine, Plus, Undo2 } from "lucide-react";
-import { PostPreview, whereText, type ApprovalPost } from "@/components/approval/post-preview";
-import { BrandMark } from "@/components/brand/brand-mark";
+import { ApprovalScreen } from "@/components/approval/approval-screen";
+import type { ApprovalPost } from "@/components/approval/post-preview";
+import type { ApprovalLinkView, ApprovalScreenView } from "@/components/approval/types";
 import { PrototypeShow, PrototypeStates } from "@/components/prototype/prototype-states";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { ApprovalState } from "@/mocks/approvals";
 
 export type ApprovalLink = {
@@ -20,6 +25,8 @@ export type ApprovalLink = {
   changedBy: string | null;
   at: string | null;
   undoUntil: string;
+  // used: the decision that used the link.
+  decision: "approve" | "skip" | null;
 };
 
 type View = ApprovalState | "undone" | "unknown";
@@ -35,245 +42,161 @@ const views: { value: View; label: string }[] = [
   { value: "unknown", label: "Link doesn't work" },
 ];
 
-const UNKNOWN = "not-a-real-token";
+// The states added after the first design (docs/DESIGN.md), in a second select.
+type More =
+  | "rewriting"
+  | "rewriting-unnamed"
+  | "blocked"
+  | "past"
+  | "failed"
+  | "used-skip"
+  | "changed-elsewhere"
+  | "changed-photo"
+  | "changed-other"
+  | "changed-rewritten"
+  | "approved-passed"
+  | "expired-done"
+  | "loading"
+  | "load-error";
 
-// The brand's colour band with its mark overlapping it, as on the photo request page.
-function Masthead({ brand }: { brand: ApprovalPost["brand"] }) {
-  return (
-    <div className="flex flex-col">
-      <div
-        className={cn("h-24 ring-1 ring-border ring-inset", !brand.colour && "bg-card")}
-        style={brand.colour ? { backgroundColor: brand.colour } : undefined}
-      />
-      <div className="mx-auto -mt-8 w-full max-w-md px-4">
-        <BrandMark
-          name={brand.name}
-          logo={brand.logo}
-          colour={brand.colour}
-          size={64}
-          className="ring-4 ring-background"
-        />
-      </div>
-    </div>
-  );
+const more: { value: More; label: string }[] = [
+  { value: "rewriting", label: "Needs a look: being rewritten" },
+  { value: "rewriting-unnamed", label: "Needs a look: rewritten, no name" },
+  { value: "blocked", label: "Needs a look: needs a fix" },
+  { value: "past", label: "Needs a look: time passed" },
+  { value: "failed", label: "Needs a look: couldn't publish" },
+  { value: "used-skip", label: "Link used to skip" },
+  { value: "changed-elsewhere", label: "Changed: time and photo" },
+  { value: "changed-photo", label: "Changed: photo" },
+  { value: "changed-other", label: "Changed: other parts" },
+  { value: "changed-rewritten", label: "Changed: rewritten by us" },
+  { value: "approved-passed", label: "Already approved, time passed" },
+  { value: "expired-done", label: "Link expired, nothing waiting" },
+  { value: "loading", label: "Loading" },
+  { value: "load-error", label: "Load error" },
+];
+
+const UNKNOWN = "not-a-real-token";
+const EDITOR = { by: "Maya Sato", at: "Wed 21 Oct, 16:20" };
+
+const linkView = (link: ApprovalLink, state: ApprovalLinkView["state"]): ApprovalLinkView => ({
+  state,
+  reason: null,
+  decision: link.decision,
+  at: link.at,
+  by: link.changedBy,
+  undoUntil: link.undoUntil,
+  version: 1,
+  changes: link.emailCaption
+    ? [{ field: "caption", before: link.emailCaption, after: link.post.caption }]
+    : [],
+  passed: false,
+  post: link.post,
+  calendarHref: `/prototype/brands/${link.brandId}/calendar`,
+});
+
+function screenView(link: ApprovalLink | null, view: View, extra: More | null): ApprovalScreenView {
+  if (extra === "loading") return { kind: "loading" };
+  if (extra === "load-error") return { kind: "load-error" };
+  if (!link) return { kind: "unknown" };
+  const expired = { kind: "expired", brand: link.post.brand, endedOn: link.at ?? "" } as const;
+  const as = (state: ApprovalLinkView["state"], change: Partial<ApprovalLinkView>) =>
+    ({ kind: "link", link: { ...linkView(link, state), ...change } }) as const;
+  const changed = (changes: ApprovalLinkView["changes"], by: string | null) =>
+    as("changed", { changes, at: EDITOR.at, by });
+  switch (extra) {
+    case "rewriting":
+      return as("open_in_app", { reason: "rewriting", ...EDITOR });
+    case "rewriting-unnamed":
+      return as("open_in_app", { reason: "rewriting", at: null, by: null });
+    case "blocked":
+      return as("open_in_app", { reason: "blocked" });
+    case "past":
+      return as("open_in_app", { reason: "past", at: link.post.goesOut });
+    case "failed":
+      return as("open_in_app", { reason: "failed" });
+    case "used-skip":
+      return as("used", { decision: "skip", at: "Wed 21 Oct, 08:40" });
+    case "changed-elsewhere":
+      return changed(
+        [
+          { field: "starts_at", before: "Fri 23 Oct, 18:00", after: "Fri 23 Oct, 19:30" },
+          { field: "photo", before: null, after: null },
+        ],
+        EDITOR.by,
+      );
+    case "changed-photo":
+      return changed([{ field: "photo", before: null, after: null }], EDITOR.by);
+    case "changed-other":
+      return changed([{ field: "other", before: null, after: null }], EDITOR.by);
+    case "changed-rewritten":
+      return changed(
+        [{ field: "caption", before: "Last week's caption.", after: link.post.caption }],
+        null,
+      );
+    case "approved-passed":
+      return as("already_approved", { passed: true, at: "Wed 21 Oct, 20:12" });
+    case "expired-done":
+      return { ...expired, waiting: false };
+  }
+  if (view === "unknown") return { kind: "unknown" };
+  if (view === "expired") return { ...expired, waiting: true };
+  return as(view === "already-approved" ? "already_approved" : view, {});
 }
 
+// The prototype's landing page on fixtures: the shared ApprovalScreen with simulated decisions.
 export function ApprovalPage({ links, initial }: { links: ApprovalLink[]; initial: string }) {
   const [token, setToken] = React.useState(initial);
   const link = links.find((l) => l.token === token) ?? null;
   const [picked, setPicked] = React.useState<View | null>(null);
+  const [extra, setExtra] = React.useState<More | null>(null);
   const view: View = link ? (picked ?? link.state) : "unknown";
-  const heading = React.useRef<HTMLHeadingElement>(null);
-
-  // A decision swaps the page: start it at the top, focus on its h1.
-  const swapped = React.useRef(false);
-  React.useEffect(() => {
-    if (!swapped.current) {
-      swapped.current = true;
-      return;
-    }
-    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
-    heading.current?.focus({ preventScroll: true });
-  }, [view, token]);
+  const moreId = React.useId();
 
   const choose = (v: View) => {
     const next = v === "unknown" ? UNKNOWN : (links.find((l) => l.state === v) ?? links[0]).token;
     setToken(next);
     setPicked(v === "undone" ? v : null);
+    setExtra(null);
     window.history.replaceState(null, "", `/prototype/a/${next}`);
   };
+  // A later state needs a post: from the unknown link, the first fixture's.
+  const chooseMore = (v: More) => {
+    if (!link) setToken(links[0].token);
+    setPicked(null);
+    setExtra(v);
+  };
+  const decided = (v: View) => {
+    setExtra(null);
+    setPicked(v);
+  };
 
-  const head = (icon: React.ReactNode, title: string, ...lines: string[]) => (
-    <div className="flex flex-col items-start gap-4">
-      {icon}
-      <h1 ref={heading} tabIndex={-1} className="text-display focus:outline-none">
-        {title}
-      </h1>
-      {lines.map((l) => (
-        <p key={l} className="text-body text-muted-foreground">
-          {l}
-        </p>
-      ))}
-    </div>
-  );
-  const icon = "size-12 text-muted-foreground";
-  const toApp = (label: string, href = "/prototype/review") => (
-    <Button asChild size="lg" className="flex-1">
-      <Link href={href}>{label}</Link>
-    </Button>
-  );
-
-  let body: React.ReactNode;
-  let bar: React.ReactNode;
-  if (!link) {
-    body = head(
-      <div aria-hidden className="size-16 rounded-lg border-2 border-dashed border-input" />,
-      "This link doesn't work",
-      "Check you opened the whole link from the email, or find your posts in AutoMarketer.",
-    );
-    bar = toApp("Review in AutoMarketer");
-  } else {
-    const { post } = link;
-    const where = whereText(post.platforms);
-    const undo = (
-      <Button variant="secondary" size="lg" className="flex-1" onClick={() => setPicked("undone")}>
-        <Undo2 aria-hidden />
-        Undo
-      </Button>
-    );
-    const preview = <PostPreview post={post} />;
-    switch (view) {
-      case "approved":
-        body = (
-          <>
-            {head(
-              <CircleCheck className="size-12 text-success" aria-hidden />,
-              "Post approved",
-              `Goes out ${post.goesOut} on ${where}.`,
-              `Changed your mind? You can undo this until ${link.undoUntil}.`,
-            )}
-            {preview}
-          </>
-        );
-        bar = undo;
-        break;
-      case "skipped":
-        body = (
-          <>
-            {head(
-              <Minus className={icon} aria-hidden />,
-              "Post skipped",
-              `It won't go out on ${post.goesOut}.`,
-              `Changed your mind? You can undo this until ${link.undoUntil}.`,
-            )}
-            {preview}
-          </>
-        );
-        bar = undo;
-        break;
-      case "undone":
-        body = (
-          <>
-            {head(
-              <Undo2 className={icon} aria-hidden />,
-              "Undone",
-              "Nothing is decided for this post yet. It's waiting for your OK again.",
-            )}
-            {preview}
-          </>
-        );
-        bar = (
-          <>
-            <Button
-              variant="secondary"
-              size="lg"
-              className="flex-1"
-              onClick={() => setPicked("skipped")}
-            >
-              Skip
-            </Button>
-            <Button size="lg" className="flex-1" onClick={() => setPicked("approved")}>
-              Approve
-            </Button>
-          </>
-        );
-        break;
-      case "already-approved":
-        body = (
-          <>
-            {head(
-              <Info className={icon} aria-hidden />,
-              "You already approved this post",
-              `You approved it on ${link.at}. It goes out ${post.goesOut} on ${where}, so there's nothing else to do.`,
-            )}
-            {preview}
-          </>
-        );
-        bar = toApp("Open the calendar", `/prototype/brands/${link.brandId}/calendar`);
-        break;
-      case "changed":
-        body = (
-          <>
-            {head(
-              <PencilLine className="size-12 text-warning" aria-hidden />,
-              "This post changed after we emailed you",
-              `${link.changedBy} edited the caption on ${link.at}. Check the new version before it goes out.`,
-            )}
-            <section aria-labelledby="changes" className="flex flex-col gap-3">
-              <h2 id="changes" className="text-headline">
-                What changed
-              </h2>
-              <div className="flex flex-col gap-2">
-                <p className="text-caption text-muted-foreground">In the email</p>
-                <p className="flex items-start gap-2 rounded-md bg-destructive-subtle p-3 text-body break-words">
-                  <Minus className="mt-1 size-4 shrink-0" aria-hidden />
-                  <span className="sr-only">Removed</span>
-                  <span className="min-w-0">{link.emailCaption}</span>
-                </p>
-              </div>
-              <div className="flex flex-col gap-2">
-                <p className="text-caption text-muted-foreground">Now</p>
-                <p className="flex items-start gap-2 rounded-md bg-success-subtle p-3 text-body break-words">
-                  <Plus className="mt-1 size-4 shrink-0" aria-hidden />
-                  <span className="sr-only">Added</span>
-                  <span className="min-w-0">{post.caption}</span>
-                </p>
-              </div>
-            </section>
-            {preview}
-          </>
-        );
-        bar = (
-          <>
-            <Button
-              variant="secondary"
-              size="lg"
-              className="flex-1"
-              onClick={() => setPicked("skipped")}
-            >
-              Skip
-            </Button>
-            <Button size="lg" className="flex-[2]" onClick={() => setPicked("approved")}>
-              Approve this version
-            </Button>
-          </>
-        );
-        break;
-      case "expired":
-        body = head(
-          <Clock className={icon} aria-hidden />,
-          "This link has expired",
-          `Approve links work for 7 days, and this one ended on ${link.at}.`,
-          "The post is still waiting for you in AutoMarketer, so you can approve it there.",
-        );
-        bar = toApp("Review in AutoMarketer");
-        break;
-      case "used":
-        body = head(
-          <Link2Off className={icon} aria-hidden />,
-          "This link has already been used",
-          `Each link works once. This post was skipped on ${link.at}, so it won't go out.`,
-          "To change that, open it in AutoMarketer.",
-        );
-        bar = toApp("Open in AutoMarketer");
-        break;
-    }
-  }
-
-  // The pill sits 16 px above the action bar.
   return (
-    <div className="flex min-h-dvh flex-col [--bottom-bar:calc(76px+env(safe-area-inset-bottom))]">
-      {link && <Masthead brand={link.post.brand} />}
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-8 px-4 pt-6 pb-40">
-        {body}
-        <p className="text-caption text-muted-foreground">Sent with AutoMarketer</p>
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background px-4 pt-4 pb-[calc(16px+env(safe-area-inset-bottom))] supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-xl">
-          <div className="mx-auto flex w-full max-w-md gap-2">{bar}</div>
+    <ApprovalScreen
+      view={screenView(link, view, extra)}
+      reviewHref="/prototype/review"
+      onDecide={(action) => decided(action === "approve" ? "approved" : "skipped")}
+      onUndo={() => decided("undone")}
+      onRetry={() => setExtra(null)}
+    >
+      <PrototypeStates hint="Open each page an Approve or Skip link from the email can land on.">
+        <PrototypeShow value={view} options={views} onChange={choose} />
+        <div className="flex items-center gap-2">
+          <Label htmlFor={moreId}>More</Label>
+          <Select value={extra ?? ""} onValueChange={(v) => chooseMore(v as More)}>
+            <SelectTrigger id={moreId} className="w-52">
+              <SelectValue placeholder="Later states" />
+            </SelectTrigger>
+            <SelectContent>
+              {more.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-        <PrototypeStates hint="Open each page an Approve or Skip link from the email can land on.">
-          <PrototypeShow value={view} options={views} onChange={choose} />
-        </PrototypeStates>
-      </main>
-    </div>
+      </PrototypeStates>
+    </ApprovalScreen>
   );
 }

@@ -3,7 +3,8 @@ import { platform, type Platform } from "@/components/brand/types";
 
 export type ApprovalPost = {
   brand: { name: string; logo: string | null; colour: string | null };
-  photo: { src: string; alt: string };
+  // null: a post without an image, or one whose image has gone.
+  photo: { src: string; alt: string } | null;
   caption: string;
   hashtags: string[];
   // Already formatted in the brand's timezone: "Fri 23 Oct, 18:00".
@@ -25,10 +26,12 @@ export function PostPreview({
 }) {
   return (
     <article className="flex flex-col overflow-hidden rounded-2xl border">
-      <div className="aspect-[4/5] bg-muted">
-        {/* eslint-disable-next-line @next/next/no-img-element -- a local fixture image */}
-        <img src={post.photo.src} alt={post.photo.alt} className="size-full object-cover" />
-      </div>
+      {post.photo && (
+        <div className="aspect-[4/5] bg-muted">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a fixture or signed storage URL */}
+          <img src={post.photo.src} alt={post.photo.alt} className="size-full object-cover" />
+        </div>
+      )}
       <div className="flex flex-col gap-4 p-4 sm:p-6">
         <div className="flex items-center gap-3">
           <BrandMark
@@ -44,10 +47,12 @@ export function PostPreview({
           </h2>
         </div>
         <div className="flex flex-col gap-2">
-          <p className="text-body text-pretty">{post.caption}</p>
-          <p className="text-caption text-muted-foreground">
-            {post.hashtags.map((h) => `#${h}`).join(" ")}
-          </p>
+          <p className="text-body text-pretty whitespace-pre-line">{post.caption}</p>
+          {post.hashtags.length > 0 && (
+            <p className="text-caption text-muted-foreground">
+              {post.hashtags.map((h) => `#${h}`).join(" ")}
+            </p>
+          )}
         </div>
         <dl className="grid gap-2 sm:grid-cols-2">
           <div className="rounded-xl bg-card p-3">
