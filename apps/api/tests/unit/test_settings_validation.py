@@ -1,3 +1,4 @@
+import base64
 import importlib
 from collections.abc import Iterator
 from pathlib import Path
@@ -6,7 +7,7 @@ from typing import Any
 import pytest
 
 from app.core.settings import Settings, get_settings
-from tests.helpers import real_settings
+from tests.helpers import REAL_ENV, real_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 ENV_VARS = (
@@ -36,6 +37,11 @@ ENV_VARS = (
     "SMTP_PASSWORD",
     "APPROVAL_LINK_KEY",
     "APP_LINK_DOMAIN",
+    "TOKEN_ENCRYPTION_KEY",
+    "AGGREGATOR_API_URL",
+    "AGGREGATOR_API_KEY",
+    "AGGREGATOR_DOMAIN",
+    "AGGREGATOR_PRIVATE_KEY",
 )
 
 
@@ -120,7 +126,6 @@ class TestFR_L1:
 
 
 SECRET = "sk-secret-value"  # noqa: S105
-LINK_KEY = "approval-link-key-" + "x" * 32
 
 
 class TestFR_L1_Providers:
@@ -161,11 +166,9 @@ class TestFR_L1_Providers:
     def test_fr_l1_16_real_with_a_key_and_defaults_loads(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("PROVIDERS", "real")
+        for name, value in REAL_ENV.items():
+            monkeypatch.setenv(name, value)
         monkeypatch.setenv("OPENAI_API_KEY", SECRET)
-        monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
-        monkeypatch.setenv("EMAIL_FROM", "hello@example.com")
-        monkeypatch.setenv("APPROVAL_LINK_KEY", LINK_KEY)
         s: Any = get_settings()
         assert s.providers == "real"
         assert s.openai_api_key is not None
@@ -304,10 +307,10 @@ class TestFR_N1:
 
 class TestFR_G7_Settings:
     def real_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("PROVIDERS", "real")
-        monkeypatch.setenv("OPENAI_API_KEY", SECRET)
-        monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
-        monkeypatch.setenv("EMAIL_FROM", "hello@example.com")
+        """Every real-mode variable but APPROVAL_LINK_KEY (lesson 19: from REAL_ENV)."""
+        for name, value in REAL_ENV.items():
+            if name != "APPROVAL_LINK_KEY":
+                monkeypatch.setenv(name, value)
 
     @pytest.mark.parametrize("key", [None, "k" * 31], ids=["unset", "31_characters"])
     def test_fr_g7_19_real_needs_an_approval_link_key_of_32_characters(
@@ -373,3 +376,181 @@ class TestFR_I7:
         assert "APP_LINK_DOMAIN" in text
         assert "Short links (FR-I7)" in text
         assert "/l/<code>" in text
+
+
+NEW_REAL = (
+    "TOKEN_ENCRYPTION_KEY",
+    "AGGREGATOR_API_URL",
+    "AGGREGATOR_API_KEY",
+    "AGGREGATOR_DOMAIN",
+    "AGGREGATOR_PRIVATE_KEY",
+)
+B64_ERROR = "TOKEN_ENCRYPTION_KEY: Value error, must be 32 bytes, base64-encoded"
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+def set_real(monkeypatch: pytest.MonkeyPatch, *without: str) -> None:
+    for name, value in REAL_ENV.items():
+        if name not in without:
+            monkeypatch.setenv(name, value)
+
+
+def error_lines(exc: pytest.ExceptionInfo[Exception]) -> list[str]:
+    return [line.strip() for line in str(exc.value).splitlines()]
+
+
+# 32 bytes whose standard base64 has "+" and "/", so the URL-safe form has "-" and "_".
+URLSAFE_BYTES = bytes([0xFB, 0xFF, 0xBF] * 10 + [0xFB, 0xFF])
+
+
+class TestNFR_S6:
+    # AC 16: the new variables
+    def test_nfr_s6_16_env_vars_list_includes_the_new_variables(self) -> None:
+        for name in NEW_REAL:
+            assert name in ENV_VARS
+        assert set(NEW_REAL) <= set(REAL_ENV)
+
+    @pytest.mark.parametrize("missing", NEW_REAL)
+    def test_nfr_s6_16_real_needs_each_variable(
+        self, monkeypatch: pytest.MonkeyPatch, missing: str
+    ) -> None:
+        set_real(monkeypatch, missing)
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert f"{missing}: Value error, is required when PROVIDERS is real" in error_lines(exc)
+        for name, value in REAL_ENV.items():
+            if name != "PROVIDERS" and len(value) > 8:
+                assert value not in str(exc.value)
+
+    def test_nfr_s6_16_real_with_every_variable_loads(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_real(monkeypatch)
+        s: Any = get_settings()
+        assert s.providers == "real"
+        assert s.aggregator_api_url == REAL_ENV["AGGREGATOR_API_URL"]
+        assert s.aggregator_domain == REAL_ENV["AGGREGATOR_DOMAIN"]
+        assert s.aggregator_api_key.get_secret_value() == REAL_ENV["AGGREGATOR_API_KEY"]
+        assert s.aggregator_private_key.get_secret_value() == REAL_ENV["AGGREGATOR_PRIVATE_KEY"]
+        assert s.token_encryption_key.get_secret_value() == REAL_ENV["TOKEN_ENCRYPTION_KEY"]
+        for name in ("AGGREGATOR_API_KEY", "AGGREGATOR_PRIVATE_KEY", "TOKEN_ENCRYPTION_KEY"):
+            assert REAL_ENV[name] not in repr(s)
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            b64(b"k" * 31),
+            b64(b"k" * 33),
+            base64.urlsafe_b64encode(URLSAFE_BYTES).decode(),
+            b64(b"k" * 32)[:20] + chr(10) + b64(b"k" * 32)[20:],
+            b64(b"k" * 32) + chr(10),
+            b64(b"k" * 32).rstrip("="),
+            "not base64 at all!",
+        ],
+        ids=[
+            "31_bytes",
+            "33_bytes",
+            "urlsafe",
+            "embedded_newline",
+            "trailing_newline",
+            "unpadded",
+            "garbage",
+        ],
+    )
+    @pytest.mark.parametrize("providers", ["fake", "real"])
+    def test_nfr_s6_16_token_encryption_key_must_be_32_base64_bytes(
+        self, monkeypatch: pytest.MonkeyPatch, value: str, providers: str
+    ) -> None:
+        assert "-" in base64.urlsafe_b64encode(URLSAFE_BYTES).decode()
+        if providers == "real":
+            set_real(monkeypatch)
+        monkeypatch.setenv("TOKEN_ENCRYPTION_KEY", value)
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert B64_ERROR in error_lines(exc)
+        assert value.strip() not in str(exc.value)
+
+    def test_nfr_s6_16_a_valid_key_loads_in_fake_mode(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        value = b64(URLSAFE_BYTES)
+        monkeypatch.setenv("TOKEN_ENCRYPTION_KEY", value)
+        s: Any = get_settings()
+        assert s.token_encryption_key.get_secret_value() == value
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://aggregator.example",
+            "https://aggregator.example/api",
+            "https://aggregator.example/",
+            "aggregator.example",
+        ],
+    )
+    @pytest.mark.parametrize("providers", ["fake", "real"])
+    def test_nfr_s6_16_aggregator_api_url_must_be_an_https_origin(
+        self, monkeypatch: pytest.MonkeyPatch, url: str, providers: str
+    ) -> None:
+        if providers == "real":
+            set_real(monkeypatch)
+        monkeypatch.setenv("AGGREGATOR_API_URL", url)
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert any(line.startswith("AGGREGATOR_API_URL:") for line in error_lines(exc))
+
+    def test_nfr_s6_16_an_https_origin_with_a_port_loads(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("AGGREGATOR_API_URL", "https://aggregator.example:8443")
+        assert get_settings().aggregator_api_url == "https://aggregator.example:8443"  # type: ignore[attr-defined]
+
+    def test_nfr_s6_16_real_local_storage_needs_a_signing_key(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_real(monkeypatch, "STORAGE_SIGNING_KEY")
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert (
+            "STORAGE_SIGNING_KEY: Value error, is required when PROVIDERS is real and "
+            "STORAGE_BACKEND is local"
+        ) in error_lines(exc)
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://localhost:5110",
+            "https://localhost",
+            "https://localhost:5110",
+            "https://127.0.0.1:5110",
+            "http://api.example.com",
+        ],
+    )
+    def test_nfr_s6_16_real_local_storage_needs_a_public_https_api_url(
+        self, monkeypatch: pytest.MonkeyPatch, url: str
+    ) -> None:
+        set_real(monkeypatch)
+        monkeypatch.setenv("PUBLIC_API_URL", url)
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert (
+            "PUBLIC_API_URL: Value error, must be a public https origin when PROVIDERS is real "
+            "and STORAGE_BACKEND is local"
+        ) in error_lines(exc)
+
+    def test_nfr_s6_16_real_s3_storage_needs_neither(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        set_real(monkeypatch, "STORAGE_SIGNING_KEY", "PUBLIC_API_URL")
+        monkeypatch.setenv("STORAGE_BACKEND", "s3")
+        monkeypatch.setenv("S3_BUCKET", "b")
+        assert get_settings().providers == "real"
+
+    def test_nfr_s6_16_fake_mode_starts_without_the_new_variables(self) -> None:
+        s: Any = get_settings()
+        assert s.providers == "fake"
+        assert s.token_encryption_key is None
+        assert s.aggregator_api_url is None
+        assert s.aggregator_api_key is None
+        assert s.aggregator_domain is None
+        assert s.aggregator_private_key is None

@@ -355,8 +355,6 @@ class TestFR_E7:
             mod = registry_mod()
             registry = mod.build_registry(
                 real_settings(
-                    openai_api_key="sk-test-123",
-                    email_from="hello@example.com",
                     text_fallback_provider="openai",
                     text_fallback_model="gpt-4.1-mini",
                 ),
