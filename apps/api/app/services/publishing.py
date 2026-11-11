@@ -21,7 +21,7 @@ from app.domain.strategy import Platform
 from app.providers.publishers.base import Media, PostSpec, Publisher, PublishError
 from app.providers.registry import _release_slots
 from app.providers.storage.keys import CONTENT_TYPES, asset_key
-from app.services import post_generation
+from app.services import links, post_generation
 from app.services.post_generation import PLATFORM_RULES
 from app.workers.queue import JobContext, JobQueue
 
@@ -208,8 +208,8 @@ async def _publish(
             if latest is not None and latest.status == "succeeded":
                 exported |= latest.export_key is not None  # live: never sent again
                 continue
-            spec = await _spec(s, v, brand_id, scheduled_for)
             resend = latest is not None and latest.status == "publishing"  # in doubt
+            spec = await _spec(s, v, brand_id, scheduled_for, resend)
             if latest is not None and resend:
                 attempt = latest
                 # Never re-sent once refused, or without a key the platform deduplicates.
@@ -328,18 +328,19 @@ async def _finish(
 
 
 async def _spec(
-    s: AsyncSession, v: PostVariant, brand_id: uuid.UUID, scheduled_for: datetime
+    s: AsyncSession, v: PostVariant, brand_id: uuid.UUID, scheduled_for: datetime, resend: bool
 ) -> PostSpec:
     platform = cast(Platform, v.platform)
+    text, first_comment, link = await links.rewrite(s, v, brand_id, scheduled_for, resend=resend)
     return PostSpec(
         workspace_id=v.workspace_id,
         brand_id=brand_id,
         post_id=v.post_id,
         post_variant_id=v.id,
         platform=platform,
-        caption=post_generation.compose(platform, v.text, v.hashtags),
-        first_comment=v.first_comment,
-        link=v.link,
+        caption=post_generation.compose(platform, text, v.hashtags),
+        first_comment=first_comment,
+        link=link,
         alt_text=v.alt_text,
         ai_generated=v.ai_generated,
         scheduled_for=scheduled_for,
@@ -374,6 +375,8 @@ def _refusal(v: PostVariant, name: str, spec: PostSpec) -> str | None:
         return BLOCKED.format(codes=", ".join(codes))
     if v.visual_source != "none" and spec.media is None:
         return IMAGE_DELETED.format(name=name)
+    if len(spec.caption) > (limit := PLATFORM_RULES[spec.platform].limit):
+        return f"The {name} caption is over {limit} characters once its links are shortened."
     return None
 
 

@@ -29,7 +29,7 @@ from app.providers.image.base import PromptSpec
 from app.providers.registry import ProviderRegistry
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
-from app.services import brand_profile, image_generation
+from app.services import brand_profile, image_generation, links
 from app.services.compliance import gate
 from app.services.compliance.gate import GateImage, ReviewFlag
 from app.services.strategy import calendar
@@ -356,8 +356,7 @@ async def draft(
     await ctx.raise_if_cancelled()
     text = f"{copy.hook}\n\n{copy.body}\n\n{copy.cta}"
     hashtags = merge_hashtags(platform, profile.hashtags.value, copy.hashtags)
-    caption = compose(platform, text, hashtags)
-    if len(caption) > rule.limit:
+    if links.published_length(platform, text, hashtags) > rule.limit:  # as sent, links shortened
         raise AppError(
             "provider_invalid_output", 502, f"The text provider's caption is over {rule.limit}."
         )
