@@ -137,8 +137,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Rename Workspace */
-        patch: operations["rename_workspace_v1_workspaces__workspace_id__patch"];
+        /** Update Workspace */
+        patch: operations["update_workspace_v1_workspaces__workspace_id__patch"];
         trace?: never;
     };
     "/v1/jobs/{job_id}": {
@@ -190,6 +190,40 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/brands/manual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Manual Brand */
+        post: operations["create_manual_brand_v1_workspaces__workspace_id__brands_manual_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Brand */
+        patch: operations["update_brand_v1_brands__brand_id__patch"];
         trace?: never;
     };
     "/v1/brands/{brand_id}/assets": {
@@ -280,6 +314,281 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/brands/{brand_id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Profile */
+        get: operations["get_profile_v1_brands__brand_id__profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Profile */
+        patch: operations["edit_profile_v1_brands__brand_id__profile_patch"];
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/profile/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Profile Versions */
+        get: operations["list_profile_versions_v1_brands__brand_id__profile_versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/profile/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Profile Draft */
+        get: operations["get_profile_draft_v1_brands__brand_id__profile_draft_get"];
+        put?: never;
+        post?: never;
+        /** Discard Profile Draft */
+        delete: operations["discard_profile_draft_v1_brands__brand_id__profile_draft_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/profile/draft/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept Profile Draft */
+        post: operations["accept_profile_draft_v1_brands__brand_id__profile_draft_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/recrawl": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recrawl Brand */
+        post: operations["recrawl_brand_v1_brands__brand_id__recrawl_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/strategy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Strategy */
+        get: operations["get_strategy_v1_brands__brand_id__strategy_get"];
+        /** Save Strategy */
+        put: operations["save_strategy_v1_brands__brand_id__strategy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/strategy/pillars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Pillars */
+        post: operations["generate_pillars_v1_brands__brand_id__strategy_pillars_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/calendar/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Calendar */
+        post: operations["generate_calendar_v1_brands__brand_id__calendar_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Calendar */
+        get: operations["get_calendar_v1_brands__brand_id__calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/calendar-slots/{calendar_slot_id}/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Post */
+        post: operations["generate_post_v1_calendar_slots__calendar_slot_id__generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/posts/{post_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Post */
+        get: operations["get_post_v1_posts__post_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Posts */
+        get: operations["list_posts_v1_brands__brand_id__posts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/photo-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Photo Request */
+        post: operations["create_photo_request_v1_brands__brand_id__photo_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/photo-requests/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Photo Request */
+        get: operations["read_photo_request_v1_photo_requests__token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/photo-requests/{token}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Photo Request Pin */
+        post: operations["check_photo_request_pin_v1_photo_requests__token__pin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/photo-requests/{token}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Photo */
+        post: operations["send_photo_v1_photo_requests__token__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/storage/{key}": {
         parameters: {
             query?: never;
@@ -301,6 +610,7 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Angle: string;
         /**
          * AssetOut
          * @description Never the storage key.
@@ -376,6 +686,21 @@ export interface components {
             /** Alt Text */
             alt_text?: string | null;
         };
+        /** Audience */
+        Audience: {
+            /** Who */
+            who: string;
+            /** Wants */
+            wants: string;
+        };
+        Audiences: components["schemas"]["Audience"][];
+        /** Body_send_photo_v1_photo_requests__token__files_post */
+        Body_send_photo_v1_photo_requests__token__files_post: {
+            /** File */
+            file: string;
+            /** Pin */
+            pin?: string | null;
+        };
         /** Body_upload_asset_v1_brands__brand_id__assets_post */
         Body_upload_asset_v1_brands__brand_id__assets_post: {
             /** File */
@@ -407,6 +732,112 @@ export interface components {
              */
             url: string;
         };
+        /** BrandManualIn */
+        BrandManualIn: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Vertical */
+            vertical: string;
+        };
+        /** BrandOut */
+        BrandOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Website Url */
+            website_url: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Country */
+            country: string | null;
+            /** Region */
+            region: string | null;
+        };
+        /**
+         * BrandProfile
+         * @description What the brand is (FR-B4), synthesised from the crawl and edited by the user (FR-B5).
+         */
+        BrandProfile: {
+            name: components["schemas"]["ProfileField_Name_"];
+            tagline: components["schemas"]["ProfileField_str_"];
+            description: components["schemas"]["ProfileField_str_"];
+            industry: components["schemas"]["ProfileField_Industry_"];
+            products: components["schemas"]["ProfileField_Products_"];
+            usps: components["schemas"]["ProfileField_Strs_"];
+            audiences: components["schemas"]["ProfileField_Audiences_"];
+            tone: components["schemas"]["ProfileField_Tone_"];
+            colours: components["schemas"]["ProfileField_Colours_"];
+            fonts: components["schemas"]["ProfileField_Strs_"];
+            locations: components["schemas"]["ProfileField_Strs_"];
+            languages: components["schemas"]["ProfileField_Strs_"];
+            offers: components["schemas"]["ProfileField_Offers_"];
+            hashtags: components["schemas"]["ProfileField_Strs_"];
+            competitors: components["schemas"]["ProfileField_Strs_"];
+        };
+        /**
+         * BrandSettingsIn
+         * @description Every key is optional. country and region are set together: country alone clears the
+         *     region, and country null clears both.
+         */
+        BrandSettingsIn: {
+            /** Timezone */
+            timezone?: string;
+            /** Country */
+            country?: string | null;
+            /** Region */
+            region?: string | null;
+        };
+        /** Cadence */
+        Cadence: {
+            /** Per Week */
+            per_week: number;
+            /** Auto */
+            auto: boolean;
+            /** Days */
+            days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+            /** Time */
+            time: string;
+        };
+        /** CalendarJobOut */
+        CalendarJobOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /** CalendarOut */
+        CalendarOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /** Timezone */
+            timezone: string;
+            /** Slots */
+            slots: components["schemas"]["SlotOut"][];
+        };
+        /** CitesOut */
+        CitesOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "holiday" | "offer" | "season";
+            /** Label */
+            label: string;
+        };
+        Colours: components["schemas"]["Hex"][];
         /** CrawledIn */
         CrawledIn: {
             /**
@@ -450,6 +881,13 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
+        /** Evidence */
+        Evidence: {
+            /** Url */
+            url: string;
+            /** Snippet */
+            snippet: string;
+        };
         /** Focal */
         Focal: {
             /** X */
@@ -457,10 +895,28 @@ export interface components {
             /** Y */
             y: number;
         };
+        /** GenerateIn */
+        GenerateIn: {
+            /**
+             * Weeks
+             * @default 4
+             */
+            weeks: number;
+            /** Starts On */
+            starts_on?: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        Hex: string;
+        /** Industry */
+        Industry: {
+            /** Vertical */
+            vertical: string;
+            /** Speciality */
+            speciality: string;
         };
         /**
          * JobOut
@@ -535,11 +991,318 @@ export interface components {
             workspace_name: string;
             role: components["schemas"]["Role"];
         };
+        /** Mix */
+        Mix: {
+            /** Images */
+            images: number;
+            /** Carousels */
+            carousels: number;
+            /** Videos */
+            videos: number;
+        };
+        Name: string;
+        /** Offer */
+        Offer: {
+            /** What */
+            what: string;
+            /** When */
+            when: string;
+        };
+        Offers: components["schemas"]["Offer"][];
+        /**
+         * PhotoRequestCreatedOut
+         * @description The only response that carries the link.
+         */
+        PhotoRequestCreatedOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Url */
+            url: string;
+            /** Pin */
+            pin: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** PhotoRequestIn */
+        PhotoRequestIn: {
+            /** Email */
+            email: string;
+            /** Brand Name */
+            brand_name: string;
+            /** Vertical */
+            vertical?: string | null;
+            /**
+             * Pin
+             * @default false
+             */
+            pin: boolean;
+        };
+        /**
+         * PhotoRequestView
+         * @description What the owner's page shows: never the PIN, the recipient or ids.
+         */
+        PhotoRequestView: {
+            /** Brand Name */
+            brand_name: string;
+            /** Shots */
+            shots: components["schemas"]["Shot"][];
+            /** Sender Name */
+            sender_name: string;
+            /** Sender Email */
+            sender_email: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Pin Required */
+            pin_required: boolean;
+            /** Files Received */
+            files_received: number;
+            /** Max Files */
+            max_files: number;
+        };
+        /** Pillar */
+        Pillar: {
+            name: components["schemas"]["PillarName"];
+            /** Angles */
+            angles: components["schemas"]["Angle"][];
+        };
+        PillarName: string;
+        /** PillarsJobOut */
+        PillarsJobOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /** PinIn */
+        PinIn: {
+            /** Pin */
+            pin: string;
+        };
+        /** PostJobOut */
+        PostJobOut: {
+            /**
+             * Slot Id
+             * Format: uuid
+             */
+            slot_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /** PostOut */
+        PostOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /**
+             * Slot Id
+             * Format: uuid
+             */
+            slot_id: string;
+            /** Job Id */
+            job_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "failed";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Pillar */
+            pillar: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Variants */
+            variants: components["schemas"]["VariantOut"][];
+        };
+        /** PostPage */
+        PostPage: {
+            /** Items */
+            items: components["schemas"]["PostOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** Product */
+        Product: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+        };
+        Products: components["schemas"]["Product"][];
+        /** ProfileField[Audiences] */
+        ProfileField_Audiences_: {
+            value: components["schemas"]["Audiences"];
+            /** Confidence */
+            confidence: number;
+            evidence: components["schemas"]["Evidence"] | null;
+        };
+        /** ProfileField[Colours] */
+        ProfileField_Colours_: {
+            value: components["schemas"]["Colours"];
+            /** Confidence */
+            confidence: number;
+            evidence: components["schemas"]["Evidence"] | null;
+        };
+        /** ProfileField[Industry] */
+        ProfileField_Industry_: {
+            value: components["schemas"]["Industry"];
+            /** Confidence */
+            confidence: number;
+            evidence: components["schemas"]["Evidence"] | null;
+        };
+        /** ProfileField[Name] */
+        ProfileField_Name_: {
+            value: components["schemas"]["Name"];
+            /** Confidence */
+            confidence: number;
+            evidence: components["schemas"]["Evidence"] | null;
+        };
+        /** ProfileField[Offers] */
+        ProfileField_Offers_: {
+            value: components["schemas"]["Offers"];
+            /** Confidence */
+            confidence: number;
+            evidence: components["schemas"]["Evidence"] | null;
+        };
+        /** ProfileField[Products] */
+        ProfileField_Products_: {
+            value: components["schemas"]["Products"];
+            /** Confidence */
+            confidence: number;
+            evidence: components["schemas"]["Evidence"] | null;
+        };
+        /** ProfileField[Strs] */
+        ProfileField_Strs_: {
+            value: components["schemas"]["Strs"];
+            /** Confidence */
+            confidence: number;
+            evidence: components["schemas"]["Evidence"] | null;
+        };
+        /** ProfileField[Tone] */
+        ProfileField_Tone_: {
+            value: components["schemas"]["Tone"];
+            /** Confidence */
+            confidence: number;
+            evidence: components["schemas"]["Evidence"] | null;
+        };
+        /** ProfileField[str] */
+        ProfileField_str_: {
+            /** Value */
+            value: string;
+            /** Confidence */
+            confidence: number;
+            evidence: components["schemas"]["Evidence"] | null;
+        };
+        /** ProfilePatch */
+        ProfilePatch: {
+            /** Base Version */
+            base_version: number;
+            /** Note */
+            note?: string | null;
+            /** Fields */
+            fields: {
+                [key: string]: unknown;
+            };
+        };
+        /** ProfileVersionOut */
+        ProfileVersionOut: {
+            /** Version */
+            version: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Note */
+            note: string | null;
+            /** Job Id */
+            job_id: string | null;
+            fields: components["schemas"]["BrandProfile"];
+            /** Edited */
+            edited: string[];
+        };
+        /** ReceivedFileOut */
+        ReceivedFileOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** RecrawlOut */
+        RecrawlOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /** ReviewFlag */
+        ReviewFlag: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "block" | "warn";
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Match */
+            match?: string | null;
+        };
         /**
          * Role
          * @enum {string}
          */
         Role: "owner" | "admin" | "editor" | "viewer";
+        /** Shot */
+        Shot: {
+            /** Text */
+            text: string;
+            /** Icon */
+            icon: string;
+        };
         /** SignedUrlOut */
         SignedUrlOut: {
             /** Url */
@@ -549,6 +1312,100 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+        };
+        /** SlotOut */
+        SlotOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Pillar */
+            pillar: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "image" | "carousel" | "video";
+            /** Idea */
+            idea: string;
+            /** Why Now */
+            why_now: string;
+            cites: components["schemas"]["CitesOut"];
+        };
+        /** StrategyIn */
+        StrategyIn: {
+            /**
+             * Objective
+             * @enum {string}
+             */
+            objective: "awareness" | "traffic" | "engagement" | "conversions" | "leads" | "sales";
+            /** Cadence */
+            cadence: {
+                [key: string]: components["schemas"]["Cadence"];
+            };
+            /** Pillars */
+            pillars: components["schemas"]["Pillar"][];
+            /** Languages */
+            languages: string[];
+            mix: components["schemas"]["Mix"];
+            /** Campaign Starts On */
+            campaign_starts_on: string | null;
+            /** Campaign Ends On */
+            campaign_ends_on: string | null;
+            /** Autopilot */
+            autopilot: boolean;
+        };
+        /** StrategyOut */
+        StrategyOut: {
+            /**
+             * Objective
+             * @enum {string}
+             */
+            objective: "awareness" | "traffic" | "engagement" | "conversions" | "leads" | "sales";
+            /** Cadence */
+            cadence: {
+                [key: string]: components["schemas"]["Cadence"];
+            };
+            /** Pillars */
+            pillars: components["schemas"]["Pillar"][];
+            /** Languages */
+            languages: string[];
+            mix: components["schemas"]["Mix"];
+            /** Campaign Starts On */
+            campaign_starts_on: string | null;
+            /** Campaign Ends On */
+            campaign_ends_on: string | null;
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /** Autopilot */
+            autopilot: boolean;
+            /** Proposed */
+            proposed: boolean;
+            /** Saved At */
+            saved_at: string | null;
+            /** Pillars Job Id */
+            pillars_job_id: string | null;
+        };
+        Strs: string[];
+        /** Tone */
+        Tone: {
+            words: components["schemas"]["Strs"];
+            dos: components["schemas"]["Strs"];
+            donts: components["schemas"]["Strs"];
         };
         /** ValidationError */
         ValidationError: {
@@ -563,10 +1420,66 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** VariantOut */
+        VariantOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /** Text */
+            text: string;
+            /** Hashtags */
+            hashtags: string[];
+            /** Caption */
+            caption: string;
+            /** Alt Text */
+            alt_text: string;
+            /** First Comment */
+            first_comment: string | null;
+            /** Link */
+            link: string | null;
+            /** Language */
+            language: string;
+            /**
+             * Visual Source
+             * @enum {string}
+             */
+            visual_source: "owner" | "uploaded" | "crawled" | "generated" | "none";
+            /** Asset Id */
+            asset_id: string | null;
+            /** Ai Generated */
+            ai_generated: boolean;
+            /** Visual Reason */
+            visual_reason: string;
+            /** Review Flags */
+            review_flags: components["schemas"]["ReviewFlag"][];
+        };
+        /** VersionSummaryOut */
+        VersionSummaryOut: {
+            /** Version */
+            version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Note */
+            note: string | null;
+        };
         /** WorkspaceIn */
         WorkspaceIn: {
             /** Name */
-            name: string;
+            name?: string | null;
+            /** Ai Images */
+            ai_images?: ("allowed" | "fallback_only" | "never") | null;
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -577,6 +1490,11 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /**
+             * Ai Images
+             * @enum {string}
+             */
+            ai_images: "allowed" | "fallback_only" | "never";
         };
     };
     responses: never;
@@ -784,7 +1702,7 @@ export interface operations {
             };
         };
     };
-    rename_workspace_v1_workspaces__workspace_id__patch: {
+    update_workspace_v1_workspaces__workspace_id__patch: {
         parameters: {
             query?: never;
             header?: never;
@@ -903,6 +1821,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrandCreatedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_manual_brand_v1_workspaces__workspace_id__brands_manual_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrandManualIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandCreatedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_brand_v1_brands__brand_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrandSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandOut"];
                 };
             };
             /** @description Validation Error */
@@ -1164,6 +2152,624 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignedUrlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_profile_v1_brands__brand_id__profile_get: {
+        parameters: {
+            query?: {
+                version?: number | null;
+            };
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileVersionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_profile_v1_brands__brand_id__profile_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfilePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileVersionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_profile_versions_v1_brands__brand_id__profile_versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionSummaryOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_profile_draft_v1_brands__brand_id__profile_draft_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileVersionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_profile_draft_v1_brands__brand_id__profile_draft_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_profile_draft_v1_brands__brand_id__profile_draft_accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileVersionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recrawl_brand_v1_brands__brand_id__recrawl_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecrawlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_strategy_v1_brands__brand_id__strategy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_strategy_v1_brands__brand_id__strategy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StrategyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_pillars_v1_brands__brand_id__strategy_pillars_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PillarsJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_calendar_v1_brands__brand_id__calendar_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_calendar_v1_brands__brand_id__calendar_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_post_v1_calendar_slots__calendar_slot_id__generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                calendar_slot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_post_v1_posts__post_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_posts_v1_brands__brand_id__posts_get: {
+        parameters: {
+            query?: {
+                status?: ("draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "failed") | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_photo_request_v1_brands__brand_id__photo_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoRequestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoRequestCreatedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_photo_request_v1_photo_requests__token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoRequestView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_photo_request_pin_v1_photo_requests__token__pin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_photo_v1_photo_requests__token__files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_send_photo_v1_photo_requests__token__files_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivedFileOut"];
                 };
             };
             /** @description Validation Error */

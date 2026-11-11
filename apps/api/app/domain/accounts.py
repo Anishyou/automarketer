@@ -1,9 +1,19 @@
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal, get_args
 
 from email_validator import validate_email
-from sqlalchemy import CheckConstraint, DateTime, Enum, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, WorkspaceScoped
@@ -26,10 +36,21 @@ class Role(StrEnum):
     viewer = "viewer"
 
 
+# FR-N2: whether posts may use AI images; real photos always come first.
+AiImages = Literal["allowed", "fallback_only", "never"]
+
+
 class Workspace(Base):
     __tablename__ = "workspaces"
+    __table_args__ = (
+        CheckConstraint(
+            "ai_images IN (" + ", ".join(f"'{v}'" for v in get_args(AiImages)) + ")",
+            name="ai_images_valid",
+        ),
+    )
 
     name: Mapped[str] = mapped_column(Text)
+    ai_images: Mapped[str] = mapped_column(String(16), server_default=text("'fallback_only'"))
 
 
 class User(Base):

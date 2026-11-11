@@ -1,15 +1,137 @@
 """FakeTextProvider: scripted outputs, then CANNED per schema. No network."""
 
+import json
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from pydantic import BaseModel
 
 from app.providers.text.base import ProviderError, TextCompletion, TextProvider
 
-# Output class name -> JSON text returned once the script is empty. Later jobs add entries.
-CANNED: dict[str, str] = {}
+
+def _field(value: Any, confidence: float, snippet: str | None = None) -> dict[str, Any]:
+    evidence = {"url": "https://example.com/", "snippet": snippet} if snippet else None
+    return {"value": value, "confidence": confidence, "evidence": evidence}
+
+
+# A BrandProfile (FR-B4); evidence URLs outside the crawl are cleared on save.
+_BRAND_PROFILE = {
+    "name": _field("Nori Kitchen", 0.95, "Nori Kitchen"),
+    "tagline": _field("Hand rolls, made to order", 0.8, "Hand rolls, made to order"),
+    "description": _field(
+        "A small Japanese kitchen serving hand rolls and seasonal small plates.", 0.7
+    ),
+    "industry": _field({"vertical": "restaurant", "speciality": "Japanese hand rolls"}, 0.9),
+    "products": _field(
+        [
+            {"name": "Hand roll set", "description": "Five hand rolls, chef's choice"},
+            {"name": "Miso soup", "description": "White miso with tofu and wakame"},
+        ],
+        0.7,
+    ),
+    "usps": _field(["Rolled to order at the counter", "Fish delivered daily"], 0.6),
+    "audiences": _field(
+        [
+            {"who": "Office workers nearby", "wants": "A quick, fresh lunch"},
+            {"who": "Couples on a date night", "wants": "A counter seat and a show"},
+        ],
+        0.6,
+    ),
+    "tone": _field(
+        {
+            "words": ["warm", "precise", "playful"],
+            "dos": ["Name the fish", "Keep it short"],
+            "donts": ["Use slang", "Promise discounts"],
+        },
+        0.5,
+    ),
+    "colours": _field(["#1A73E8", "#FF0000"], 0.6),
+    "fonts": _field([], 0.2),
+    "locations": _field(["12 Market Street, Springfield"], 0.8),
+    "languages": _field(["en"], 0.9),
+    "offers": _field([{"what": "Happy hour hand rolls", "when": "Weekdays 3-5pm"}], 0.5),
+    "hashtags": _field(["#norikitchen", "#handrolls"], 0.4),
+    "competitors": _field([], 0.1),
+}
+
+# Content pillars (FR-D2): Nori Kitchen's, as in apps/web/mocks/strategies.ts.
+_CONTENT_PILLARS = {
+    "pillars": [
+        {
+            "name": "Menu hero",
+            "angles": ["One dish, close up, with what's in it", "The broth, 18 hours in"],
+        },
+        {
+            "name": "Behind the scenes",
+            "angles": ["Prep before the doors open", "Who makes the noodles", "Tasting a new sake"],
+        },
+        {"name": "Offers", "angles": ["The weekday lunch set", "A seasonal special"]},
+        {"name": "Events", "angles": ["Halloween ramen night", "A sake tasting evening"]},
+        {
+            "name": "Social proof",
+            "angles": ["A regular's favourite order", "A review in their words"],
+        },
+    ]
+}
+
+# Calendar ideas (FR-D3): Nori Kitchen's first slots, as in apps/web/mocks/calendar.ts.
+_CALENDAR_IDEAS = [
+    ("Pumpkin miso ramen, only on Halloween", "Halloween ramen night on Saturday"),
+    ("The weekday lunch set, back for winter", "First cold week"),
+    ("Carving lanterns with the kitchen team", "Halloween ramen night on Saturday"),
+    ("Tonight's Halloween menu, dish by dish", "Halloween ramen night tonight"),
+    ("Tonkotsu, 18 hours in the pot", "First cold week"),
+    ("Warm up at lunch for under 15 pounds", "First cold week"),
+    ("A regular's bonfire night order", "Bonfire night on 5 Nov"),
+    ("Rolling noodles before the doors open", "Saturday lunch rush"),
+    ("Five gyoza, five fillings", "New winter fillings this week"),
+    ("Lunch set with a free green tea refill", "Mid-week lunch slump"),
+    ("Sake tasting evening, 20 seats", "Tasting on 19 Nov"),
+    ("A review in our guest's words", "Weekend bookings open"),
+    ("Choosing the winter sake list", "Tasting on 19 Nov"),
+    ("Gift cards for the festive season", "Christmas parties start booking"),
+    ("Tonight: the sake tasting", "Tasting tonight"),
+    ("Winter miso ramen arrives", "First frost forecast"),
+]
+
+
+def _calendar_ideas(output: type[BaseModel]) -> str:
+    n = output.model_json_schema()["properties"]["ideas"]["maxItems"]  # as many as the slots
+    pairs = [_CALENDAR_IDEAS[i % len(_CALENDAR_IDEAS)] for i in range(n)]
+    return json.dumps({"ideas": [{"idea": i, "why_now": w, "offer": None} for i, w in pairs]})
+
+
+# Post copy (FR-E1): one Nori Kitchen post, about its real food (shows_real).
+_POST_COPY = {
+    "hook": "Eighteen hours in the pot.",
+    "body": "Our tonkotsu broth simmers from first light until the doors open.\nRich, silky and "
+    "served with fresh noodles every lunch.",
+    "cta": "Book a counter seat for lunch this week.",
+    "alt_text": "A bowl of tonkotsu ramen with sliced pork and a soft egg on a wooden counter",
+    "image_subject": "A steaming bowl of tonkotsu ramen on a wooden counter, warm light",
+    "shows_real": True,
+}
+_POST_TAGS = ["ramen", "tonkotsu", "japanesefood", "lunchtime", "eatlocal"]
+_FIRST_COMMENT = "Ask for extra chilli oil at the counter."
+
+
+def _post_copy(output: type[BaseModel]) -> str:
+    props = output.model_json_schema()["properties"]
+    n = props["hashtags"].get("minItems", 0)  # as few hashtags as the platform allows
+    extra = {"first_comment": _FIRST_COMMENT} if "first_comment" in props else {}
+    return json.dumps({**_POST_COPY, "hashtags": _POST_TAGS[:n], **extra})
+
+
+# Output class name -> JSON text (or a function of the output class giving it) returned once the
+# script is empty. Later jobs add entries.
+CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
+    "BrandProfile": json.dumps(_BRAND_PROFILE),
+    "CalendarIdeas": _calendar_ideas,
+    "ClaimCheck": '{"claims": []}',  # the brand-safety gate (FR-E5): no unsupported claim
+    "ContentPillars": json.dumps(_CONTENT_PILLARS),
+    "PostCopy": _post_copy,
+}
 
 
 class FakeTextProvider(TextProvider):
@@ -28,7 +150,8 @@ class FakeTextProvider(TextProvider):
                 raise item
             text = item
         elif name in CANNED:
-            text = CANNED[name]
+            canned = CANNED[name]
+            text = canned if isinstance(canned, str) else canned(output)
         else:
             raise LookupError(f"FakeTextProvider has no canned output for {name}")
         return TextCompletion(text, (len(system) + len(prompt)) // 4, len(text) // 4)

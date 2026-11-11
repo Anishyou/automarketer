@@ -1,0 +1,82 @@
+# Vertical guides (FR-B6): what an image for a brand of this vertical must show, must avoid, and
+# the camera angles that work. Select one with verticals.guide_for(profile.industry.value.vertical).
+# Each list holds 1-10 items of 1-80 characters (PromptSpec.must/avoid).
+
+restaurant:
+  must:
+    - real dishes or dining context
+    - inviting lighting
+    - subtle brand colors or styling
+  avoid:
+    - software dashboards
+    - cars/real estate interiors
+    - abstract shapes unrelated to food
+    - explicit alcohol branding/logos
+  angles:
+    - close-up hero plate
+    - overhead table spread
+    - chef plating or table lifestyle
+
+nightlife:
+  must:
+    - dancefloor or DJ booth context
+    - dynamic lighting (neon/spotlights)
+    - crowd energy silhouettes (consent-neutral)
+  avoid:
+    - food closeups
+    - corporate office scenes
+    - daytime outdoor patios
+    - explicit content or drug paraphernalia
+    - real brand logos on bottles
+  angles:
+    - dj in action with crowd
+    - club interior wide shot
+    - close-up hands-in-the-air moment
+
+salon:
+  must:
+    - styled hair, nails or skin as the focal point
+    - clean, bright salon interior
+    - subtle brand colors or styling
+  avoid:
+    - medical or clinical procedures
+    - before/after body comparisons
+    - visible third-party product logos
+    - food or nightclub cues
+  angles:
+    - close-up finished look
+    - stylist at work over the client's shoulder
+    - styling station wide shot
+
+events:
+  must:
+    - decor/venue or table setup
+    - celebration cues (balloons, cake, signage as generic)
+    - spacious composition for CTA overlays
+  avoid:
+    - nightclub-only cues (unless relevant)
+    - software UI
+    - cars/real estate focus
+    - explicit branding you don't own
+  angles:
+    - decor detail flatlay
+    - venue wide shot
+    - tablescape with celebration props
+
+default:
+  must:
+    - the business's real product, place or people
+    - clear focal subject
+    - subtle brand colors or styling
+  avoid:
+    - abstract shapes
+    - random textures
+    - generic corporate office stock
+    - software dashboards (unless obviously relevant)
+    - cars/houses/real estate
+    - explicit or illegal content
+    - visible third-party brand logos
+  angles:
+    - close-up of the product or service
+    - wide shot of the place
+    - people using the product or service

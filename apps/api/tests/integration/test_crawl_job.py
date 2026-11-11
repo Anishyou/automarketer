@@ -338,7 +338,7 @@ class TestFR_B3:
                 )
             finally:
                 await client.aclose()
-        assert set(results[0]) == {"pages", "fetched", "skipped", "stopped"}
+        assert set(results[0]) == {"pages", "fetched", "skipped", "stopped", "profile"}
         rows = await pages_of(committed.engine, job_id=job_id)
         assert len(rows) == results[0]["pages"] == results[1]["pages"]
         for r in rows:

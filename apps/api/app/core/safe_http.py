@@ -132,13 +132,23 @@ class SafeHttpClient:
         max_bytes: int | None = None,
     ) -> FetchResponse:
         cap = self._max_bytes if max_bytes is None else max_bytes
+        return await self._fetch("GET", url, headers, cap)
+
+    async def head(self, url: str, *, headers: Mapping[str, str] | None = None) -> FetchResponse:
+        """A HEAD on the same guarded path as get(); no body is read."""
+        return await self._fetch("HEAD", url, headers, None)
+
+    async def _fetch(
+        self, method: str, url: str, headers: Mapping[str, str] | None, cap: int | None
+    ) -> FetchResponse:
+        """Sends `method`, following redirects with every hop vetted; reads the body when `cap`."""
         started = time.monotonic()
         target, host = _parse(url)
         redirects = 0
         try:
             async with asyncio.timeout(self._timeout):
                 while True:
-                    response = await self._send(target, host, headers)
+                    response = await self._send(method, target, host, headers)
                     location = response.headers.get("location")
                     if response.status_code not in REDIRECT_STATUSES or location is None:
                         break
@@ -147,7 +157,11 @@ class SafeHttpClient:
                         raise FetchError("too_many_redirects", host)
                     redirects += 1
                     target, host = _parse(location, base=target)
-                content = await _read(response, cap, host)
+                if cap is None:
+                    await response.aclose()
+                    content = b""
+                else:
+                    content = await _read(response, cap, host)
         except (TimeoutError, httpx.TimeoutException):
             raise FetchError("timeout", host) from None
         except httpx.TransportError:
@@ -163,7 +177,7 @@ class SafeHttpClient:
         return FetchResponse(str(target), response.status_code, response.headers, content)
 
     async def _send(
-        self, url: httpx.URL, host: str, headers: Mapping[str, str] | None
+        self, method: str, url: httpx.URL, host: str, headers: Mapping[str, str] | None
     ) -> httpx.Response:
         ip = await self._vet(host, url.port or (443 if url.scheme == "https" else 80))
         await self._wait_turn(host)
@@ -173,7 +187,7 @@ class SafeHttpClient:
         # No cookie jar: pinned requests key cookies by IP, which would leak them across sites.
         self._client.cookies.clear()
         request = self._client.build_request(
-            "GET",
+            method,
             url.copy_with(host=ip),
             headers=sent,
             extensions={"sni_hostname": host} if url.scheme == "https" else {},
@@ -189,6 +203,8 @@ class SafeHttpClient:
                 addresses = [ipaddress.ip_address(a) for a in await self._resolve(host, port)]
             except socket.gaierror:
                 raise FetchError("dns_error", host) from None
+            except UnicodeError:  # the IDNA encode in getaddrinfo: an empty or over-63-char label
+                raise FetchError("invalid_url", host) from None
         if not addresses:
             raise FetchError("dns_error", host)
         if not all(is_public_ip(a) for a in addresses):

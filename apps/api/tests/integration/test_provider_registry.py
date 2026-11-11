@@ -336,6 +336,10 @@ class TestFR_E7:
                 ),
                 engine,
             )
+            assert isinstance(
+                registry.moderation,
+                importlib.import_module("app.providers.moderation.fake").FakeModerationProvider,
+            )
             assert set(registry.text_providers) == {"fake"}
             assert isinstance(registry.text_providers["fake"], fake_mod().FakeTextProvider)
             assert registry.default == mod.Route("fake", "fake")
@@ -355,6 +359,8 @@ class TestFR_E7:
                     _env_file=None,
                     providers="real",
                     openai_api_key="sk-test-123",
+                    smtp_host="smtp.example.com",
+                    email_from="hello@example.com",
                     text_fallback_provider="openai",
                     text_fallback_model="gpt-4.1-mini",
                 ),
@@ -369,6 +375,16 @@ class TestFR_E7:
             clients = [v for v in vars(provider).values() if isinstance(v, openai.AsyncOpenAI)]
             assert len(clients) == 1
             assert clients[0].max_retries == 2
+            moderation = registry.moderation
+            assert isinstance(
+                moderation,
+                importlib.import_module("app.providers.moderation.openai").OpenAIModerationProvider,
+            )
+            mod_clients = [
+                v for v in vars(moderation).values() if isinstance(v, openai.AsyncOpenAI)
+            ]
+            assert len(mod_clients) == 1
+            assert mod_clients[0] is clients[0]
         finally:
             await engine.dispose()
 

@@ -12,31 +12,39 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/toast";
 import { shotIcons, type Shot } from "./types";
 
-export type SentRequest = { email: string; pin: string | null; token: string };
+// `expires` is a display date, "29 Oct 2026".
+export type SentRequest = { email: string; pin: string | null; token: string; expires: string };
+export type PhotoRequestAsk = { email: string; pin: boolean };
 
 export const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
 
+// The email field's error for a failed POST /v1/brands/{brand_id}/photo-requests.
+export const photoRequestError = (status: number, code: string | undefined) =>
+  status === 422
+    ? "Enter an email like name@example.com."
+    : status === 502 && code === "email_failed"
+      ? "We couldn't send the email. Try again."
+      : "Couldn't send the link. Check your connection and try again.";
+
 // Ask the owner for real photos (FR-N1): who to send the link to, an optional PIN and the
 // vertical's shot list. Once sent it shows the link. `footer` lets a dialog place the send button.
+// `pin` is the PIN to preview before sending; without it the PIN comes with the sent link.
+// `onSend` may answer an error message, shown on the email field.
 export function PhotoRequestForm({
-  brandId,
   defaultEmail,
   shots,
   pin,
-  expires,
   basePath,
   sent,
   onSend,
   footer = (send) => send,
 }: {
-  brandId: string;
   defaultEmail: string;
   shots: Shot[];
-  pin: string;
-  expires: string; // display date, "29 Oct 2026"
+  pin?: string;
   basePath: string;
   sent: SentRequest | null;
-  onSend: (request: SentRequest) => void;
+  onSend: (request: PhotoRequestAsk) => void | Promise<string | void>;
   footer?: (send: React.ReactNode) => React.ReactNode;
 }) {
   const id = React.useId();
@@ -44,6 +52,7 @@ export function PhotoRequestForm({
   const [email, setEmail] = React.useState(defaultEmail);
   const [withPin, setWithPin] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [sending, setSending] = React.useState(false);
   const emailRef = React.useRef<HTMLInputElement>(null);
 
   if (sent) {
@@ -53,7 +62,7 @@ export function PhotoRequestForm({
         <CircleCheck className="size-8 text-success" aria-hidden />
         <h3 className="text-headline">{`Link sent to ${sent.email}`}</h3>
         <p className="text-caption text-muted-foreground">
-          {`Works until ${expires}.${sent.pin ? ` PIN ${sent.pin}` : ""}`}
+          {`Works until ${sent.expires}.${sent.pin ? ` PIN ${sent.pin}` : ""}`}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="secondary">
@@ -76,18 +85,20 @@ export function PhotoRequestForm({
     );
   }
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isEmail(email)) {
-      setError("Enter an email like name@example.com.");
-      emailRef.current?.focus();
-      return;
+    let failed: string | void = isEmail(email)
+      ? undefined
+      : "Enter an email like name@example.com.";
+    if (!failed) {
+      setSending(true);
+      failed = await onSend({ email: email.trim(), pin: withPin });
+      setSending(false);
     }
-    onSend({
-      email: email.trim(),
-      pin: withPin ? pin : null,
-      token: `${brandId}-${withPin ? "pin" : "photos"}`,
-    });
+    if (failed) {
+      setError(failed);
+      emailRef.current?.focus();
+    }
   };
 
   return (
@@ -124,25 +135,31 @@ export function PhotoRequestForm({
           </Label>
         </div>
         {withPin && (
-          <p className="text-caption text-muted-foreground">{`PIN ${pin}. Share it with them separately.`}</p>
+          <p className="text-caption text-muted-foreground">
+            {pin
+              ? `PIN ${pin}. Share it with them separately.`
+              : "We'll show the PIN once the link is sent. Share it with them separately."}
+          </p>
         )}
       </div>
-      <Card className="lg:p-4">
-        <h3 className="text-headline">What we&apos;ll ask for</h3>
-        <ul className="flex flex-col gap-2">
-          {shots.map((s) => {
-            const Icon = shotIcons[s.icon];
-            return (
-              <li key={s.text} className="flex items-center gap-2 text-body">
-                <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                {s.text}
-              </li>
-            );
-          })}
-        </ul>
-      </Card>
+      {shots.length > 0 && (
+        <Card className="lg:p-4">
+          <h3 className="text-headline">What we&apos;ll ask for</h3>
+          <ul className="flex flex-col gap-2">
+            {shots.map((s) => {
+              const Icon = shotIcons[s.icon];
+              return (
+                <li key={s.text} className="flex items-center gap-2 text-body">
+                  <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  {s.text}
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
       {footer(
-        <Button type="submit" className="w-fit">
+        <Button type="submit" className="w-fit" loading={sending}>
           Send link
         </Button>,
       )}

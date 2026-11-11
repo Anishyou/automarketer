@@ -1,8 +1,12 @@
-import { formatInTimeZone } from "date-fns-tz";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { Badge } from "@/components/ui/badge";
 import { platform, type CalendarSlot } from "./types";
 
-const WEEK = 7 * 24 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
+
+// "London time" for Europe/London, "UTC" for UTC.
+export const zoneName = (timezone: string) =>
+  timezone === "UTC" ? "UTC" : `${timezone.split("/").at(-1)!.replaceAll("_", " ")} time`;
 
 // The first 4 weeks of proposed slots as an agenda: a date block, the idea, where and why now.
 // Times are in the brand's timezone.
@@ -12,14 +16,19 @@ export function CalendarPreview({
   timezone,
 }: {
   slots: CalendarSlot[];
-  start: string; // the Monday the plan starts, ISO
+  start: string; // the day the plan starts, ISO
   timezone: string;
 }) {
+  // Weeks start at local midnight, so a clock change inside the plan moves no boundary.
+  const first = Date.parse(`${formatInTimeZone(start, timezone, "yyyy-MM-dd")}T00:00:00Z`);
+  const midnight = (w: number) =>
+    fromZonedTime(new Date(first + w * 7 * DAY).toISOString().slice(0, 10), timezone).getTime();
   const weeks = [0, 1, 2, 3].map((w) => {
-    const from = Date.parse(start) + w * WEEK;
+    const from = midnight(w);
+    const to = midnight(w + 1);
     return {
       label: `Week of ${formatInTimeZone(from, timezone, "d MMM")}`,
-      slots: slots.filter((s) => Date.parse(s.at) >= from && Date.parse(s.at) < from + WEEK),
+      slots: slots.filter((s) => Date.parse(s.at) >= from && Date.parse(s.at) < to),
     };
   });
 
@@ -41,7 +50,7 @@ export function CalendarPreview({
               const p = platform(s.platform);
               const time = formatInTimeZone(s.at, timezone, "HH:mm");
               return (
-                <li key={s.at} className="flex gap-4">
+                <li key={s.id ?? s.at} className="flex gap-4">
                   <div className="flex size-12 shrink-0 flex-col items-center justify-center rounded-lg bg-card lg:size-14">
                     <span className="text-caption text-muted-foreground">
                       {formatInTimeZone(s.at, timezone, "EEE")}

@@ -1,8 +1,8 @@
 import uuid
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel
-from sqlalchemy import ForeignKey, Index, LargeBinary, String, Text
+from pydantic import BaseModel, Field
+from sqlalchemy import ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,6 +15,10 @@ class Brand(WorkspaceScoped, Base):
     __tablename__ = "brands"
 
     website_url: Mapped[str | None] = mapped_column(String(2048))  # NULL for manual brands (FR-B7)
+    # Calendar slots are planned in this IANA zone (FR-H7), with the country's holidays (FR-D6).
+    timezone: Mapped[str] = mapped_column(String(64), server_default=text("'UTC'"))
+    country: Mapped[str | None] = mapped_column(String(2))  # ISO 3166-1 alpha-2
+    region: Mapped[str | None] = mapped_column(String(32))  # a holidays subdivision of country
 
 
 class CrawlPage(WorkspaceScoped, Base):
@@ -87,3 +91,101 @@ class PageExtraction(BaseModel):
     opening_hours: list[str] = []
     language: str | None = None
     truncated: bool = False  # a guard, a parser error or the deadline stopped reading early
+
+
+class Evidence(BaseModel):
+    url: str  # one of the crawl's page URLs; anything else is cleared to None
+    snippet: str
+
+
+# Only constraints OpenAI strict mode supports: ranges, patterns and item counts, no maxLength.
+# Named aliases keep the generated schema names short (ProfileField_Strs_).
+type Name = Annotated[str, Field(pattern=r"\S")]  # not blank
+type Strs = Annotated[list[str], Field(max_length=30)]
+type Products = Annotated[list[Product], Field(max_length=30)]
+type Audiences = Annotated[list[Audience], Field(min_length=2, max_length=4)]
+type Hex = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
+type Colours = Annotated[list[Hex], Field(max_length=30)]
+type Offers = Annotated[list[Offer], Field(max_length=30)]
+
+
+class ProfileField[T](BaseModel):
+    value: T
+    confidence: float = Field(ge=0, le=1)
+    evidence: Evidence | None
+
+
+class Industry(BaseModel):
+    vertical: str
+    speciality: str
+
+
+class Product(BaseModel):
+    name: str
+    description: str
+
+
+class Audience(BaseModel):
+    who: str
+    wants: str
+
+
+class Tone(BaseModel):
+    words: Strs
+    dos: Strs
+    donts: Strs
+
+
+class Offer(BaseModel):
+    what: str
+    when: str
+
+
+class BrandProfile(BaseModel):
+    """What the brand is (FR-B4), synthesised from the crawl and edited by the user (FR-B5)."""
+
+    name: ProfileField[Name]
+    tagline: ProfileField[str]
+    description: ProfileField[str]
+    industry: ProfileField[Industry]
+    products: ProfileField[Products]
+    usps: ProfileField[Strs]
+    audiences: ProfileField[Audiences]
+    tone: ProfileField[Tone]
+    colours: ProfileField[Colours]
+    fonts: ProfileField[Strs]
+    locations: ProfileField[Strs]
+    languages: ProfileField[Strs]
+    offers: ProfileField[Offers]
+    hashtags: ProfileField[Strs]
+    competitors: ProfileField[Strs]
+
+
+class BrandProfileVersion(WorkspaceScoped, Base):
+    """One saved BrandProfile (FR-B5). Numbered versions are history, the highest is current;
+    version NULL is the one draft a re-crawl leaves for the user to accept or discard."""
+
+    __tablename__ = "brand_profile_versions"
+    __table_args__ = (
+        UniqueConstraint("brand_id", "version"),
+        Index(
+            "uq_brand_profile_versions_brand_id_draft",
+            "brand_id",
+            unique=True,
+            postgresql_where=text("version IS NULL"),
+        ),
+    )
+
+    brand_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("brands.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int | None]
+    fields: Mapped[dict[str, Any]] = mapped_column(JSONB)  # a BrandProfile dump
+    edited: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    note: Mapped[str | None] = mapped_column(String(200))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL"), unique=True
+    )

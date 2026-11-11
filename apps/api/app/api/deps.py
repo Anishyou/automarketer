@@ -1,6 +1,7 @@
 """Request dependencies: the signed-in session and user, workspace authorization and the per-IP
 auth limit."""
 
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated
@@ -53,17 +54,20 @@ def authorize(
 ) -> Callable[..., Awaitable[Membership]]:
     """Router-level dependency: the user's membership in the {workspace_id} workspace, with `read`
     required for safe methods and `write` for the rest (FR-A3, NFR-S1). With `resource`, a
-    WorkspaceScoped model such as Job, the workspace is the one that owns the {job_id} row."""
-    # shortcut: one-word model names only ("Job" -> job_id); snake_case them for multi-word ones.
+    WorkspaceScoped model such as Job, the workspace is the one that owns the {job_id} row; a
+    multi-word model takes a snake_case parameter (CalendarSlot: {calendar_slot_id})."""
     name = resource.__name__ if resource else "Workspace"
-    param = f"{name.lower()}_id"
+    snake = re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()  # CalendarSlot -> calendar_slot
+    param = f"{snake}_id"
 
     async def dependency(
         request: Request, db: Db, user: Annotated[User, Depends(current_user)]
     ) -> Membership:
         # Runs before path validation, so the parameter is still the raw string.
         # Unknown, foreign and malformed ids look the same, so ids can't be probed.
-        not_found = AppError(f"{name.lower()}_not_found", 404, f"{name} not found")
+        not_found = AppError(
+            f"{snake}_not_found", 404, f"{snake.replace('_', ' ').capitalize()} not found"
+        )
         try:
             path_id = uuid.UUID(request.path_params[param])
         except (KeyError, ValueError):

@@ -294,6 +294,7 @@ props, never from `mocks/`.
 | `ProfileDiff` | `brand/profile-diff.tsx` | Compare two versions: From / To Selects, removed and added lines |
 | `StrategyForm` | `brand/strategy-form.tsx` | Live summary line, RadioGroup goal, platforms with ToggleGroup days, pillars, language, mix bar, autopilot |
 | `PhotoRequestForm` | `brand/photo-request-form.tsx` | Who to send the photo link to, optional PIN, the shot list |
+| `PhotoRequestScreen` | `brand/photo-request-screen.tsx` | The public photo request page (see Photo request page): request, gone flag, sender, already-received count, an uploads controller and an async PIN check in as props; used by `/prototype/p/[token]` and `/p/[token]` |
 | `CalendarPreview` | `brand/calendar-preview.tsx` | The first four weeks as an agenda with a date block |
 | `UploadQueue` | `assets/upload-queue.tsx` | Per-file progress; `layout="list"` (asset library) or `"grid"` (photo request page) |
 | `AssetTile`, `AssetSheet` | `assets/asset-tile.tsx`, `asset-sheet.tsx` | The library tile and the detail sheet |
@@ -347,6 +348,108 @@ BrandMark. It mounts the Tooltip provider and the Toast provider and viewport on
 - Error boundary (`app/error.tsx`, and `app/(app)/error.tsx` inside the shell): Banner danger "This
   page didn't load" / "Something went wrong on our side. Try again, or come back later." with "Try
   again". It never shows the error's text.
+- `/onboarding` (`app/(public)/onboarding/`, the public frame, no shell, no Prototype states pill;
+  title "Set up your brand · AutoMarketer"): the Onboarding wizard below on the API. The session
+  check is the gate's (aria-busy while loading, 401 to `/auth`, Banner "Couldn't load your
+  account"). "Read my website" sends `POST /v1/workspaces/{id}/brands` with `https://{address}`; a
+  422 shows "That doesn't look like a web address…", a network failure or 5xx Banner danger
+  "Something went wrong" / "Check your connection and try again." with the address kept. Reading
+  polls the crawl job every second (`useJob`) and shows one "Pages read" Progress with "{n} %"; no
+  "Found so far", no last-five paths, and the BrandSheet stays forming until the job succeeds and
+  the profile loads (no photos). Read failed maps the job's error code: bad address codes "We
+  couldn't find …" / "Edit address"; `robots_disallowed` "… doesn't let us read it"; `timeout` "…
+  took too long to answer" / "It stopped answering while we read it. Sites are sometimes slow, so
+  try again." / "Try again" (re-crawls the same brand); anything else "We couldn't read …" /
+  "Something went wrong on our side. Try again, or tell us about your business instead." / "Try
+  again". Profile has no Logo field; "Continue" PATCHes only changed fields (nothing when
+  unchanged; a failure toasts "Couldn't save changes"). Your business creates the brand once per
+  visit and uploads each picked file ("Couldn't upload {name}" / "Add it later in Assets." on a
+  failure). Right after a brand is created (either path) the wizard sends `PATCH /v1/brands/{id}`
+  with the browser's timezone once; the answer's zone is the brand zone, and a failure leaves
+  `UTC` and shows nothing. Strategy loads the brand's strategy when the step is first reached (the
+  no-website path also waits for the `manual_profile` job), so pillars are suggested from the
+  profile as saved on the Profile step: Skeletons while it loads, the "Couldn't load
+  the strategy" Banner with "Try again" when it fails, then `StrategyForm` with Badge "Proposed",
+  the pillar suggestion Banners of the strategy screen below and no save action; the three pillar
+  errors and limits of the strategy screen apply, and "Continue" with an error focuses the first
+  invalid field (or scrolls to the section's error). The form is locked while it saves. Until the
+  strategy has loaded the primary is "Skip for now". "Continue" sends `PUT …/strategy` (a failure
+  toasts the strategy screen's save failure and stays), then `POST …/calendar/generate` `{}`, and goes on
+  even when that POST fails. Accounts is not available yet: its h1, then Banner "Not available
+  yet" / "We're still building this step. Skip it for now; you can set it up later.", primary
+  "Skip for now". First calendar: while the job runs, "Planning posts" with "{n} %" and a Progress
+  "Planning posts"; when it is done, the designed lead, "Times in {zone}." ("UTC" for UTC, else
+  the zone's last part, `_` as spaces, and "time") and `CalendarPreview` from tomorrow in the
+  brand zone (`GET …/calendar` 28 days); a failed job or POST shows Banner danger "Couldn't plan
+  your first 4 weeks" / "Try again, or plan it later from the calendar." with "Try again" (plans
+  again). A plan that ends skipped (the strategy was saved again while it ran, for example after
+  Back and Continue) is planned again at once and shows "Planning posts" meanwhile; an earlier
+  plan never shows while a new one runs. A skipped Strategy shows Banner "Nothing planned yet" / "Save your strategy, then plan
+  your calendar." The primary is the link "Go to calendar" to `/brands/{id}/calendar`. Photos has no shot list before sending (no API gives one) and the PIN
+  line reads "We'll show the PIN once the link is sent. Share it with them separately."; the sent
+  view shows the server's PIN and date. Errors on the email field: "Enter an email like
+  name@example.com." (422), "We couldn't send the email. Try again." (502), else "Couldn't send the
+  link. Check your connection and try again." Exit goes to `/brands`.
+- `/brands/[id]/profile` (in the shell, title "Brand profile · AutoMarketer", no pill): the Brand
+  profile editor on the API. Masthead: the profile's name and first colour, no logo and no website
+  line (no API gives a brand's website). Caption "Version {n}, saved {d MMM}" plus " by you" for
+  your own save; Versions rows show the date and the note. No Logo field. Save PATCHes the changed
+  fields; a 409 opens "Someone saved a newer version" / "Version {n} was saved while you were
+  editing. Compare first so you don't undo their changes." Compare loads the older version on
+  demand. The draft Banner and Re-crawling Banner say "the website" for the address.
+  "Re-crawl website" is always shown (no API says whether a brand has a website): it polls the job
+  with a Progress, then toasts "No changes found. Your profile is up to date." when no draft came,
+  "A draft is already waiting. Accept or discard it first." (409), "This brand has no website to
+  re-crawl." (422) or "Couldn't re-crawl the website" / "Try again, or come back later.".
+- `/brands/[id]/assets` (in the shell, title "Assets · AutoMarketer", no pill): the Asset library
+  on the API, the brand name from its profile and no website line. Pages of 100 with a secondary
+  "Show more assets" under the grid; thumbnails through signed URLs. Every asset reads rights
+  confirmed and has one version ("Original"); uploaded by "you" or "a teammate". Uploads check
+  size and type first, then show the API's message for 413/415/422, else "Couldn't upload. Check
+  your connection and try again." with "Retry". Request photos has no shot list and gives the PIN
+  after sending. The Photo requests card lists only the requests sent during this visit (no API
+  lists them), each with its Badge from the public request status ("Sent", "{n} files received",
+  "Expired") and "PIN {pin}".
+- `/brands/[id]/strategy` (in the shell, title "Strategy · AutoMarketer", no pill): the Strategy
+  screen on the API, the masthead from the profile (name and first colour, no website line).
+  Skeletons with `aria-busy` while loading; any failure shows "Couldn't load the strategy" / "Check
+  your connection and try again." with "Try again". "Save strategy" shows once loaded. "Saved {d
+  MMM}" is in the browser's zone. A proposed strategy with no pillars asks for them once per visit:
+  Banner "Suggesting content pillars" / "We're writing them from your brand profile." with a
+  Progress "Suggesting pillars"; when they arrive they fill the form only if it still has no
+  pillars; a failure shows Banner warning "Couldn't suggest pillars" / "Add at least 4 yourself,
+  or try again." with "Try again". Three more pillar errors than the prototype: "Add at least 4
+  pillars." under the Content pillars heading, "Each pillar needs its own name." on a pillar whose
+  name repeats an earlier one (ignoring case and spaces), "Add an example angle." on a named pillar
+  with no angle. The form keeps to the API's limits: pillar names stop at 40 characters and angles
+  at 120, "Add angle" is disabled at 5 (Tooltip "Up to 5 angles"), and a mix value that isn't a
+  whole number from 0 to 100 shows "Use whole numbers from 0 to 100." The form is locked while it
+  saves. A failed save toasts "Couldn't save the strategy" with "Some of it is outside what we can
+  plan. Check each section and try again." for a 422, else "Check your connection and try
+  again.", and keeps the form.
+- `/brands/[id]/calendar` (in the shell, title "Calendar · AutoMarketer", no pill): the Calendar
+  screen on the API, showing the planned slots (no posts exist yet), every date and time in the
+  brand zone from `GET …/calendar`. It opens on the Month view on a desktop and on the Week view
+  below `lg` (month cells are too small for text cards); the Week view starts on today's week in
+  the brand zone. The caption counts everything planned from today through today + 28, the last
+  day a generation plans; each grid loads its
+  own days, a Skeleton card per day with `aria-busy` while it loads; a failure (including a range
+  too far ahead) shows Banner danger "Couldn't load the calendar" / "Check your connection and try
+  again." with "Try again". Cards are text cards: the time and platform icon over the idea as
+  plain text in place of the photo, the pillar, no status Badge; named "{EEE d MMM, HH:mm},
+  {platform}, {pillar}". The Sheet shows the idea, "{pillar}, {format}", "Why now: …", When (with
+  the zone, "Mon 26 Oct, 18:00 London time") and Where; no Open post, Review or failed-post state.
+  Moving is not available yet: cards don't drag, the hint reads "Open a post to see its idea.
+  Moving posts isn't available yet.", and the Sheet's date field and "Move post" are disabled with
+  the Tooltip "Moving posts isn't available yet". "Generate the next 4 weeks" follows its job:
+  "Planning the next 4 weeks" with "{n} %" (a status region) and a Progress "Planning posts"
+  (cards from tomorrow on are Skeletons; when the button that started it is gone, focus moves to
+  the progress), then toasts "Next 4 weeks planned" / "{n} posts planned. Nothing is posted until
+  you approve it.", "Your strategy changed while we planned" / "Generate again to plan with the
+  new one." (a skipped plan), "Save your strategy first" / "We plan the calendar from your saved
+  strategy." with "Go to strategy" (409), or "Couldn't plan the calendar" / "Try again, or come
+  back later.".
+
 
 ### Regions
 
@@ -767,8 +870,10 @@ videos up to 500 MB. Logos and fonts too." (phone: "Images up to 25 MB, videos u
   "Send link"), then "Link sent to …", "Open link" (new tab), "Copy link" and "Done"; a "Sent" row
   is added, toast "Link sent".
 - Empty (Fresh Start): a centred Card "No photos yet. Ask the owner to send some from their phone."
-  with primary "Request photos"; "Upload files" turns secondary; no filters, requests or library
-  heading. No filter match: "No assets match these filters." + "Clear filters".
+  with primary "Request photos"; "Upload files" turns secondary; no filters or library heading,
+  and no Photo requests card until a request is sent from here (then its row shows above the
+  Card). No filter match: "No assets match these filters." + "Clear filters".
+
 - Prototype states Show: Ready | Loading | Load error. Loading: eight square Skeletons. Load error:
   Banner "Couldn't load your assets" + "Try again".
 

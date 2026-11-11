@@ -1,0 +1,174 @@
+"""Photo requests (FR-N1): a link the owner opens to send photos, optionally behind a PIN.
+
+The token is returned once, by create, and lives only in the URL and the email; the row keeps its
+sha256. Every public check runs under a row lock, so the 30-file cap and the PIN counter hold
+under concurrent requests."""
+
+import hmac
+import secrets
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import structlog
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.core.security import hash_token, new_session_token
+from app.core.settings import get_settings
+from app.domain.accounts import User, Workspace
+from app.domain.photo_requests import PhotoRequest
+from app.providers.email.base import Email, EmailError, EmailProvider
+from app.providers.storage.base import Storage
+from app.services import assets
+from app.services.assets import AssetView
+
+log = structlog.get_logger()
+
+LIFETIME = timedelta(days=7)
+MAX_FILES = 30
+MAX_PIN_FAILURES = 10
+MAX_TOKEN_LENGTH = 128
+
+# Icons are keys of the web's shotIcons (apps/web/components/brand/types.ts).
+SHOT_LISTS: dict[str, list[dict[str, str]]] = {
+    "restaurant": [
+        {"text": "3 dishes you're proud of", "icon": "dish"},
+        {"text": "The room, with the lights on", "icon": "room"},
+        {"text": "Your team at work", "icon": "team"},
+        {"text": "The entrance from the street", "icon": "door"},
+    ],
+    "nightlife": [
+        {"text": "The room when it's full", "icon": "room"},
+        {"text": "The bar", "icon": "bar"},
+        {"text": "The DJ or stage", "icon": "camera"},
+        {"text": "Your door team", "icon": "team"},
+    ],
+    "salon": [
+        {"text": "A finished look or two", "icon": "camera"},
+        {"text": "Your chairs and mirrors", "icon": "chair"},
+        {"text": "The team", "icon": "team"},
+        {"text": "The shop front", "icon": "door"},
+    ],
+}
+DEFAULT_SHOTS = [
+    {"text": "A few photos of what you sell", "icon": "camera"},
+    {"text": "Inside, with the lights on", "icon": "room"},
+    {"text": "Your team at work", "icon": "team"},
+    {"text": "The front door or shop front", "icon": "door"},
+]
+
+
+def shots_for(vertical: str | None) -> list[dict[str, str]]:
+    return SHOT_LISTS.get(vertical or "", DEFAULT_SHOTS)
+
+
+async def create(
+    db: AsyncSession,
+    email_provider: EmailProvider,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    user_id: uuid.UUID,
+    *,
+    email: str,
+    brand_name: str,
+    vertical: str | None,
+    pin: bool,
+) -> tuple[PhotoRequest, str]:
+    """The request and its URL. The email goes out before the commit: a failed send leaves
+    nothing behind, and the token never has to be stored to send it later."""
+    workspace = await db.get(Workspace, workspace_id)
+    user = await db.get(User, user_id)
+    assert workspace is not None and user is not None  # authorize() found both
+    token = new_session_token()
+    request = PhotoRequest(
+        workspace_id=workspace_id,
+        brand_id=brand_id,
+        created_by=user_id,
+        email=email,
+        brand_name=brand_name,
+        vertical=vertical,
+        sender_name=workspace.name,
+        sender_email=user.email,
+        token_hash=hash_token(token),
+        pin=f"{secrets.randbelow(10000):04d}" if pin else None,
+        expires_at=datetime.now(UTC) + LIFETIME,
+    )
+    url = f"{get_settings().public_web_url}/p/{token}"
+    until = request.expires_at
+    text = (
+        f"{request.sender_name} is setting up {brand_name}'s posts and would love a few real"
+        f" photos.\n\nPick them from your phone here: {url}\n\n"
+        f"This link works until {until.day} {until:%b}.\n"
+    )
+    try:
+        await email_provider.send(
+            Email(to=email, subject=f"Send photos to {brand_name}", text=text)
+        )
+    except EmailError:
+        raise AppError("email_failed", 502, "We couldn't send the email. Try again.") from None
+    db.add(request)
+    await db.commit()
+    log.info("photo_request_created", photo_request_id=str(request.id))
+    return request, url
+
+
+async def read(db: AsyncSession, token: str) -> PhotoRequest:
+    return await _open(db, token, lock=False)
+
+
+async def check_pin(db: AsyncSession, token: str, pin: str | None) -> None:
+    await _check_pin(db, await _open(db, token, lock=True), pin)
+
+
+async def receive_file(
+    db: AsyncSession, storage: Storage, token: str, data: bytes, filename: str, pin: str | None
+) -> AssetView:
+    request = await _open(db, token, lock=True)
+    await _check_pin(db, request, pin)
+    request.files_received += 1  # committed by the asset's own commit, under the same lock
+    try:
+        view = await assets.upload_from_owner(
+            db, storage, request.workspace_id, request.brand_id, data, filename
+        )
+    except Exception:
+        await db.rollback()  # a failed upload does not count
+        raise
+    log.info(
+        "photo_request_file_received",
+        photo_request_id=str(request.id),
+        asset_id=str(view.asset.id),
+    )
+    return view
+
+
+async def _open(db: AsyncSession, token: str, *, lock: bool) -> PhotoRequest:
+    """The usable request for the token, else 404 or 410 (with what the expired page shows)."""
+    request = None
+    if len(token) <= MAX_TOKEN_LENGTH:
+        query = select(PhotoRequest).where(PhotoRequest.token_hash == hash_token(token))
+        if lock:
+            query = query.with_for_update()
+        request = await db.scalar(query.execution_options(populate_existing=True))
+    if request is None:
+        raise AppError("photo_request_not_found", 404, "This link doesn't work.")
+    details = {
+        "brand_name": request.brand_name,
+        "sender_name": request.sender_name,
+        "sender_email": request.sender_email,
+    }
+    if datetime.now(UTC) >= request.expires_at:
+        raise AppError("photo_request_expired", 410, "This link has expired.", details)
+    if request.files_received >= MAX_FILES or request.pin_failures >= MAX_PIN_FAILURES:
+        raise AppError("photo_request_used_up", 410, "This link has been used up.", details)
+    return request
+
+
+async def _check_pin(db: AsyncSession, request: PhotoRequest, given: str | None) -> None:
+    if request.pin is None:
+        return
+    if given is not None and hmac.compare_digest(given.encode(), request.pin.encode()):
+        return
+    request.pin_failures += 1
+    await db.commit()
+    raise AppError("wrong_pin", 422, "That PIN isn't right.")

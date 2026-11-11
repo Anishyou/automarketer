@@ -96,7 +96,7 @@ def clean_name(raw: str) -> str:
 
 def reencode(data: bytes, ext: str) -> tuple[bytes, str, int, int]:
     """The image decoded and saved again without metadata; GIF becomes PNG."""
-    img = _decode(data, ext)
+    img = decode(data, ext)
     out = STORED_EXT[ext]
     return _encode(img, out), out, img.width, img.height
 
@@ -104,7 +104,7 @@ def reencode(data: bytes, ext: str) -> tuple[bytes, str, int, int]:
 def process_image(data: bytes, ext: str, *, logo: bool) -> ImageSet:
     """The re-encoded original, its thumbnail and (unless a logo) the four crops, in VARIANTS
     order, plus the focal point and colours. CPU-bound: run it in a thread."""
-    img = _decode(data, ext)
+    img = decode(data, ext)
     out = STORED_EXT[ext]
     focal = focal_point(img)
     parts = [("original", img), ("thumbnail", _fit(img, THUMBNAIL))]
@@ -160,7 +160,7 @@ def crop_box(
     return left, top, left + cw, top + ch
 
 
-def _decode(data: bytes, ext: str) -> Image.Image:
+def decode(data: bytes, ext: str) -> Image.Image:
     """Frame 0, size-checked before any pixel decode, EXIF-oriented, with no metadata left."""
     # IHDR is always PNG's first chunk: the cap holds even when Pillow can't identify the rest.
     if ext == "png" and len(data) >= 24 and data[12:16] == b"IHDR":

@@ -1,20 +1,31 @@
-"""ProviderRegistry: the one way to call an LLM. Routes, records usage, fails over (FR-L2)."""
+"""ProviderRegistry: the one way to call an LLM, an image model or content moderation. Routes,
+records usage, fails over (text, FR-L2), limits concurrent image calls per workspace and provider
+(NFR-P5) and moderates every image prompt first (NFR-S10)."""
 
+import asyncio
 import time
-from collections.abc import Mapping
+from collections.abc import Awaitable, Mapping
+from dataclasses import dataclass
 from decimal import Decimal
-from typing import NamedTuple, TypeVar
+from typing import NamedTuple, Protocol, TypeVar
 from uuid import UUID
 
 import openai
 import structlog
 from pydantic import BaseModel, ValidationError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from app.core.errors import AppError
 from app.core.settings import Settings
 from app.domain.usage import UsageRecord
-from app.providers.pricing import PRICES, cost_usd
+from app.providers.image.base import GeneratedImage, ImageProvider, PromptSpec, build_prompt
+from app.providers.image.fake import FakeImageProvider
+from app.providers.image.openai import OpenAIImageProvider
+from app.providers.moderation.base import ModerationProvider, ModerationResult
+from app.providers.moderation.fake import FakeModerationProvider
+from app.providers.moderation.openai import OpenAIModerationProvider
+from app.providers.pricing import IMAGE_PRICES, PRICES, cost_usd
 from app.providers.text.base import ProviderError, TextCompletion, TextProvider
 from app.providers.text.fake import FakeTextProvider
 from app.providers.text.openai import OpenAITextProvider
@@ -23,10 +34,30 @@ log = structlog.get_logger()
 
 T = TypeVar("T", bound=BaseModel)
 
+SLOT_POLL_SECONDS = 0.25
+
+
+class _Usage(Protocol):
+    @property
+    def input_tokens(self) -> int: ...
+    @property
+    def output_tokens(self) -> int: ...
+
+
+U = TypeVar("U", bound=_Usage)
+
 
 class Route(NamedTuple):
     provider: str
     model: str
+
+
+@dataclass(frozen=True)
+class ImageBatch:
+    provider: str
+    model: str
+    prompt: str  # exactly what was sent: build_prompt(spec)
+    images: list[GeneratedImage]
 
 
 class ProviderRegistry:
@@ -37,11 +68,21 @@ class ProviderRegistry:
         text_providers: Mapping[str, TextProvider],
         default: Route,
         fallback: Route | None = None,
+        image_providers: Mapping[str, ImageProvider] | None = None,
+        image_route: Route | None = None,
+        image_workspace_limit: int = 2,
+        image_provider_limit: int = 4,
+        moderation: ModerationProvider | None = None,
     ) -> None:
         self.engine = engine
         self.text_providers = text_providers
         self.default = default
         self.fallback = fallback
+        self.image_providers: Mapping[str, ImageProvider] = image_providers or {}
+        self.image_route = image_route
+        self.image_workspace_limit = image_workspace_limit
+        self.image_provider_limit = image_provider_limit
+        self.moderation = moderation
 
     async def structured(
         self,
@@ -104,7 +145,7 @@ class ProviderRegistry:
     ) -> tuple[Route, TextCompletion]:
         """One call on `route`, then at most one on the fallback after a retryable error."""
         try:
-            return route, await self._call(route, output, workspace_id, job_id, system, prompt)
+            return route, await self._text_call(route, output, workspace_id, job_id, system, prompt)
         except ProviderError as exc:
             error = exc
         fallback = self.fallback
@@ -118,7 +159,7 @@ class ProviderRegistry:
                 error=error.code,
             )
             try:
-                return fallback, await self._call(
+                return fallback, await self._text_call(
                     fallback, output, workspace_id, job_id, system, prompt
                 )
             except ProviderError as exc:
@@ -130,7 +171,7 @@ class ProviderRegistry:
             {"provider": route.provider, "model": route.model, "error": error.code},
         )
 
-    async def _call(
+    def _text_call(
         self,
         route: Route,
         output: type[BaseModel],
@@ -138,24 +179,101 @@ class ProviderRegistry:
         job_id: UUID | None,
         system: str,
         prompt: str,
-    ) -> TextCompletion:
+    ) -> Awaitable[TextCompletion]:
+        request = self.text_providers[route.provider].complete_json(
+            model=route.model, system=system, prompt=prompt, output=output
+        )
+        return self._call(route, workspace_id, job_id, request, PRICES)
+
+    async def images(
+        self, spec: PromptSpec, *, workspace_id: UUID, job_id: UUID | None = None
+    ) -> ImageBatch:
+        """`spec.n` images from the image route. A workspace slot and then a provider slot are held
+        for the whole call; they are Postgres advisory locks, so the limits hold across processes.
+        """
+        route = self.image_route
+        if route is None or route.provider not in self.image_providers or route not in IMAGE_PRICES:
+            raise AppError("unsupported_provider", 422, "Unsupported image provider or model.")
+        prompt = build_prompt(spec)
+        try:
+            verdict = await self.moderate(text=prompt)
+        except ProviderError as exc:
+            raise AppError(
+                "provider_error",
+                502,
+                f"The moderation provider failed ({exc.code}).",
+                {"error": exc.code},
+            ) from None
+        if verdict.flagged:
+            raise AppError(
+                "prompt_rejected",
+                422,
+                "The image prompt was rejected by content moderation.",
+                {"categories": verdict.categories},
+            )
+        provider = self.image_providers[route.provider]
+        async with self.engine.connect() as conn:
+            await conn.execution_options(isolation_level="AUTOCOMMIT")
+            try:
+                await _take_slot(conn, f"image:ws:{workspace_id}", self.image_workspace_limit)
+                await _take_slot(
+                    conn, f"image:provider:{route.provider}", self.image_provider_limit
+                )
+                request = provider.generate(
+                    model=route.model, prompt=prompt, aspect=spec.aspect, n=spec.n, seed=spec.seed
+                )
+                result = await self._call(route, workspace_id, job_id, request, IMAGE_PRICES)
+            except ProviderError as exc:
+                error = exc
+            else:
+                return ImageBatch(route.provider, route.model, prompt, result.images)
+            finally:
+                await _release_slots(conn)
+        raise AppError(
+            "provider_error",
+            502,
+            f"The image provider failed ({error.code}).",
+            {"provider": route.provider, "model": route.model, "error": error.code},
+        )
+
+    async def moderate(
+        self, *, text: str | None = None, image: bytes | None = None
+    ) -> ModerationResult:
+        """One moderation call; free, so no UsageRecord. Raises ProviderError when it fails."""
+        if self.moderation is None:
+            raise AppError("unsupported_provider", 422, "No moderation provider is configured.")
+        result = await self.moderation.moderate(text=text, image=image)
+        log.info(
+            "content_moderated",
+            kind="image" if image is not None else "text",
+            flagged=result.flagged,
+            categories=result.categories,
+        )
+        return result
+
+    async def _call(
+        self,
+        route: Route,
+        workspace_id: UUID,
+        job_id: UUID | None,
+        request: Awaitable[U],
+        prices: dict[tuple[str, str], tuple[Decimal, Decimal]],
+    ) -> U:
         """One provider call and its UsageRecord, committed on its own so it survives a rollback."""
         started = time.monotonic()
         error: ProviderError | None = None
-        completion = TextCompletion("", 0, 0)
+        result: U | None = None
         try:
-            completion = await self.text_providers[route.provider].complete_json(
-                model=route.model, system=system, prompt=prompt, output=output
-            )
+            result = await request
         except ProviderError as exc:
             error = exc
         duration_ms = int((time.monotonic() - started) * 1000)
+        input_tokens = result.input_tokens if result else 0
+        output_tokens = result.output_tokens if result else 0
         cost = (
             Decimal(0)
             if error
-            else cost_usd(
-                route.provider, route.model, completion.input_tokens, completion.output_tokens
-            )
+            else cost_usd(route.provider, route.model, input_tokens, output_tokens, prices=prices)
         )
         async with AsyncSession(self.engine) as session:
             session.add(
@@ -164,8 +282,8 @@ class ProviderRegistry:
                     job_id=job_id,
                     provider=route.provider,
                     model=route.model,
-                    input_tokens=completion.input_tokens,
-                    output_tokens=completion.output_tokens,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
                     cost_usd=cost,
                     duration_ms=duration_ms,
                     error=error.code if error else None,
@@ -178,21 +296,50 @@ class ProviderRegistry:
             model=route.model,
             workspace_id=str(workspace_id),
             job_id=str(job_id) if job_id else None,
-            input_tokens=completion.input_tokens,
-            output_tokens=completion.output_tokens,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
             cost_usd=str(cost),
             duration_ms=duration_ms,
             error=error.code if error else None,
         )
         if error:
             raise error
-        return completion
+        assert result is not None
+        return result
+
+
+async def _take_slot(conn: AsyncConnection, prefix: str, limit: int) -> None:
+    """Locks one of the keys `prefix:0..limit-1`, polling until one is free."""
+    while True:
+        for i in range(limit):
+            if await conn.scalar(
+                text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))"),
+                {"key": f"{prefix}:{i}"},
+            ):
+                return
+        await asyncio.sleep(SLOT_POLL_SECONDS)
+
+
+async def _release_slots(conn: AsyncConnection) -> None:
+    """Session locks outlive a connection's return to the pool, so when the unlock fails (a
+    cancelled query, a broken connection) the connection is closed and Postgres frees them."""
+    try:
+        await conn.execute(text("SELECT pg_advisory_unlock_all()"))
+    except BaseException as exc:
+        await conn.invalidate()
+        if not isinstance(exc, Exception):
+            raise  # a cancellation stays a cancellation; otherwise the call's own outcome wins
 
 
 def build_registry(settings: Settings, engine: AsyncEngine) -> ProviderRegistry:
     if settings.providers == "fake":
         return ProviderRegistry(
-            engine, text_providers={"fake": FakeTextProvider()}, default=Route("fake", "fake")
+            engine,
+            text_providers={"fake": FakeTextProvider()},
+            default=Route("fake", "fake"),
+            image_providers={"fake": FakeImageProvider()},
+            image_route=Route("fake", "fake"),
+            moderation=FakeModerationProvider(),
         )
     key = settings.openai_api_key
     client = openai.AsyncOpenAI(
@@ -206,4 +353,7 @@ def build_registry(settings: Settings, engine: AsyncEngine) -> ProviderRegistry:
         text_providers={"openai": OpenAITextProvider(client)},
         default=Route(settings.text_provider, settings.text_model),
         fallback=fallback,
+        image_providers={"openai": OpenAIImageProvider(client)},
+        image_route=Route("openai", "gpt-image-1"),
+        moderation=OpenAIModerationProvider(client),
     )

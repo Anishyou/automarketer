@@ -39,6 +39,9 @@ Provider env: `PROVIDERS` (`fake` default, or `real`), `OPENAI_API_KEY` (require
 `TEXT_PROVIDER` (`openai`), `TEXT_MODEL` (default `gpt-4o-mini`, must be priced),
 `TEXT_FALLBACK_PROVIDER` and `TEXT_FALLBACK_MODEL` (set both or neither); `fake` ignores the `TEXT_*`
 variables.
+Email env (photo requests): `PUBLIC_WEB_URL` (default `http://localhost:5111`, an exact origin; the
+links point there), `EMAIL_FROM` and `SMTP_HOST` (both required with `PROVIDERS=real`), `SMTP_PORT`
+(default 587, STARTTLS), `SMTP_USERNAME`, `SMTP_PASSWORD`; `fake` ignores all but `PUBLIC_WEB_URL`.
 
 How a human runs it (design sign-off): `docker compose up web` → http://localhost:5111/prototype
 (hot reload from the worktree; no API needed).
@@ -72,7 +75,8 @@ make build       # docker build api + next build
   `dependencies=[Depends(authorize(read=…, write=…))]` and gets the workspace from the `{workspace_id}`
   path parameter; routes for a workspace-owned resource (`/v1/jobs/{job_id}`) get it from that row
   through `authorize(..., resource=Job)` (unknown, foreign and malformed ids all give 404
-  `job_not_found`). A new public route is added to `PUBLIC` in `tests/api/test_route_protection.py`
+  `job_not_found`); a multi-word resource takes a snake_case parameter and code
+  (`resource=CalendarSlot`: `{calendar_slot_id}`, `calendar_slot_not_found`). A new public route is added to `PUBLIC` in `tests/api/test_route_protection.py`
   in the same PR. Never use `include_in_schema=False`.
 - Jobs: enqueue with `JobQueue.enqueue(db, workspace_id=…, type=…, payload=…)` inside the caller's
   transaction (it never commits); a job type is a handler in `app/workers/handlers/` registered in
@@ -110,7 +114,25 @@ make build       # docker build api + next build
   schema change; drift tests in `make test` fail otherwise. `apps/api/app/openapi_export.py` writes
   `openapi.json`.
 - `apps/web/app/(app)/` — the session-gated shell (`GET /v1/me`; 401 → `/auth`, set once in
-  `app/providers.tsx`); `apps/web/app/(public)/auth/` — the real sign in / sign up page
+  `app/providers.tsx`); `apps/web/app/(public)/auth/` — the real sign in / sign up page;
+  `apps/web/app/(public)/p/[token]/` — the real public photo request page (`PhotoRequestScreen` on the
+  API; uploads with progress through `lib/api/upload.ts`)
+- Real brand screens on the API, each a shared screen in `components/` with data and async
+  callbacks as props (the prototype passes fixtures and simulated callbacks):
+  `apps/web/app/(public)/onboarding/` — the onboarding wizard (`OnboardingWizard`);
+  `apps/web/app/(app)/brands/[id]/profile/` — the brand profile editor (`ProfileEditor`);
+  `apps/web/app/(app)/brands/[id]/assets/` — the asset library (`AssetLibrary`, uploads with
+  credentials through `upload(…, withCredentials)`); `apps/web/lib/api/jobs.ts` — `useJob(jobId)`,
+  `GET /v1/jobs/{job_id}` polled every second until the job finishes (FR-K2; `jobQuery` to
+  prefetch); `apps/web/lib/api/profile.ts` — `toFields`/`toPatch` between the API profile and the
+  view's `ProfileFields`
+- `apps/web/app/(app)/brands/[id]/strategy/` — the strategy page (`StrategyScreen`);
+  `apps/web/app/(app)/brands/[id]/calendar/` — the calendar (`CalendarScreen`: slots as text cards in
+  the brand zone from `GET …/calendar`, generation through its job, no moving);
+  `apps/web/lib/api/strategy.ts` — `toStrategy`/`toStrategyIn`/`toSlot` between the API and the view
+  types, `useStrategy` (load, edits, one pillar suggestion per visit, PUT) shared by the strategy page
+  and the onboarding wizard, `useBrandHeader` (masthead from the profile)
+
 - `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
 - `apps/api/app/core/safe_http.py` — `SafeHttpClient`, `FetchError`, `FetchResponse`, `is_public_ip`;
@@ -133,6 +155,21 @@ make build       # docker build api + next build
 - `apps/api/app/providers/video/` — `VideoProvider`, `SlideshowSpec`, `RenderedVideo`, `RenderControl` (base),
   `FakeVideoProvider` (fake), `FfmpegSlideshowProvider` (ffmpeg); ffmpeg comes from `imageio-ffmpeg`, ffprobe from
   PATH, so the end-to-end render tests in `tests/integration/test_video_ffmpeg.py` skip when ffprobe is absent
+- `apps/api/app/services/overlay.py` — overlay/branding step (FR-E4): `compose`/`render` (CPU-bound, run in a
+  thread) an `OverlaySpec` onto a base image with the `band`, `caption` or `corner` template inside the
+  placement's `SAFE_ZONES` box; text is laid out by `app/core/text_layout.py` (`load_font`, `wrap`, `text_image`,
+  `SHRINK_STEPS`), the shared Pillow text layout the video text layers use too
+- `apps/api/app/providers/image/` — `ImageProvider`, `PromptSpec`, `build_prompt` (base), `FakeImageProvider` (fake),
+  `OpenAIImageProvider` (openai, gpt-image-1, priced in `IMAGE_PRICES`); call them only through
+  `ProviderRegistry.images()`, which first moderates the built prompt (flagged → 422 `prompt_rejected`) and then holds a
+  Postgres advisory-lock slot per workspace and per provider for each call
+- `apps/api/app/providers/moderation/` — `ModerationProvider`, `ModerationResult` (base), `FakeModerationProvider` (fake),
+  `OpenAIModerationProvider` (openai, omni-moderation-latest, free so no `UsageRecord`); call it only through
+  `ProviderRegistry.moderate()`, which raises 422 `unsupported_provider` when none is configured
+- `apps/api/app/services/image_generation.py` — `generate`: up to 5 `PromptSpec`s run concurrently, stored as
+  `source="generated"` assets with `prompt_used`/provider/model/seed only when every call succeeded
+- `apps/api/app/providers/email/` — `EmailProvider`, `Email`, `EmailError` (base), `FakeEmailProvider` (fake,
+  keeps `sent`), `SmtpEmailProvider` (aiosmtplib, STARTTLS), `build_email`; `app.state.email`
 - `apps/api/app/workers/queue.py` — job queue semantics (`JobQueue`, `JobContext`, `backoff_seconds`)
 - `apps/api/app/workers/runner.py` — the worker loop (`Worker`: claim, heartbeat, retry, graceful stop)
 - `apps/api/app/workers/handlers/` — job handlers by type (`HANDLERS`; `noop` is the reference)
@@ -140,11 +177,54 @@ make build       # docker build api + next build
   and 30-day purge (`purge_expired_pages`); `brand_intake/robots.py` — the robots.txt rules (`Robots`);
   `brand_intake/extract.py` — page extraction (`extract_page`) and home-page colours (`brand_colours`),
   stored as `crawl_pages.extraction` and validated by `PageExtraction` in `app/domain/brands.py`;
-  `apps/api/app/workers/handlers/crawl.py` — the `crawl` job
+  `apps/api/app/workers/handlers/crawl.py` — the `crawl` job (crawl, extract, store, then profile synthesis)
+- `apps/api/app/services/brand_profile.py` — brand profile synthesis (`synthesise`, `build_prompt`; and
+  `synthesise_manual` from the manual form, run by the `manual_profile` job in
+  `app/workers/handlers/manual_profile.py`), versions, edits and re-crawl drafts; the `BrandProfile` model (`ProfileField` value/confidence/evidence) and
+  `BrandProfileVersion` (version NULL = the draft) live in `app/domain/brands.py`;
+  `apps/api/app/api/brand_profile.py` — `/v1/brands/{brand_id}/profile…` and `/recrawl` (`services/brands.recrawl`);
+  `apps/api/app/api/brands.py` — `POST /v1/workspaces/{workspace_id}/brands` (`services/brands.create_from_url`, a
+  `crawl` job), `POST /v1/workspaces/{workspace_id}/brands/manual` (`services/brands.create_manual`, no website,
+  a `manual_profile` job) and `PATCH /v1/brands/{brand_id}` (`brand_router`, `services/brands.update_settings`) for
+  the brand's `timezone` (IANA name, default `UTC`), `country` (holidays alpha-2, null at creation) and `region`
+  (a subdivision of it; set together with `country`)
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
   soft delete/restore, signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours
-- `apps/api/app/services/strategy/verticals.yaml` — vertical guides
+- `apps/api/app/services/photo_requests.py` — photo request links (FR-N1): create and email, public
+  read, PIN check, owner uploads (`assets.upload_from_owner`), `SHOT_LISTS`; the token is stored only
+  as its sha256 and logged as `{token}`
+- `apps/api/app/services/strategy/verticals.yaml` — vertical guides (`must`/`avoid`/`angles` per vertical, plus
+  `default`), read by `strategy/verticals.py` (`guide_for(profile.industry.value.vertical)`, `load_guides`)
+- Strategy (FR-D1/D2): model and schemas in `app/domain/strategy.py` (one `strategies` row per brand, `saved_at`
+  NULL = proposed; `Platform` lives here), service `app/services/strategy/strategies.py` (`propose(profile)` reads
+  only the current BrandProfile: objective by vertical, cadence, languages, mix), router `app/api/strategy.py`
+  (`GET/PUT /v1/brands/{brand_id}/strategy`; GET without a row returns the defaults and writes nothing;
+  `POST …/strategy/pillars` queues the `strategy_pillars` job, 409 `strategy_saved` once saved, because the job
+  only fills a proposed strategy); control-character checks for JSONB text in `app/api/validation.py`
+- Calendar (FR-D3/D6/H7): model `CalendarSlot` in `app/domain/calendar.py` (`calendar_slots`, UTC `starts_at`, the
+  unit posts attach to), service `app/services/strategy/calendar.py` (`plan` is pure: days, times, pillars, formats,
+  holiday pull and season are code, the LLM writes only ideas via `ideas_model(n)`; local times become UTC only
+  through dateutil's bundled zones, `get_zonefile_instance()` + `resolve_imaginary`, never `zoneinfo`), router
+  `app/api/calendar.py` (`POST /v1/brands/{brand_id}/calendar/generate` queues `calendar_generation`, 409
+  `strategy_not_saved` without a saved strategy; `GET …/calendar?from=&to=` in local dates); the job in
+  `app/workers/handlers/calendar_generation.py` replaces only the brand's slots inside its window that have no post
+  and writes nothing when the strategy was saved again meanwhile
+- Posts (FR-E1/E2/N2): models `Post` (one per slot, `status`) and `PostVariant` (one platform's copy, hashtags without
+  `#`, `link`, visual, `ai_generated`, `review_flags`) in `app/domain/posts.py`; `Workspace.ai_images`
+  (`allowed | fallback_only | never`, default `fallback_only`) in `app/domain/accounts.py`, set by
+  `PATCH /v1/workspaces/{workspace_id}`; service `app/services/post_generation.py` (`PLATFORM_RULES` per platform:
+  caption limit, hashtag counts, link, first comment, image aspect; `compose` builds the caption; `post_copy_model`
+  caps every field so the worst case fits; `plan_visual` picks real photo / AI image / none; owner, uploaded, then
+  crawled photos, least used first; the gate's flags plus `no_visual` are stored); the `post_generation` job
+  (`app/workers/handlers/post_generation.py`, payload `{slot_id}`) writes the post in `needs_review` under the brand
+  lock the calendar write takes; router `app/api/posts.py` (`POST /v1/calendar-slots/{calendar_slot_id}/generate`,
+  409 `post_exists`; `GET /v1/posts/{post_id}`; `GET /v1/brands/{brand_id}/posts?status=&cursor=&limit=`)
+- `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
+  `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
+  in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,
+  `moderation_image`, `moderation_failed`, `no_visual` (block) and `competitor_name`, `hashtag_count`, `unsupported_claim`,
+  `claims_check_failed`, `too_many_links`, `link_unreachable` (warn); links are checked with `SafeHttpClient.head`
 
 ## Do not touch
 - `uv.lock`, `pnpm-lock.yaml`: dependencies are added by a human (write STATUS: BLOCKED naming

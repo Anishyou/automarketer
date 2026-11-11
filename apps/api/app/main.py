@@ -7,7 +7,21 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
 
-from app.api import assets, auth, brands, health, jobs, metrics, storage, workspaces
+from app.api import (
+    assets,
+    auth,
+    brand_profile,
+    brands,
+    calendar,
+    health,
+    jobs,
+    metrics,
+    photo_requests,
+    posts,
+    storage,
+    strategy,
+    workspaces,
+)
 from app.core.errors import (
     AppError,
     app_error_handler,
@@ -20,6 +34,7 @@ from app.core.metrics import instrument
 from app.core.middleware import RequestContextMiddleware
 from app.core.sentry import init_sentry
 from app.core.settings import Settings, get_settings
+from app.providers.email import build_email
 from app.providers.storage import build_storage
 
 
@@ -51,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.storage = build_storage(settings)  # no network: the S3 client connects on first use
     app.state.metrics_token = settings.metrics_token
+    app.state.email = build_email(settings)  # no network: SMTP connects per email
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -68,8 +84,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(workspaces.router)
     app.include_router(jobs.router)
     app.include_router(brands.router)
+    app.include_router(brands.brand_router)
     app.include_router(assets.brand_router)
     app.include_router(assets.router)
+    app.include_router(brand_profile.router)
+    app.include_router(strategy.router)
+    app.include_router(calendar.router)
+    app.include_router(posts.slot_router)
+    app.include_router(posts.router)
+    app.include_router(posts.brand_router)
+    app.include_router(photo_requests.brand_router)
+    app.include_router(photo_requests.router)
     if settings.storage_backend == "local":
         app.include_router(storage.router)
     return app

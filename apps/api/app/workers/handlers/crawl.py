@@ -1,5 +1,5 @@
-"""The "crawl" job (FR-B1): crawls a brand's website, extracts every page (FR-B3) and stores the
-raw pages with their extraction (FR-B8)."""
+"""The "crawl" job (FR-B1): crawls a brand's website, extracts every page (FR-B3), stores the
+raw pages with their extraction (FR-B8) and synthesises the brand profile from them (FR-B4)."""
 
 import time
 import uuid
@@ -15,6 +15,8 @@ from app.core.errors import AppError
 from app.core.safe_http import SafeHttpClient
 from app.core.settings import get_settings
 from app.domain.brands import Brand
+from app.providers.registry import ProviderRegistry, build_registry
+from app.services import brand_profile
 from app.services.brand_intake.crawl import (
     MAX_PAGES,
     crawl,
@@ -35,7 +37,11 @@ class CrawlPayload(BaseModel):
 
 
 async def run(
-    ctx: JobContext, payload: dict[str, Any], *, client: SafeHttpClient | None = None
+    ctx: JobContext,
+    payload: dict[str, Any],
+    *,
+    client: SafeHttpClient | None = None,
+    registry: ProviderRegistry | None = None,
 ) -> dict[str, Any]:
     p = CrawlPayload.model_validate(payload)
     started = time.monotonic()
@@ -86,6 +92,15 @@ async def run(
             pages=result.pages,
             extractions=extractions,
         )
+    await ctx.raise_if_cancelled()
+    profile = await brand_profile.synthesise(
+        ctx.queue.engine,
+        registry or build_registry(get_settings(), ctx.queue.engine),
+        workspace_id=ctx.workspace_id,
+        brand_id=p.brand_id,
+        job_id=ctx.job_id,
+        pages=[(page.url, e) for page, e in zip(result.pages, extractions, strict=True)],
+    )
     log.info(
         "crawl_finished",
         job_id=str(ctx.job_id),
@@ -103,4 +118,5 @@ async def run(
         "fetched": result.fetched,
         "skipped": dict(result.skipped),
         "stopped": result.stopped,
+        "profile": profile,
     }

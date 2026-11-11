@@ -1,4 +1,6 @@
+import importlib
 import json
+import logging
 from typing import Any
 
 import pytest
@@ -73,3 +75,35 @@ class TestNFR_O1:
         captured = capsys.readouterr()
         assert "secret" not in captured.out
         assert "secret" not in captured.err
+
+
+TOKEN = "pr-secret-token-1234567890"  # noqa: S105
+
+
+class TestFR_N1_Logs:
+    def test_fr_n1_uvicorn_access_log_never_prints_the_token(
+        self, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        make_app()
+        caplog.set_level(logging.INFO)
+        # The call uvicorn's httptools/h11 protocols make for every response.
+        logging.getLogger("uvicorn.access").info(
+            '%s - "%s %s HTTP/%s" %d', "1.2.3.4:5", "GET", f"/v1/photo-requests/{TOKEN}", "1.1", 200
+        )
+        out = capsys.readouterr()
+        assert TOKEN not in caplog.text + out.out + out.err
+
+    async def test_fr_n1_unhandled_error_logs_the_redacted_path(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        async def boom(*args: Any) -> None:
+            raise RuntimeError("down")
+
+        monkeypatch.setattr(importlib.import_module("app.services.photo_requests"), "read", boom)
+        async with client_for(make_app(), raise_app_exceptions=False) as c:
+            r = await c.get(f"/v1/photo-requests/{TOKEN}")
+        assert r.status_code == 500
+        out = capsys.readouterr()
+        assert TOKEN not in out.out + out.err
+        errors = [line for line in log_lines(out.out) if line.get("event") == "unhandled_error"]
+        assert [line["path"] for line in errors] == ["/v1/photo-requests/{token}"]

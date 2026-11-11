@@ -1,5 +1,6 @@
-"""Assets (FR-C1..C5): uploads and rights-confirmed crawled images with their derived set, reads,
-edits, soft delete and restore. Every query is filtered by (id, workspace_id)."""
+"""Assets (FR-C1..C5, FR-E3): uploads, rights-confirmed crawled images and generated images with
+their derived set, reads, edits, soft delete and restore. Every query is filtered by
+(id, workspace_id)."""
 
 import asyncio
 import contextlib
@@ -88,17 +89,58 @@ async def import_crawled(
     )
 
 
+async def create_generated(
+    db: AsyncSession,
+    storage: Storage,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    data: bytes,
+    *,
+    name: str,
+    prompt_used: str,
+    provider: str,
+    model: str,
+    seed: int | None,
+) -> AssetView:
+    """FR-E3: a generated image; every row of its set carries the prompt, provider, model, seed."""
+    if asset_media.sniff(data)[0] != "image":
+        raise asset_media.unsupported()
+    provenance = {"prompt_used": prompt_used, "provider": provider, "model": model, "seed": seed}
+    return await _create(
+        db, storage, workspace_id, brand_id, None, data, name, logo=False, provenance=provenance
+    )
+
+
+async def upload_from_owner(
+    db: AsyncSession,
+    storage: Storage,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    data: bytes,
+    filename: str,
+) -> AssetView:
+    """FR-N1: a photo the owner sent through a photo request; sending it implies the rights."""
+    if asset_media.sniff(data)[0] != "image":
+        raise asset_media.unsupported()
+    name = asset_media.clean_name(filename)
+    return await _create(
+        db, storage, workspace_id, brand_id, None, data, name, logo=False, owner=True
+    )
+
+
 async def _create(
     db: AsyncSession,
     storage: Storage,
     workspace_id: uuid.UUID,
     brand_id: uuid.UUID,
-    user_id: uuid.UUID,
+    user_id: uuid.UUID | None,
     data: bytes,
     name: str,
     *,
     logo: bool,
     origin_url: str | None = None,
+    provenance: dict[str, Any] | None = None,
+    owner: bool = False,
 ) -> AssetView:
     kind, ext = asset_media.sniff(data)
     asset_media.check_size(kind, len(data))
@@ -117,14 +159,23 @@ async def _create(
         "workspace_id": workspace_id,
         "brand_id": brand_id,
         "type": "logo" if logo else kind,
-        "source": "crawled" if crawled else "uploaded",
+        "source": (
+            "owner"
+            if owner
+            else "crawled"
+            if crawled
+            else "generated"
+            if provenance
+            else "uploaded"
+        ),
         "name": name,
         "origin_url": origin_url,
         "created_by": user_id,
-        "rights_confirmed_at": now if crawled else None,
+        "rights_confirmed_at": now if crawled or owner else None,
         "rights_confirmed_by": user_id if crawled else None,
         "tags": [],
         "alt_text": "",
+        **(provenance or {}),
     }
     rows: list[Asset] = []
     for r in renditions:
