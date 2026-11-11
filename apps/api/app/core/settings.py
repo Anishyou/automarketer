@@ -47,10 +47,20 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
+    # Signs the approval email's one-tap links (FR-G7); api and worker share it. With
+    # PROVIDERS=fake and unset, app/services/approval/links.py uses a fixed development key.
+    approval_link_key: SecretStr | None = Field(None, min_length=32, validate_default=True)
 
     @field_validator("email_from", "smtp_host")
     @classmethod
     def _smtp_for_real(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if info.data.get("providers") == "real" and not value:
+            raise ValueError("is required when PROVIDERS is real")
+        return value
+
+    @field_validator("approval_link_key")
+    @classmethod
+    def _link_key_for_real(cls, value: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
         if info.data.get("providers") == "real" and not value:
             raise ValueError("is required when PROVIDERS is real")
         return value
