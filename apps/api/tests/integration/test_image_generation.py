@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
 from tests.conftest import Committed
-from tests.helpers import accounts, sql
+from tests.helpers import accounts, real_settings, sql
 
 SUBJECT = "ZZ-UNIQUE-SUBJECT-ZZ"
 
@@ -165,18 +165,11 @@ class TestFR_E3:
     async def test_fr_e3_8_build_registry_real_mode(self) -> None:
         import openai
 
-        settings = importlib.import_module("app.core.settings").Settings
         engine = create_async_engine("postgresql+asyncpg://u:p@localhost/none")
         try:
             mod = registry_mod()
             registry = mod.build_registry(
-                settings(
-                    _env_file=None,
-                    providers="real",
-                    openai_api_key="sk-test-123",
-                    smtp_host="smtp.example.com",
-                    email_from="hello@example.com",
-                ),
+                real_settings(openai_api_key="sk-test-123", email_from="hello@example.com"),
                 engine,
             )
             assert set(registry.image_providers) == {"openai"}

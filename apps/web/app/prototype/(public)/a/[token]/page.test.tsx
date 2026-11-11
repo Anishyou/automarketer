@@ -1,5 +1,7 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as PageModule from "./page";
@@ -177,5 +179,49 @@ describe("NFR-U3 approval copy", () => {
       expect(document.body.textContent, token).not.toMatch(/[!·]/);
       cleanup();
     }
+  });
+});
+
+describe("FR-G7 approval screen states", () => {
+  // Every option of every select in the pill, whatever its label: the new states are reachable.
+  test("fr_g7_21_the_pill_reaches_open_in_app_loading_and_load_error", async () => {
+    await mount("nori-fri-approve");
+    // `expired` is an existing state: it proves the walk reaches the pill's options.
+    const seen = { expired: false, openInApp: false, loading: false, loadError: false };
+    const record = () => {
+      if (document.querySelector("h1")?.textContent === "This link has expired")
+        seen.expired = true;
+      if (document.querySelector("h1")?.textContent === "This post needs a look in AutoMarketer")
+        seen.openInApp = true;
+      if (document.querySelector('main[aria-busy="true"], [aria-busy="true"]')) seen.loading = true;
+      if (document.querySelector("h1")?.textContent === "Couldn't reach AutoMarketer")
+        seen.loadError = true;
+    };
+    const selects = async () => {
+      if (!screen.queryByRole("dialog")) fireEvent.click(pill());
+      return within(await screen.findByRole("dialog")).findAllByRole("combobox");
+    };
+    const count = (await selects()).length;
+    for (let i = 0; i < count; i++) {
+      fireEvent.click((await selects())[i]);
+      const names = (await screen.findAllByRole("option")).map((o) => o.textContent ?? "");
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      for (const name of names) {
+        const select = (await selects())[i];
+        fireEvent.click(select);
+        fireEvent.click(await screen.findByRole("option", { name }));
+        await act(() => new Promise((r) => setTimeout(r, 20)));
+        record();
+      }
+    }
+    expect(seen).toEqual({ expired: true, openInApp: true, loading: true, loadError: true });
+  });
+
+  test("fr_g7_21_the_shared_screen_imports_no_fixtures", () => {
+    const root = join(__dirname, "..", "..", "..", "..", "..");
+    const src = readFileSync(join(root, "components", "approval", "approval-screen.tsx"), "utf8");
+    expect(src).toMatch(/export (function|const) ApprovalScreen/);
+    expect(src).not.toMatch(/from\s+["']@\/mocks/);
+    expect(src).not.toMatch(/from\s+["'](@\/app\/prototype|@\/components\/prototype)/);
   });
 });

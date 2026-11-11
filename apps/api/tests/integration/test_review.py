@@ -1518,3 +1518,78 @@ class TestFR_G4:
         )
         assert r.status_code == 200, r.text
         assert len(r.json()["skipped"]) == 100
+
+
+async def skip(env: Env, post_id: uuid.UUID, version: int, channel: str = "email") -> Any:
+    """review.skip in its own session, as the signed-in editor."""
+    async with AsyncSession(env.c.engine, expire_on_commit=False) as db:
+        return await review().skip(
+            db, env.c.workspace_id, await user_of(env), post_id, version, channel=channel
+        )
+
+
+class TestFR_G7_Skip:
+    async def test_fr_g7_2_skip_moves_a_needs_review_post_to_skipped(
+        self, env: Env, rig: Rig
+    ) -> None:
+        # Block flags do not stop a skip.
+        post = await with_photo(env, rig, flags=[flag("moderation_text", "block")])
+        await skip(env, post, 1)
+        row = await post_row(env, post)
+        assert (row["status"], row["version"], row["pending_job_id"]) == ("skipped", 2, None)
+        (ev,) = await events(env, post)
+        assert (ev["kind"], ev["version"], ev["channel"]) == ("skip", 2, "email")
+        assert ev["actor_id"] == await user_of(env)
+
+    async def test_fr_g7_2_skip_refuses_a_post_not_in_review(self, env: Env, rig: Rig) -> None:
+        errors = importlib.import_module("app.core.errors")
+        for status in ("approved", "skipped", "rejected"):
+            post = await with_photo(env, rig, status=status)
+            before = await state(env, post)
+            with pytest.raises(errors.AppError) as exc:
+                await skip(env, post, 1)
+            assert (exc.value.status, exc.value.code) == (409, "post_not_in_review")
+            assert await state(env, post) == before
+        stale = await with_photo(env, rig)
+        with pytest.raises(errors.AppError) as exc:
+            await skip(env, stale, 2)
+        assert (exc.value.status, exc.value.code) == (409, "post_version_conflict")
+
+    async def test_fr_g7_2_undo_returns_a_skipped_post_within_ten_minutes(
+        self, env: Env, rig: Rig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        post = await with_photo(env, rig)
+        await skip(env, post, 1)
+        (ev,) = await events(env, post)
+        pin(monkeypatch, ev["created_at"] + timedelta(minutes=10))
+        r = await undo(env, post)
+        assert r.status_code == 200, r.text
+        row = await post_row(env, post)
+        assert (row["status"], row["version"]) == ("needs_review", 3)
+        assert [(e["kind"], e["channel"]) for e in await events(env, post)] == [
+            ("skip", "email"),
+            ("undo", "app"),
+        ]
+
+    async def test_fr_g7_2_undo_of_a_skip_after_ten_minutes_is_unavailable(
+        self, env: Env, rig: Rig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        post = await with_photo(env, rig)
+        await skip(env, post, 1)
+        (ev,) = await events(env, post)
+        pin(monkeypatch, ev["created_at"] + timedelta(minutes=10, seconds=1))
+        before = await state(env, post)
+        r = await undo(env, post)
+        assert code(r) == (409, "undo_unavailable")
+        assert await state(env, post) == before
+
+    async def test_fr_g7_2_app_approvals_and_undos_still_write_channel_app(
+        self, env: Env, rig: Rig
+    ) -> None:
+        post = await with_photo(env, rig)
+        assert (await approve(env, post)).status_code == 200
+        assert (await undo(env, post)).status_code == 200
+        assert [(e["kind"], e["channel"]) for e in await events(env, post)] == [
+            ("approve", "app"),
+            ("undo", "app"),
+        ]

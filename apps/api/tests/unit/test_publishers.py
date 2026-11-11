@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from app.core.settings import Settings
-from tests.helpers import ASSET_ID, BRAND_ID, WS_ID, storage_mod
+from tests.helpers import ASSET_ID, BRAND_ID, WS_ID, real_settings, storage_mod
 
 VARIANT_ID = uuid.UUID("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e")
 PLATFORMS = {"instagram", "facebook", "gbp", "linkedin"}
@@ -234,13 +234,7 @@ class TestFR_H2:
         assert only.publishes_ahead is False
 
     def test_fr_h2_4_real_exports_everywhere(self, tmp_path: Path) -> None:
-        settings = Settings(
-            _env_file=None,
-            providers="real",
-            openai_api_key="k",
-            smtp_host="smtp.example.com",
-            email_from="hi@example.com",
-        )
+        settings = real_settings()
         routes = pub().build_publishers(settings, storage(tmp_path))
         assert set(routes) == PLATFORMS
         for publisher in routes.values():
