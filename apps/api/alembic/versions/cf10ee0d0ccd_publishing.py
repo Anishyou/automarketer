@@ -1,7 +1,7 @@
 """publishing
 
 Revision ID: cf10ee0d0ccd
-Revises: 5d0e8b3f6a21
+Revises: 9a636d55d6dc
 Create Date: 2026-11-11 10:30:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "cf10ee0d0ccd"
-down_revision: Union[str, Sequence[str], None] = "5d0e8b3f6a21"
+down_revision: Union[str, Sequence[str], None] = "9a636d55d6dc"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
