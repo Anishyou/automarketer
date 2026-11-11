@@ -308,3 +308,8 @@ class TestFR_N2:
         assert ("POST", "/v1/calendar-slots/{calendar_slot_id}/generate") in WRITES
         assert ("GET", "/v1/posts/{post_id}") in SCOPED
         assert ("GET", "/v1/brands/{brand_id}/posts") in SCOPED
+
+
+class TestFR_H6:
+    def test_fr_h6_20_attempts_route_takes_part_in_the_sweeps(self) -> None:
+        assert ("GET", "/v1/posts/{post_id}/attempts") in SCOPED

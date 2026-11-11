@@ -5,7 +5,7 @@ import os
 import secrets
 import socket
 import time
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from typing import Any
 
@@ -39,11 +39,15 @@ class Worker:
         worker_id: str | None = None,
         visibility_timeout: float = 300,
         poll_interval: float = 1.0,
+        tick: Callable[[AsyncEngine], Awaitable[dict[str, int]]] | None = None,
+        tick_interval: float = 30,
     ) -> None:
+        self.engine = engine
         self.handlers = handlers
         self.worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}:{secrets.token_hex(3)}"
         self.visibility_timeout = visibility_timeout
         self.poll_interval = poll_interval
+        self.tick, self.tick_interval = tick, tick_interval
         self.queue = JobQueue(engine, self.worker_id, visibility_timeout)
         self._stopping = asyncio.Event()
 
@@ -55,11 +59,31 @@ class Worker:
 
     async def run(self) -> None:
         log.info("worker_started", worker_id=self.worker_id)
-        while not self._stopping.is_set():
-            if not await self.run_once():
-                with suppress(TimeoutError):
-                    await asyncio.wait_for(self._stopping.wait(), self.poll_interval)
+        # Its own task, so a long job never delays scheduling (FR-H3).
+        ticker = asyncio.create_task(self._tick_loop()) if self.tick else None
+        try:
+            while not self._stopping.is_set():
+                if not await self.run_once():
+                    await self._wait(self.poll_interval)
+        finally:
+            if ticker is not None:
+                ticker.cancel()
+                await asyncio.gather(ticker, return_exceptions=True)
         log.info("worker_stopped", worker_id=self.worker_id)
+
+    async def _wait(self, seconds: float) -> None:
+        """Sleeps `seconds`, or less once stop() was called."""
+        with suppress(TimeoutError):
+            await asyncio.wait_for(self._stopping.wait(), seconds)
+
+    async def _tick_loop(self) -> None:
+        assert self.tick is not None
+        while not self._stopping.is_set():
+            try:
+                await self.tick(self.engine)
+            except Exception as exc:
+                log.error("scheduler_tick_failed", error=type(exc).__name__)
+            await self._wait(self.tick_interval)
 
     async def run_once(self) -> bool:
         """Claims and fully processes at most one job; True if there was one."""

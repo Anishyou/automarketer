@@ -231,7 +231,19 @@ make build       # docker build api + next build
   Jobs `app/workers/handlers/review_check.py` and `post_regeneration.py` (payload `{post_id, version}`; another version
   skips); both run the gate through `post_generation.check_variant`, and regeneration reuses `post_generation.draft`.
   Review owns the moves into and out of `needs_review` (approve, reject, edit, undo, regeneration); approved → scheduled →
-  publishing → published/failed belongs to the publisher (job 029)
+  publishing → published/exported/failed belongs to the publisher (job 029)
+- Publishing (FR-H2..H4, FR-H6, NFR-R2): publishers in `app/providers/publishers/` (`Publisher`, `PostSpec`,
+  `PublishResult`, `PublishError(code, message, retryable)` in `base.py`; `FakePublisher` (fake); `ExportPublisher`, a
+  byte-stable ZIP at `storage.keys.export_key`; `build_publishers` maps every platform: fake → one `FakePublisher`,
+  real → `ExportPublisher` until V0-30); the state machine and its constants (`RETRY_DELAYS`, `MAX_RECOVERIES`, the
+  failure reasons, `UNDO_WINDOW`) in `app/services/publishing.py` (`publish_post`: per-post advisory lock,
+  write-ahead attempts, guarded writes; an in-doubt attempt is only ever re-sent with its own key; a post that is or
+  may be live (`possibly_live`) never returns to `scheduled`, it stays `publishing` under a new job from `requeue`);
+  `app/workers/scheduler.py` `tick` (schedule approved, publishes_ahead posts at the slot or after `UNDO_WINDOW`;
+  reconcile stopped runs; claim due posts with SKIP LOCKED), run by the worker every 30 s (`Worker(tick=…)`); storage
+  errors in `ExportPublisher` are retryable `PublishError`s; the `publish` job in
+  `app/workers/handlers/publish.py`; `PublishAttempt` (`publish_attempts`, key `"{post_variant_id}:{attempt_no}"`)
+  in `app/domain/publishing.py`; `GET /v1/posts/{post_id}/attempts` in `app/api/publishing.py`
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
   `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
   in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,

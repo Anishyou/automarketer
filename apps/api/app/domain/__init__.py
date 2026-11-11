@@ -7,6 +7,7 @@ from app.domain import (  # noqa: F401
     jobs,
     photo_requests,
     posts,
+    publishing,
     reviews,
     strategy,
     usage,

@@ -20,7 +20,8 @@ CONTENT_TYPES = {
 }
 
 _UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-KEY_RE = re.compile(rf"ws/{_UUID}/brand/{_UUID}/asset/{_UUID}\.({'|'.join(CONTENT_TYPES)})")
+_ASSET = rf"asset/{_UUID}\.({'|'.join(CONTENT_TYPES)})"
+KEY_RE = re.compile(rf"ws/{_UUID}/brand/{_UUID}/({_ASSET}|export/{_UUID}\.zip)")
 
 
 def asset_key(workspace_id: uuid.UUID, brand_id: uuid.UUID, asset_id: uuid.UUID, ext: str) -> str:
@@ -32,6 +33,14 @@ def asset_key(workspace_id: uuid.UUID, brand_id: uuid.UUID, asset_id: uuid.UUID,
     return f"ws/{workspace_id}/brand/{brand_id}/asset/{asset_id}.{ext}"
 
 
+def export_key(workspace_id: uuid.UUID, brand_id: uuid.UUID, post_variant_id: uuid.UUID) -> str:
+    """Where ExportPublisher stores a variant's ZIP (FR-H2); zip is never an asset extension."""
+    for value in (workspace_id, brand_id, post_variant_id):
+        if not isinstance(value, uuid.UUID):
+            raise TypeError("storage key ids must be uuid.UUID")
+    return f"ws/{workspace_id}/brand/{brand_id}/export/{post_variant_id}.zip"
+
+
 def validate_key(key: str) -> str:
     if not KEY_RE.fullmatch(key):
         raise InvalidKey("invalid storage key")
@@ -39,4 +48,5 @@ def validate_key(key: str) -> str:
 
 
 def content_type_for(key: str) -> str:
-    return CONTENT_TYPES[validate_key(key).rsplit(".", 1)[1]]
+    ext = validate_key(key).rsplit(".", 1)[1]
+    return "application/zip" if ext == "zip" else CONTENT_TYPES[ext]

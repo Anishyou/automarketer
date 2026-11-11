@@ -11,6 +11,7 @@ from app.workers.handlers import (
     noop,
     post_generation,
     post_regeneration,
+    publish,
     review_check,
     strategy_pillars,
 )
@@ -27,4 +28,5 @@ HANDLERS: dict[str, Handler] = {
     "post_generation": post_generation.run,
     "review_check": review_check.run,
     "post_regeneration": post_regeneration.run,
+    "publish": publish.run,
 }

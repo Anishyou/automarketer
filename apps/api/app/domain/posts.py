@@ -1,8 +1,18 @@
 import uuid
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Any, Literal, get_args
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -18,6 +28,7 @@ PostStatus = Literal[
     "scheduled",
     "publishing",
     "published",
+    "exported",  # every variant done, at least one as an export ZIP left to post by hand
     "failed",
 ]
 VisualSource = Literal["owner", "uploaded", "crawled", "generated", "none"]
@@ -63,6 +74,7 @@ class Post(WorkspaceScoped, Base):
     __table_args__ = (
         CheckConstraint(_one_of("status", get_args(PostStatus)), name="status_valid"),
         Index("ix_posts_brand_id_id", "brand_id", "id"),
+        Index("ix_posts_status_publish_at", "status", "publish_at"),
     )
 
     brand_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("brands.id", ondelete="CASCADE"))
@@ -79,6 +91,15 @@ class Post(WorkspaceScoped, Base):
     pending_job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("jobs.id", ondelete="SET NULL")
     )
+    # Publishing (FR-H3, app/services/publishing.py): the next or last run time, the claimed job,
+    # why it failed, the approval round and the recoveries in that round.
+    publish_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    publish_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL"), index=True
+    )
+    failure_reason: Mapped[str | None] = mapped_column(Text)
+    publish_round: Mapped[int] = mapped_column(server_default="0")
+    publish_recoveries: Mapped[int] = mapped_column(server_default="0")
 
     slot: Mapped[CalendarSlot] = relationship(lazy="joined", viewonly=True)
     # selectin: one variants query for a whole page of posts.

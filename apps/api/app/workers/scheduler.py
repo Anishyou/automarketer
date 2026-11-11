@@ -1,0 +1,170 @@
+"""The scheduler tick (FR-H3): the worker runs it every 30 s. Three steps, each in its own
+transaction on the database clock: schedule approved posts, reconcile publishing posts whose run
+stopped, claim due posts with a "publish" job. Rows are taken FOR UPDATE SKIP LOCKED, so a second
+tick or worker never waits for or repeats the first."""
+
+from collections.abc import Mapping
+from datetime import timedelta
+from typing import Any, cast
+
+from sqlalchemy import CursorResult, func, or_, select, text, update
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from app.domain.calendar import CalendarSlot
+from app.domain.jobs import FINISHED, Job, JobStatus
+from app.domain.posts import Post, PostVariant
+from app.domain.strategy import Platform
+from app.providers.publishers.base import Publisher
+from app.services.publishing import (
+    CANCELLED,
+    CLAIM_LIMIT,
+    MAX_RECOVERIES,
+    RECOVERY_FAILED,
+    UNDO_WINDOW,
+    lock_key,
+    possibly_live,
+    requeue,
+    settle_in_doubt,
+)
+from app.workers.queue import JobQueue
+
+
+async def tick(engine: AsyncEngine, *, publishers: Mapping[Platform, Publisher]) -> dict[str, int]:
+    return {
+        "scheduled": await _schedule(engine, publishers),
+        "reconciled": await _reconcile(engine),
+        "claimed": await _claim(engine),
+    }
+
+
+def _changed(result: Any) -> bool:
+    return cast(CursorResult[Any], result).rowcount == 1
+
+
+async def _schedule(engine: AsyncEngine, publishers: Mapping[Platform, Publisher]) -> int:
+    """approved -> scheduled at the slot time; when every publisher publishes ahead, at the
+    slot or after UNDO_WINDOW, whichever is sooner. The round's state is derived again, so a post
+    undone and approved again starts clean."""
+    async with AsyncSession(engine) as s, s.begin():
+        rows = (
+            await s.execute(
+                select(Post.id, CalendarSlot.starts_at)
+                .join(CalendarSlot, CalendarSlot.id == Post.slot_id)
+                .where(Post.status == "approved")
+                .order_by(Post.created_at, Post.id)
+                .limit(CLAIM_LIMIT)
+                .with_for_update(of=Post, skip_locked=True)
+            )
+        ).all()
+        platforms: dict[Any, list[str]] = {post_id: [] for post_id, _ in rows}
+        found = await s.execute(
+            select(PostVariant.post_id, PostVariant.platform).where(
+                PostVariant.post_id.in_(platforms)
+            )
+        )
+        for post_id, platform in found:
+            platforms[post_id].append(platform)
+        count = 0
+        for post_id, starts_at in rows:
+            ahead = all(publishers[cast(Platform, p)].publishes_ahead for p in platforms[post_id])
+            result = await s.execute(
+                update(Post)
+                .where(Post.id == post_id, Post.status == "approved")
+                .values(
+                    status="scheduled",
+                    publish_at=func.least(starts_at, func.now() + UNDO_WINDOW)
+                    if ahead
+                    else starts_at,
+                    publish_round=Post.publish_round + 1,
+                    publish_recoveries=0,
+                    publish_job_id=None,
+                    failure_reason=None,
+                )
+            )
+            count += _changed(result)
+        return count
+
+
+async def _reconcile(engine: AsyncEngine) -> int:
+    """publishing posts whose job is gone or finished: a new publish job when a variant is or
+    may be live (in-doubt attempts stay publishing for it), else back to scheduled; failed once
+    the job was cancelled or recoveries ran out."""
+    async with AsyncSession(engine) as s, s.begin():
+        rows = (
+            await s.execute(
+                select(Post.id, Post.workspace_id, Post.publish_recoveries, Job.status)
+                .outerjoin(Job, Job.id == Post.publish_job_id)
+                .where(
+                    Post.status == "publishing",
+                    or_(Post.publish_job_id.is_(None), Job.status.in_(FINISHED)),
+                )
+                .order_by(Post.publish_at, Post.id)
+                .limit(CLAIM_LIMIT)
+                .with_for_update(of=Post, skip_locked=True)
+            )
+        ).all()
+        count = 0
+        for post_id, workspace_id, recoveries, job_status in rows:
+            # A transaction lock that never waits: a run still holding the post is left alone.
+            if not await s.scalar(
+                text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": lock_key(post_id)},
+            ):
+                continue
+            guard = update(Post).where(Post.id == post_id, Post.status == "publishing")
+            if job_status is JobStatus.cancelled or recoveries >= MAX_RECOVERIES:
+                reason = await settle_in_doubt(s, post_id)
+                if reason is None:
+                    reason = CANCELLED if job_status is JobStatus.cancelled else RECOVERY_FAILED
+                result = await s.execute(guard.values(status="failed", failure_reason=reason))
+            elif await possibly_live(s, post_id):
+                values = await requeue(s, workspace_id, post_id, timedelta(0))
+                result = await s.execute(
+                    guard.values(**values, publish_recoveries=Post.publish_recoveries + 1)
+                )
+            else:
+                result = await s.execute(
+                    guard.values(
+                        status="scheduled",
+                        publish_at=func.now(),
+                        publish_job_id=None,
+                        publish_recoveries=Post.publish_recoveries + 1,
+                    )
+                )
+            count += _changed(result)
+        return count
+
+
+async def _claim(engine: AsyncEngine) -> int:
+    """Due scheduled posts -> publishing, each with its "publish" job in the same transaction."""
+    async with AsyncSession(engine) as s, s.begin():
+        rows = (
+            await s.execute(
+                select(Post.id, Post.workspace_id)
+                .where(Post.status == "scheduled", Post.publish_at <= func.now())
+                .order_by(Post.publish_at, Post.id)
+                .limit(CLAIM_LIMIT)
+                .with_for_update(of=Post, skip_locked=True)
+            )
+        ).all()
+        count = 0
+        for post_id, workspace_id in rows:
+            savepoint = await s.begin_nested()
+            job = await JobQueue.enqueue(
+                s,
+                workspace_id=workspace_id,
+                type="publish",
+                payload={"post_id": str(post_id)},
+                max_attempts=3,
+            )
+            result = await s.execute(
+                update(Post)
+                .where(Post.id == post_id, Post.status == "scheduled")
+                .values(status="publishing", publish_job_id=job.id)
+            )
+            if _changed(result):
+                await savepoint.commit()
+                count += 1
+            else:
+                await savepoint.rollback()
+        return count
