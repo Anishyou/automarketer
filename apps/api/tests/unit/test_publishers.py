@@ -1,0 +1,228 @@
+import hashlib
+import importlib
+import io
+import json
+import uuid
+import zipfile
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.core.settings import Settings
+from tests.helpers import ASSET_ID, BRAND_ID, WS_ID, storage_mod
+
+VARIANT_ID = uuid.UUID("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e")
+PLATFORMS = {"instagram", "facebook", "gbp", "linkedin"}
+CAPTION = "Crème brûlée 🍮\n\n#dessert #paris"
+WHEN = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
+
+
+def pub(name: str = "") -> Any:
+    """app.providers.publishers[.<name>], imported at call time (not built yet)."""
+    return importlib.import_module("app.providers.publishers" + (f".{name}" if name else ""))
+
+
+def media(ext: str = "jpg") -> Any:
+    key = storage_mod("keys").asset_key(WS_ID, BRAND_ID, ASSET_ID, ext)
+    return pub("base").Media(key, storage_mod("keys").CONTENT_TYPES[ext], ext)
+
+
+def spec(**changes: Any) -> Any:
+    values: dict[str, Any] = {
+        "workspace_id": WS_ID,
+        "brand_id": BRAND_ID,
+        "post_id": uuid.UUID("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5f"),
+        "post_variant_id": VARIANT_ID,
+        "platform": "instagram",
+        "caption": CAPTION,
+        "first_comment": "Recette en commentaire",
+        "link": "https://nori.example/menu",
+        "alt_text": "Une crème brûlée",
+        "ai_generated": False,
+        "scheduled_for": WHEN,
+        "media": None,
+    }
+    return pub("base").PostSpec(**(values | changes))
+
+
+def storage(tmp_path: Path) -> Any:
+    return storage_mod("local").LocalDiskStorage(tmp_path, signing_key=b"k" * 32)
+
+
+def export_key() -> str:
+    key: str = storage_mod("keys").export_key(WS_ID, BRAND_ID, VARIANT_ID)
+    return key
+
+
+async def published_zip(store: Any, s: Any) -> zipfile.ZipFile:
+    result = await pub("export").ExportPublisher(store).publish(s, f"{VARIANT_ID}:1")
+    assert result == pub("base").PublishResult(None, None, export_key())
+    return zipfile.ZipFile(io.BytesIO(await store.get(export_key())))
+
+
+class TestFR_H2:
+    # AC 1: FakePublisher
+    async def test_fr_h2_1_same_key_twice_publishes_once(self) -> None:
+        fake = pub("fake").FakePublisher()
+        first = await fake.publish(spec(), "k:1")
+        second = await fake.publish(spec(), "k:1")
+        assert first == second
+        assert list(fake.published) == ["k:1"]
+        assert fake.calls == [("instagram", "k:1"), ("instagram", "k:1")]
+
+    async def test_fr_h2_1_remote_id_and_url_are_derived_from_the_key(self) -> None:
+        fake = pub("fake").FakePublisher()
+        result = await fake.publish(spec(platform="gbp"), "k:1")
+        remote_id = "fake-" + hashlib.sha256(b"k:1").hexdigest()[:16]
+        assert result.remote_id == remote_id
+        assert result.url == f"https://fake-publisher.invalid/gbp/{remote_id}"
+        assert result.export_key is None
+
+    async def test_fr_h2_1_fail_after_records_the_publish_then_raises(self) -> None:
+        fake = pub("fake").FakePublisher(fail_after=[RuntimeError()])
+        with pytest.raises(RuntimeError):
+            await fake.publish(spec(), "k:1")
+        assert len(fake.published) == 1
+        stored_spec, stored = fake.published["k:1"]
+        assert stored_spec == spec()
+        again = await fake.publish(spec(), "k:1")
+        assert again.remote_id == stored.remote_id
+        assert len(fake.published) == 1
+        assert len(fake.calls) == 2
+
+    async def test_fr_h2_1_fail_before_records_nothing(self) -> None:
+        fake = pub("fake").FakePublisher(fail_before=[RuntimeError()])
+        with pytest.raises(RuntimeError):
+            await fake.publish(spec(), "k:1")
+        assert fake.published == {}
+        assert fake.calls == [("instagram", "k:1")]
+
+    async def test_fr_h2_1_fetch_metrics_is_fixed(self) -> None:
+        fake = pub("fake").FakePublisher()
+        assert await fake.fetch_metrics("fake-x") == pub("base").PostMetrics(
+            100, 80, 10, 2, 1, 1, 5
+        )
+
+    async def test_fr_h2_1_flags_and_issues(self) -> None:
+        base = pub("base")
+        fake = pub("fake").FakePublisher(issues=["a", "b"])
+        assert isinstance(fake, base.Publisher)
+        assert fake.publishes_ahead is False
+        assert fake.supports_idempotency is True
+        assert pub("fake").FakePublisher(idempotent=False).supports_idempotency is False
+        assert await fake.validate(spec()) == ["a", "b"]
+        assert await pub("fake").FakePublisher().validate(spec()) == []
+
+    # AC 2: ExportPublisher ZIP
+    @pytest.mark.parametrize("ext", ["jpg", "mp4"])
+    async def test_fr_h2_2_members_with_media(self, tmp_path: Path, ext: str) -> None:
+        store = storage(tmp_path)
+        await store.put(media(ext).key, b"media-bytes")
+        zf = await published_zip(store, spec(media=media(ext)))
+        assert zf.namelist() == ["caption.txt", "post.json", f"media.{ext}"]
+        assert zf.read(f"media.{ext}") == b"media-bytes"
+
+    async def test_fr_h2_2_members_without_media(self, tmp_path: Path) -> None:
+        zf = await published_zip(storage(tmp_path), spec())
+        assert zf.namelist() == ["caption.txt", "post.json"]
+
+    async def test_fr_h2_2_caption_is_utf8_without_bom(self, tmp_path: Path) -> None:
+        zf = await published_zip(storage(tmp_path), spec())
+        raw = zf.read("caption.txt")
+        assert raw == CAPTION.encode("utf-8")
+        assert not raw.startswith(b"\xef\xbb\xbf")
+
+    async def test_fr_h2_2_post_json_has_exactly_the_keys(self, tmp_path: Path) -> None:
+        zf = await published_zip(storage(tmp_path), spec())
+        raw = zf.read("post.json")
+        assert "Une crème brûlée".encode() in raw  # ensure_ascii=False
+        assert json.loads(raw.decode("utf-8")) == {
+            "platform": "instagram",
+            "publish_at": "2026-11-20T10:00:00Z",
+            "first_comment": "Recette en commentaire",
+            "link": "https://nori.example/menu",
+            "alt_text": "Une crème brûlée",
+            "ai_generated": False,
+        }
+
+    async def test_fr_h2_2_compression_and_fixed_dates(self, tmp_path: Path) -> None:
+        store = storage(tmp_path)
+        await store.put(media().key, b"jpeg")
+        zf = await published_zip(store, spec(media=media()))
+        kinds = {i.filename: i.compress_type for i in zf.infolist()}
+        assert kinds == {
+            "caption.txt": zipfile.ZIP_DEFLATED,
+            "post.json": zipfile.ZIP_DEFLATED,
+            "media.jpg": zipfile.ZIP_STORED,
+        }
+        assert {i.date_time for i in zf.infolist()} == {(1980, 1, 1, 0, 0, 0)}
+
+    async def test_fr_h2_2_publishing_again_gives_identical_bytes(self, tmp_path: Path) -> None:
+        store = storage(tmp_path)
+        await store.put(media().key, b"jpeg")
+        publisher = pub("export").ExportPublisher(store)
+        await publisher.publish(spec(media=media()), f"{VARIANT_ID}:1")
+        first = await store.get(export_key())
+        await publisher.publish(spec(media=media()), f"{VARIANT_ID}:2")
+        assert await store.get(export_key()) == first
+        assert storage_mod("keys").validate_key(export_key()) == export_key()
+
+    async def test_fr_h2_2_flags_validate_and_metrics(self, tmp_path: Path) -> None:
+        publisher = pub("export").ExportPublisher(storage(tmp_path))
+        assert isinstance(publisher, pub("base").Publisher)
+        assert publisher.supports_idempotency is True
+        assert publisher.publishes_ahead is True
+        assert await publisher.validate(spec()) == []
+        assert await publisher.fetch_metrics("x") is None
+
+    # AC 3: export errors
+    async def test_fr_h2_3_missing_media_is_a_permanent_error(self, tmp_path: Path) -> None:
+        publisher = pub("export").ExportPublisher(storage(tmp_path))
+        with pytest.raises(pub("base").PublishError) as caught:
+            await publisher.publish(spec(media=media()), f"{VARIANT_ID}:1")
+        err = caught.value
+        assert (err.code, err.message, err.retryable) == (
+            "media_missing",
+            "The post's image is missing from storage.",
+            False,
+        )
+
+    async def test_fr_h2_3_other_storage_errors_propagate(self, tmp_path: Path) -> None:
+        boom = PermissionError("disk says no")
+
+        class Broken:
+            async def get(self, key: str) -> bytes:
+                raise boom
+
+            async def put(self, key: str, data: bytes) -> None:
+                raise AssertionError("nothing is stored when the media can't be read")
+
+        publisher = pub("export").ExportPublisher(Broken())
+        with pytest.raises(PermissionError) as caught:
+            await publisher.publish(spec(media=media()), f"{VARIANT_ID}:1")
+        assert caught.value is boom
+
+    # AC 4: build_publishers
+    def test_fr_h2_4_fake_shares_one_fake_publisher(self, tmp_path: Path) -> None:
+        routes = pub().build_publishers(Settings(_env_file=None), storage(tmp_path))
+        assert set(routes) == PLATFORMS
+        assert len({id(p) for p in routes.values()}) == 1
+        only = next(iter(routes.values()))
+        assert isinstance(only, pub("fake").FakePublisher)
+        assert only.publishes_ahead is False
+
+    def test_fr_h2_4_real_exports_everywhere(self, tmp_path: Path) -> None:
+        settings = Settings(
+            _env_file=None,
+            providers="real",
+            openai_api_key="k",
+            smtp_host="smtp.example.com",
+            email_from="hi@example.com",
+        )
+        routes = pub().build_publishers(settings, storage(tmp_path))
+        assert set(routes) == PLATFORMS
+        for publisher in routes.values():
+            assert isinstance(publisher, pub("export").ExportPublisher)
+            assert publisher.publishes_ahead is True

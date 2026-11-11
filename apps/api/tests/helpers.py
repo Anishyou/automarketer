@@ -5,6 +5,8 @@ import importlib
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -201,3 +203,138 @@ def reset_sentry() -> None:
 def sentry_mod() -> Any:
     """app.core.sentry, imported at call time (the module does not exist before the build)."""
     return importlib.import_module("app.core.sentry")
+
+
+@dataclass
+class SeededPost:
+    """A committed brand, slot, post and one variant per platform (publishing tests, FR-H3)."""
+
+    brand_id: uuid.UUID
+    slot_id: uuid.UUID
+    post_id: uuid.UUID
+    starts_at: datetime
+    variants: dict[str, uuid.UUID]
+    texts: dict[str, str]
+    captions: dict[str, str]
+    links: dict[str, str]
+    asset_id: uuid.UUID | None
+    renditions: dict[str, uuid.UUID] = field(default_factory=dict)
+
+
+async def seed_post(
+    engine: AsyncEngine,
+    workspace_id: uuid.UUID,
+    *,
+    platforms: tuple[str, ...] = ("instagram",),
+    status: str = "approved",
+    starts_in: timedelta = timedelta(days=3),
+    asset: bool = True,
+    renditions: tuple[str, ...] = ("4:5", "1:1"),
+    asset_deleted: bool = False,
+    flags: list[dict[str, Any]] | None = None,
+    storage: Any = None,
+) -> SeededPost:
+    """Commits the rows in order (brand, assets, slot, post, variants: instagram before facebook).
+    With `storage`, every asset row's bytes are stored under its key."""
+    mod = importlib.import_module
+    brands, assets = mod("app.domain.brands"), mod("app.domain.assets")
+    cal, posts = mod("app.domain.calendar"), mod("app.domain.posts")
+    keys = mod("app.providers.storage.keys")
+    compose = mod("app.services.post_generation").compose
+    starts_at = datetime.now(UTC).replace(microsecond=0) + starts_in
+    async with AsyncSession(engine, expire_on_commit=False) as s:
+        brand = brands.Brand(workspace_id=workspace_id, website_url=None)
+        s.add(brand)
+        await s.commit()
+        rows: list[Any] = []
+        original: Any = None
+        if asset:
+            original = assets.Asset(
+                workspace_id=workspace_id,
+                brand_id=brand.id,
+                variant="original",
+                type="image",
+                source="uploaded",
+                name="ramen",
+                ext="png",
+                size_bytes=9,
+                deleted_at=datetime.now(UTC) if asset_deleted else None,
+            )
+            s.add(original)
+            await s.commit()
+            rows.append(original)
+            for variant in renditions:
+                child = assets.Asset(
+                    workspace_id=workspace_id,
+                    brand_id=brand.id,
+                    parent_id=original.id,
+                    variant=variant,
+                    type="image",
+                    source="uploaded",
+                    name="ramen",
+                    ext="png",
+                    size_bytes=9,
+                )
+                s.add(child)
+                await s.commit()
+                rows.append(child)
+        slot = cal.CalendarSlot(
+            workspace_id=workspace_id,
+            brand_id=brand.id,
+            platform=platforms[0],
+            starts_at=starts_at,
+            pillar="Menu hero",
+            format="image",
+            idea="Tonkotsu, 18 hours in the pot",
+            why_now="First cold week",
+            cites_kind="season",
+            cites_label="winter",
+        )
+        s.add(slot)
+        await s.commit()
+        post = posts.Post(
+            workspace_id=workspace_id, brand_id=brand.id, slot_id=slot.id, status=status
+        )
+        s.add(post)
+        await s.commit()
+        variants: dict[str, uuid.UUID] = {}
+        texts: dict[str, str] = {}
+        links: dict[str, str] = {}
+        for platform in platforms:
+            texts[platform] = f"Tonkotsu ramen for {platform}: 18 hours in the pot, zx7q"
+            links[platform] = f"https://nori.example/menu/{platform}-zx7q"
+            v = posts.PostVariant(
+                workspace_id=workspace_id,
+                post_id=post.id,
+                platform=platform,
+                text=texts[platform],
+                hashtags=["ramen", "tonkotsu"],
+                alt_text="A bowl of tonkotsu ramen",
+                first_comment=None,
+                link=links[platform],
+                language="en",
+                visual_source="uploaded" if asset else "none",
+                asset_id=original.id if original is not None else None,
+                ai_generated=False,
+                visual_reason="An uploaded photo",
+                review_flags=list(flags or []),
+            )
+            s.add(v)
+            await s.commit()
+            variants[platform] = uuid.UUID(str(v.id))
+    if storage is not None:
+        for row in rows:
+            key = keys.asset_key(workspace_id, brand.id, row.id, "png")
+            await storage.put(key, b"png-" + str(row.id).encode())
+    return SeededPost(
+        brand_id=uuid.UUID(str(brand.id)),
+        slot_id=uuid.UUID(str(slot.id)),
+        post_id=uuid.UUID(str(post.id)),
+        starts_at=starts_at,
+        variants=variants,
+        texts=texts,
+        captions={p: compose(p, texts[p], ["ramen", "tonkotsu"]) for p in platforms},
+        links=links,
+        asset_id=uuid.UUID(str(original.id)) if original is not None else None,
+        renditions={r.variant: uuid.UUID(str(r.id)) for r in rows[1:]},
+    )
