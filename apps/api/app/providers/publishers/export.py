@@ -18,6 +18,11 @@ from app.providers.storage.keys import export_key
 EPOCH = (1980, 1, 1, 0, 0, 0)  # a fixed member date, so rewrites are byte-identical
 
 
+def _unavailable() -> PublishError:
+    """A storage or connection error: retried on the publish schedule (FR-H4)."""
+    return PublishError("storage_unavailable", "The export storage is unavailable.", True)
+
+
 class ExportPublisher(Publisher):
     supports_idempotency = True
     publishes_ahead = True  # the owner gets the ZIP before the slot time
@@ -48,6 +53,8 @@ class ExportPublisher(Publisher):
                 raise PublishError(
                     "media_missing", "The post's image is missing from storage.", retryable=False
                 ) from None
+            except Exception as exc:
+                raise _unavailable() from exc
             members.append((f"media.{spec.media.ext}", data, zipfile.ZIP_STORED))
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as zf:
@@ -56,7 +63,10 @@ class ExportPublisher(Publisher):
                 info.compress_type = compress_type
                 zf.writestr(info, data)
         key = export_key(spec.workspace_id, spec.brand_id, spec.post_variant_id)
-        await self.storage.put(key, buffer.getvalue())
+        try:
+            await self.storage.put(key, buffer.getvalue())
+        except Exception as exc:
+            raise _unavailable() from exc
         return PublishResult(None, None, key)
 
     async def fetch_metrics(self, remote_id: str) -> PostMetrics | None:

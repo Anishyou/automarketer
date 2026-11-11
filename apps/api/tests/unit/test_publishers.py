@@ -189,7 +189,8 @@ class TestFR_H2:
             False,
         )
 
-    async def test_fr_h2_3_other_storage_errors_propagate(self, tmp_path: Path) -> None:
+    # Review C2 (round 1): storage and connection errors are retryable, not propagated.
+    async def test_fr_h2_3_media_read_errors_are_retryable(self, tmp_path: Path) -> None:
         boom = PermissionError("disk says no")
 
         class Broken:
@@ -200,9 +201,28 @@ class TestFR_H2:
                 raise AssertionError("nothing is stored when the media can't be read")
 
         publisher = pub("export").ExportPublisher(Broken())
-        with pytest.raises(PermissionError) as caught:
+        with pytest.raises(pub("base").PublishError) as caught:
             await publisher.publish(spec(media=media()), f"{VARIANT_ID}:1")
-        assert caught.value is boom
+        err = caught.value
+        assert (err.code, err.message, err.retryable) == (
+            "storage_unavailable",
+            "The export storage is unavailable.",
+            True,
+        )
+        assert err.__cause__ is boom
+
+    async def test_fr_h2_3_store_errors_are_retryable(self, tmp_path: Path) -> None:
+        boom = ConnectionError("endpoint unreachable")
+
+        class Unreachable:
+            async def put(self, key: str, data: bytes) -> None:
+                raise boom
+
+        publisher = pub("export").ExportPublisher(Unreachable())
+        with pytest.raises(pub("base").PublishError) as caught:
+            await publisher.publish(spec(), f"{VARIANT_ID}:1")
+        assert (caught.value.code, caught.value.retryable) == ("storage_unavailable", True)
+        assert caught.value.__cause__ is boom
 
     # AC 4: build_publishers
     def test_fr_h2_4_fake_shares_one_fake_publisher(self, tmp_path: Path) -> None:
