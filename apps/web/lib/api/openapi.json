@@ -2460,6 +2460,162 @@
         }
       }
     },
+    "/l/{code}": {
+      "get": {
+        "summary": "Follow",
+        "operationId": "follow_l__code__get",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Code"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/posts/{post_id}/clicks": {
+      "get": {
+        "summary": "Post Clicks",
+        "operationId": "post_clicks_v1_posts__post_id__clicks_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "post_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Post Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostClicksOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brands/{brand_id}/clicks": {
+      "get": {
+        "summary": "Brand Clicks",
+        "operationId": "brand_clicks_v1_brands__brand_id__clicks_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandClicksOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/storage/{key}": {
       "get": {
         "summary": "Download",
@@ -3355,6 +3511,58 @@
           "file"
         ],
         "title": "Body_upload_asset_v1_brands__brand_id__assets_post"
+      },
+      "BrandClicksOut": {
+        "properties": {
+          "brand_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Brand Id"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "title": "From"
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "title": "To"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "platforms": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformClicksOut"
+            },
+            "type": "array",
+            "title": "Platforms"
+          },
+          "posts": {
+            "items": {
+              "$ref": "#/components/schemas/PostCountOut"
+            },
+            "type": "array",
+            "title": "Posts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "brand_id",
+          "timezone",
+          "from",
+          "to",
+          "total",
+          "platforms",
+          "posts"
+        ],
+        "title": "BrandClicksOut"
       },
       "BrandCreatedOut": {
         "properties": {
@@ -4398,6 +4606,105 @@
           "pin"
         ],
         "title": "PinIn"
+      },
+      "PlatformClicksOut": {
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "facebook",
+              "gbp",
+              "linkedin"
+            ],
+            "title": "Platform"
+          },
+          "clicks": {
+            "type": "integer",
+            "title": "Clicks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "platform",
+          "clicks"
+        ],
+        "title": "PlatformClicksOut"
+      },
+      "PlatformLinksOut": {
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "facebook",
+              "gbp",
+              "linkedin"
+            ],
+            "title": "Platform"
+          },
+          "links": {
+            "type": "integer",
+            "title": "Links"
+          },
+          "clicks": {
+            "type": "integer",
+            "title": "Clicks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "platform",
+          "links",
+          "clicks"
+        ],
+        "title": "PlatformLinksOut"
+      },
+      "PostClicksOut": {
+        "properties": {
+          "post_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Post Id"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "platforms": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformLinksOut"
+            },
+            "type": "array",
+            "title": "Platforms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "post_id",
+          "total",
+          "platforms"
+        ],
+        "title": "PostClicksOut"
+      },
+      "PostCountOut": {
+        "properties": {
+          "post_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Post Id"
+          },
+          "clicks": {
+            "type": "integer",
+            "title": "Clicks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "post_id",
+          "clicks"
+        ],
+        "title": "PostCountOut"
       },
       "PostEditIn": {
         "properties": {
