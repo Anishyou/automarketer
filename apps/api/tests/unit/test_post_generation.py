@@ -1,5 +1,7 @@
 import importlib
+import inspect
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -154,3 +156,35 @@ class TestFR_N2:
         reason = got[1] if isinstance(got, tuple) else getattr(got, "reason", None)
         if reason is not None:
             assert isinstance(reason, str) and reason
+
+
+def prompt_inputs() -> tuple[Any, ...]:
+    """A profile, guide, saved-strategy fields and slot for build_post_prompt, without a DB."""
+    brands = importlib.import_module("app.domain.brands")
+    fake = importlib.import_module("app.providers.text.fake")
+    prof = brands.BrandProfile.model_validate(json.loads(fake.CANNED["BrandProfile"]))
+    fields = importlib.import_module("app.services.strategy.strategies").propose(prof)
+    guide = importlib.import_module("app.services.strategy.verticals").guide_for("restaurant")
+    slot = importlib.import_module("app.domain.calendar").CalendarSlot(
+        platform="instagram",
+        starts_at=datetime(2026, 11, 12, 10, tzinfo=UTC),
+        pillar="Menu hero",
+        format="image",
+        idea="Tonkotsu, 18 hours in the pot",
+        why_now="First cold week",
+    )
+    return prof, guide, fields, slot, UTC
+
+
+class TestFR_G3:
+    def test_fr_g3_19_prompt_takes_optional_feedback_and_omits_it_by_default(self) -> None:
+        params = list(inspect.signature(pg().build_post_prompt).parameters.values())
+        assert len(params) == 6
+        assert params[5].default is None
+        for prompt in (
+            pg().build_post_prompt(*prompt_inputs()),
+            pg().build_post_prompt(*prompt_inputs(), None),
+        ):
+            data = json.loads(prompt.removeprefix(pg().POST_PROMPT_HEADER))
+            assert "rejected" not in data
+            assert data["post"]["idea"] == "Tonkotsu, 18 hours in the pot"

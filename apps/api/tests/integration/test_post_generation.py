@@ -492,8 +492,14 @@ class TestFR_E1:
             "pillar",
             "created_at",
             "variants",
+            "version",
+            "pending_job_id",
+            "idea",
+            "why_now",
         }
         assert (b["id"], b["brand_id"], b["slot_id"]) == (post_id, str(env.brand_id), str(slot))
+        assert (b["version"], b["pending_job_id"]) == (1, None)
+        assert (b["idea"], b["why_now"]) == ("Tonkotsu, 18 hours in the pot", "First cold week")
         assert b["job_id"] == str(row["id"])
         assert b["status"] == "needs_review"
         assert b["pillar"] == "Menu hero"
