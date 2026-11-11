@@ -23,7 +23,10 @@ from app.domain.accounts import Membership
 from app.domain.reviews import RejectReason
 from app.domain.strategy import Platform
 from app.services import review
+from app.services.post_generation import PLATFORM_RULES
 from app.services.review import ALT_MAX, VariantChange
+
+TEXT_MAX = max(rule.limit for rule in PLATFORM_RULES.values())  # the longest caption
 
 workspace_access = authorize(read=Permission.view, write=Permission.edit)
 # The same callable as the router dependency, so FastAPI runs it once.
@@ -37,6 +40,10 @@ def _not_blank(value: str) -> str:
     if not value.strip():
         raise ValueError("must not be blank")
     return value
+
+
+def _empty_or_not_blank(value: str) -> str:
+    return _not_blank(value) if value else value
 
 
 def _unique(values: list[str]) -> list[str]:
@@ -76,12 +83,21 @@ class VariantEditIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     platform: Platform
-    text: Annotated[str, refuse(TEXT_CONTROL), AfterValidator(_not_blank)] | None = None
+    # Caps refuse huge bodies before any normalisation; the platform's own limits come after.
+    text: (
+        Annotated[str, Field(max_length=TEXT_MAX), refuse(TEXT_CONTROL), AfterValidator(_not_blank)]
+        | None
+    ) = None
     # Stored without the "#": "#ramen" and "＃ramen" both become "ramen".
-    hashtags: Annotated[list[str], AfterValidator(review.stored_hashtags)] | None = None
-    first_comment: Annotated[str, Field(max_length=500), refuse(TEXT_CONTROL)] | None = (
-        None  # "" clears
-    )
+    hashtags: (
+        Annotated[list[str], Field(max_length=30), AfterValidator(review.stored_hashtags)] | None
+    ) = None
+    first_comment: (
+        Annotated[
+            str, Field(max_length=500), refuse(TEXT_CONTROL), AfterValidator(_empty_or_not_blank)
+        ]
+        | None
+    ) = None  # "" clears
     alt_text: (
         Annotated[str, Field(max_length=ALT_MAX), refuse(CONTROL), AfterValidator(_not_blank)]
         | None

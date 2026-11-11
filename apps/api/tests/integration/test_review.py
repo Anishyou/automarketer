@@ -725,6 +725,10 @@ class TestFR_G2:
             ({"alt_text": "a" * 251}, "validation_error"),
             ({"alt_text": "   "}, "validation_error"),
             ({"alt_text": "one\ntwo"}, "validation_error"),
+            # Hardening: refused by the model, before the platform rules would answer.
+            ({"hashtags": [f"t{i}" for i in range(31)]}, "validation_error"),
+            ({"text": "x" * 63207}, "validation_error"),
+            ({"first_comment": "   "}, "validation_error"),
         ],
     )
     async def test_fr_g2_9_instagram_limits_and_input_rules(
@@ -1093,6 +1097,39 @@ class TestFR_G2:
         (row,) = await run_jobs(env, rig, new)
         assert row["result"] == {"outcome": "checked", "post_id": str(post)}
         assert f"block:{RECHECK}" not in flag_keys(await variant(env, post))
+
+    async def test_fr_g2_15_retry_recovers_a_check_moderation_could_not_run(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        post = await with_photo(env, rig)
+        first = job_of(await edit(env, post, ig(text="Fresh noodles at lunch today.")))
+        working = rig.mod.result
+        rig.mod.result = importlib.import_module("app.providers.text.base").ProviderError(
+            "moderation_down", retryable=True
+        )
+        (row,) = await run_jobs(env, rig, first)
+        assert row["result"] == {"outcome": "checked", "post_id": str(post)}
+        assert "block:moderation_failed" in flag_keys(await variant(env, post))
+        assert (await post_row(env, post))["pending_job_id"] is None
+        assert code(await approve(env, post, 2)) == (409, "post_blocked")
+
+        new = job_of(await retry(env, post))
+        assert new != first
+        assert await pending(env, post) == new
+        job = await job_row(env.c.engine, new)
+        assert (job["type"], job["max_attempts"]) == ("review_check", 3)
+        assert job["payload"] == {"post_id": str(post), "version": 2}
+        assert flag_keys(await variant(env, post)) == [f"block:{RECHECK}"]
+        assert (await post_row(env, post))["version"] == 2
+        assert len(await events(env, post)) == 1
+        assert job_of(await retry(env, post)) == new
+
+        rig.mod.result = working
+        (row,) = await run_jobs(env, rig, new)
+        assert row["result"] == {"outcome": "checked", "post_id": str(post)}
+        assert not any(k.startswith("block:") for k in flag_keys(await variant(env, post)))
+        assert (await approve(env, post, 2)).status_code == 200
 
     async def test_fr_g2_15_nothing_to_retry(self, env: Env, rig: Rig) -> None:
         clean = await with_photo(env, rig)

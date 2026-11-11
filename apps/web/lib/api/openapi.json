@@ -4940,7 +4940,8 @@
           "text": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 63206
               },
               {
                 "type": "null"
@@ -4954,7 +4955,8 @@
                 "items": {
                   "type": "string"
                 },
-                "type": "array"
+                "type": "array",
+                "maxItems": 30
               },
               {
                 "type": "null"

@@ -40,7 +40,8 @@ log = structlog.get_logger()
 UNDO_WINDOW = timedelta(minutes=10)
 MAX_AHEAD = timedelta(days=366)
 ALT_MAX = 250
-# A check only fails on infrastructure; a regeneration's provider failures are not retryable.
+# A check retries infrastructure errors (a moderation outage becomes a moderation_failed flag,
+# which retry clears); a regeneration's provider failures are not retryable.
 ATTEMPTS = {"review_check": 3, "post_regeneration": 1}
 UNDOABLE = {"approved": "approve", "scheduled": "approve", "rejected": "reject"}
 EDIT_FIELDS = ("text", "hashtags", "first_comment", "alt_text", "asset_id")
@@ -265,8 +266,16 @@ async def undo(
 
 async def retry(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -> tuple[Post, Job]:
     """The job the post waits for when it is still queued or running, else a new one for the
-    current version (no event)."""
+    current version (no event). A variant whose moderation could not run (a provider outage the
+    gate turns into a flag) waits for a new check."""
     post = await _lock(db, workspace_id, post_id)
+    failed = [
+        v
+        for v in post.variants
+        if post.status == "needs_review" and _holds(v, gate.MODERATION_FAILED)
+    ]
+    for v in failed:
+        v.review_flags = [RECHECK.model_dump(mode="json")]
     if post.status == "needs_review" and _waiting(post):
         kind = "review_check"
     elif post.status == "rejected":
@@ -276,7 +285,7 @@ async def retry(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -
             "nothing_to_retry", 409, "This post isn't waiting for a job.", {"status": post.status}
         )
     job = None
-    if post.pending_job_id is not None:
+    if post.pending_job_id is not None and not failed:
         job = await db.scalar(
             select(Job).where(
                 Job.id == post.pending_job_id,
@@ -310,7 +319,7 @@ async def recheck(
         post = await _read(db, workspace_id, post_id)
         if post is None or post.status != "needs_review" or post.version != version:
             return SKIPPED
-        waiting = [v for v in post.variants if _holds_recheck(v)]
+        waiting = [v for v in post.variants if _holds(v, gate.RECHECK_PENDING)]
         current = await brand_profile.get(db, workspace_id, post.brand_id)
         ids = [v.asset_id for v in waiting if v.asset_id is not None]
         assets = {
@@ -486,12 +495,12 @@ def _event(
     )
 
 
-def _holds_recheck(variant: PostVariant) -> bool:
-    return any(f["code"] == gate.RECHECK_PENDING for f in variant.review_flags)
+def _holds(variant: PostVariant, code: str) -> bool:
+    return any(f["code"] == code for f in variant.review_flags)
 
 
 def _waiting(post: Post) -> bool:
-    return any(_holds_recheck(v) for v in post.variants)
+    return any(_holds(v, gate.RECHECK_PENDING) for v in post.variants)
 
 
 async def _enqueue(db: AsyncSession, post: Post, kind: str) -> Job:
