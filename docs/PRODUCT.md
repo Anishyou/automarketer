@@ -148,7 +148,7 @@ The spec-writer must not re-open these decisions; the approver escalates a PR th
 | API | **Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async, asyncpg), Alembic, pydantic-settings** | Continuity with the existing code and tests; agents already know it |
 | Database | **PostgreSQL 16** | Relational domain, JSONB for provider payloads, `SKIP LOCKED` queue |
 | Background jobs | **Postgres-backed queue** (`jobs` table, `FOR UPDATE SKIP LOCKED`), worker = `python -m app.worker` from the same package | One fewer service; enqueue is transactional with domain writes. Upgrade path to Redis/arq is isolated behind `JobQueue` |
-| Scheduling | Worker tick every 30 s picks `scheduled_posts` due; cron-like jobs (metrics pull, cleanup) live in a `schedules` table | No external scheduler |
+| Scheduling | Worker tick every 30 s picks posts with status `scheduled` and `publish_at <= now()`; cron-like jobs (metrics pull, cleanup) live in a `schedules` table | No external scheduler |
 | Object storage | `Storage` interface: `LocalDiskStorage` (dev/tests) and `S3Storage` (prod, any S3-compatible) | Current code hard-codes local paths and serves them with `StaticFiles` |
 | LLM / media providers | Interfaces `TextProvider`, `ImageProvider`, `VideoProvider`, `TTSProvider`, `Publisher`, each with a `Fake*` used by tests. First implementations: OpenAI (text, image, TTS), Anthropic (text), Stability (image), ffmpeg (video). Selection per workspace with global defaults | D13; no network in tests (NFR-T2) |
 | Video rendering | **ffmpeg** via subprocess (`imageio-ffmpeg` binary) + Pillow for text/overlays. No moviepy, no ImageMagick | D10 |
@@ -189,7 +189,10 @@ Workspace 1─* Brand ──1 BrandProfile (versioned)
 Brand 1─* Asset (image/video/logo/font; source: crawled|uploaded|generated; versions)
 Brand 1─* SocialAccount (platform, external id, encrypted tokens, scopes, expiry, status)
 Brand 1─* Strategy (pillars, cadence, platforms, objective, tone, language) 1─* CalendarSlot
-CalendarSlot 1─1 Post (status: draft|generating|needs_review|approved|rejected|scheduled|publishing|published|failed)
+CalendarSlot 1─1 Post (status: draft|generating|needs_review|approved|rejected|scheduled|publishing|published|exported|failed)
+  publishing: approved→scheduled (tick); scheduled→publishing (claim); publishing→scheduled (retry or
+  recovery); publishing→published|exported|failed. Published, exported and failed are final until a
+  publish-now route exists. Metrics are pulled only for `published`.
 Post 1─* PostVariant (platform-specific copy + media + hashtags)  1─* Asset
 Post 1─* ReviewEvent (approve/reject/edit, actor, feedback)
 Post 1─* PublishAttempt (platform, idempotency key, remote post id, error)
@@ -737,18 +740,21 @@ tests. Roles used: owner, editor.
 27. **V0-27** ∥ Web: review queue (phone-first, shortcuts, platform previews, edit panel, asset
     swap). — FR-G1, FR-G2, FR-M3
 28. **V0-28** Email digest with one-tap Approve/Skip (signed, single-use, version-bound), landing
-    pages, cadence + quiet hours. — FR-G6 (email), FR-G7
+    pages, cadence + quiet hours, publish-failed and export-ready email (FR-H4 notify). — FR-G6 (email),
+    FR-G7
 29. **V0-29** `Publisher` interface + Fake + `ExportPublisher` (ZIP), scheduler tick, exactly-once
     publish state machine, retries, attempt history, two-worker race test. — FR-H2..H4, FR-H6,
     NFR-R2
 30. **V0-30** `AggregatorPublisher` (IG, FB Page, GBP): encrypted profile key, hosted connect flow
-    in settings, validation mapping, `FakeAggregator` server, contract fixtures. — FR-H8, NFR-S6,
-    NFR-C1
+    in settings, validation mapping, `FakeAggregator` server, contract fixtures, `Publisher.delete` and
+    unpublish (FR-H6), per-account token bucket (FR-H4), platform text/media limits in `validate`
+    (FR-H2). — FR-H8, NFR-S6, NFR-C1
 31. **V0-31** Short links + UTM rewriting + click log with bot filter + per-post clicks. — FR-I7
 32. **V0-32** Metrics pull via aggregator (1 h/24 h/72 h/7 d), MetricSnapshot, per-post metrics,
     minimal brand overview (posts, reach, engagement, clicks). — FR-I1, FR-I3, FR-I2 (minimal)
 33. **V0-33** ∥ Web: post detail (variants, attempts, live link, metrics, clicks), social accounts
-    settings, minimal overview. — FR-H6, FR-M1
+    settings, minimal overview. API: `POST /v1/posts/{post_id}/publish-now` (ASAP and Retry from
+    `failed`/`scheduled`; starts a new `publish_round`). — FR-H6, FR-M1
 
 *Ship*
 34. **V0-34** Hard caps (posts/day, renders/day, requests/day) with `quota_exceeded`, retention
