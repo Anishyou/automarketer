@@ -1,4 +1,5 @@
-"""The EmailProvider interface (FR-N1): one plain-text email at a time."""
+"""The EmailProvider interface (FR-N1): one email at a time, plain text with an optional HTML
+alternative (FR-G6)."""
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ class Email:
     to: str
     subject: str
     text: str
+    html: str | None = None
 
 
 class EmailError(Exception):

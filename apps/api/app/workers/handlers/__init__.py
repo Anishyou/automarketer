@@ -7,6 +7,7 @@ from typing import Any
 from app.workers.handlers import (
     calendar_generation,
     crawl,
+    digest,
     manual_profile,
     noop,
     post_generation,
@@ -29,4 +30,5 @@ HANDLERS: dict[str, Handler] = {
     "review_check": review_check.run,
     "post_regeneration": post_regeneration.run,
     "publish": publish.run,
+    "digest": digest.run,
 }
