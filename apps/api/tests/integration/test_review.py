@@ -386,7 +386,10 @@ class TestFR_G1:
         assert [i["id"] for i in body["items"]] == [str(p) for p in want]
         assert body["next_cursor"] is None
         waiting = sorted(
-            [{"brand_id": str(env.brand_id), "count": 3}, {"brand_id": str(brand2), "count": 1}],
+            [
+                {"brand_id": str(env.brand_id), "count": 3, "timezone": "UTC"},
+                {"brand_id": str(brand2), "count": 1, "timezone": "UTC"},
+            ],
             key=lambda w: uuid.UUID(str(w["brand_id"])),
         )
         assert body["waiting"] == waiting
@@ -406,6 +409,27 @@ class TestFR_G1:
         assert r.status_code == 200, r.text
         assert [i["id"] for i in r.json()["items"]] == [str(b1)]
         assert r.json()["waiting"] == waiting
+
+    async def test_fr_g1_1_waiting_carries_each_brands_timezone(self, env: Env) -> None:
+        london = await make_brand(env.c.engine, env.c.workspace_id, HOME)
+        await sql(
+            env.c.engine, "UPDATE brands SET timezone = 'Europe/London' WHERE id = :i", i=london
+        )
+        await make_post(env, days=1)
+        await make_post(env, days=2, brand_id=london)
+        await make_post(env, days=3, brand_id=london)
+        base = f"/v1/workspaces/{env.c.workspace_id}/review-queue"
+        want = sorted(
+            [
+                {"brand_id": str(env.brand_id), "count": 1, "timezone": "UTC"},
+                {"brand_id": str(london), "count": 2, "timezone": "Europe/London"},
+            ],
+            key=lambda w: uuid.UUID(str(w["brand_id"])),
+        )
+        for query in ("", f"?brand_id={london}", f"?brand_id={env.brand_id}"):
+            r = await call(env, "GET", base + query)
+            assert r.status_code == 200, r.text
+            assert r.json()["waiting"] == want, query
 
     async def test_fr_g1_2_keyset_pages_survive_an_approval_and_refuse_foreign_cursors(
         self, env: Env
