@@ -624,6 +624,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/posts/{post_id}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Attempts */
+        get: operations["list_attempts_v1_posts__post_id__attempts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/photo-requests": {
         parameters: {
             query?: never;
@@ -793,6 +810,72 @@ export interface components {
             tags?: string[] | null;
             /** Alt Text */
             alt_text?: string | null;
+        };
+        /** AttemptError */
+        AttemptError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** AttemptOut */
+        AttemptOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /** Attempt No */
+            attempt_no: number;
+            /** Round */
+            round: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "publishing" | "succeeded" | "failed" | "unknown";
+            /** Idempotency Key */
+            idempotency_key: string;
+            /** Remote Id */
+            remote_id: string | null;
+            /** Url */
+            url: string | null;
+            /** Export Url */
+            export_url: string | null;
+            error: components["schemas"]["AttemptError"] | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /** AttemptsOut */
+        AttemptsOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "exported" | "failed";
+            /**
+             * Scheduled For
+             * Format: date-time
+             */
+            scheduled_for: string;
+            /** Publish At */
+            publish_at: string | null;
+            /** Published At */
+            published_at: string | null;
+            /** Failure Reason */
+            failure_reason: string | null;
+            /** Items */
+            items: components["schemas"]["AttemptOut"][];
         };
         /** Audience */
         Audience: {
@@ -1271,7 +1354,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "failed";
+            status: "draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "exported" | "failed";
             /** Version */
             version: number;
             /** Pending Job Id */
@@ -2869,7 +2952,7 @@ export interface operations {
     list_posts_v1_brands__brand_id__posts_get: {
         parameters: {
             query?: {
-                status?: ("draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "failed") | null;
+                status?: ("draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "exported" | "failed") | null;
                 cursor?: string | null;
                 limit?: number;
             };
@@ -3090,6 +3173,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkApproveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_attempts_v1_posts__post_id__attempts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptsOut"];
                 };
             };
             /** @description Validation Error */
