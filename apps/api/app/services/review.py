@@ -1,0 +1,601 @@
+"""The review queue (FR-G1..G4): the queue, approve, reject with regeneration, edits as
+ReviewEvents, undo, retry and bulk approve, and the review_check and post_regeneration jobs. Every
+ReviewEvent adds 1 to posts.version. This module owns the moves into and out of `needs_review`;
+job 029 (the publisher) owns approved -> scheduled -> publishing -> published/failed."""
+
+import re
+import unicodedata
+import uuid
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
+
+import structlog
+from sqlalchemy import func, select, tuple_
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.orm import contains_eager
+
+from app.api.validation import CONTROL
+from app.core.errors import AppError
+from app.core.safe_http import SafeHttpClient
+from app.domain.accounts import Workspace
+from app.domain.assets import Asset
+from app.domain.brands import BrandProfile
+from app.domain.calendar import CalendarSlot
+from app.domain.jobs import Job, JobStatus
+from app.domain.posts import Post, PostVariant
+from app.domain.reviews import ReviewEvent
+from app.domain.strategy import Platform
+from app.providers.registry import ProviderRegistry
+from app.providers.storage.base import Storage
+from app.services import brand_profile, post_generation
+from app.services.compliance import gate
+from app.services.compliance.gate import ReviewFlag
+from app.services.post_generation import HASHTAG, PLATFORM_RULES, compose
+from app.workers.queue import JobContext, JobQueue
+
+log = structlog.get_logger()
+
+UNDO_WINDOW = timedelta(minutes=10)
+MAX_AHEAD = timedelta(days=366)
+ALT_MAX = 250
+# A check only fails on infrastructure; a regeneration's provider failures are not retryable.
+ATTEMPTS = {"review_check": 3, "post_regeneration": 1}
+UNDOABLE = {"approved": "approve", "scheduled": "approve", "rejected": "reject"}
+EDIT_FIELDS = ("text", "hashtags", "first_comment", "alt_text", "asset_id")
+RECHECK = ReviewFlag(level="block", code=gate.RECHECK_PENDING, message=gate.RECHECK_MESSAGE)
+SKIPPED = {"outcome": "skipped"}
+
+
+def now() -> datetime:
+    """The current time; tests replace it."""
+    return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class VariantChange:
+    """One variant's edit; None means unchanged. `hashtags` are already in their stored form."""
+
+    platform: Platform
+    text: str | None = None
+    hashtags: list[str] | None = None
+    first_comment: str | None = None  # "" clears it
+    alt_text: str | None = None
+    asset_id: uuid.UUID | None = None
+
+
+def alt_text_ok(value: str) -> bool:
+    return bool(value.strip()) and len(value) <= ALT_MAX and not CONTROL.search(value)
+
+
+def stored_hashtags(tags: list[str]) -> list[str]:
+    """Tags as stored: NFKC, one leading "#" removed. Raises ValueError for a tag that is not a
+    hashtag or a repeat (compared like the gate compares text)."""
+    out = [unicodedata.normalize("NFKC", t).removeprefix("#") for t in tags]
+    for tag in out:
+        if not re.fullmatch(HASHTAG, tag) or any(unicodedata.category(c) == "Cf" for c in tag):
+            raise ValueError(f"{tag!r} is not a hashtag")
+    if len({gate._norm(t) for t in out}) != len(out):
+        raise ValueError("hashtags must not repeat")
+    return out
+
+
+async def queue(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID | None,
+    cursor: uuid.UUID | None,
+    limit: int,
+) -> tuple[list[Post], uuid.UUID | None, list[tuple[uuid.UUID, int]]]:
+    """FR-G1: the needs_review posts, soonest first, keyset-paged on (starts_at, id); and the
+    needs_review count per brand. The cursor may be any post of the workspace, so a page survives
+    its last item being approved."""
+    in_review = (Post.workspace_id == workspace_id, Post.status == "needs_review")
+    query = select(Post).join(Post.slot).options(contains_eager(Post.slot)).where(*in_review)
+    if brand_id is not None:
+        query = query.where(Post.brand_id == brand_id)
+    if cursor is not None:
+        at = (
+            await db.execute(
+                select(CalendarSlot.starts_at, Post.id)
+                .select_from(Post)
+                .join(Post.slot)
+                .where(Post.id == cursor, Post.workspace_id == workspace_id)
+            )
+        ).first()
+        if at is None:
+            raise AppError("invalid_cursor", 422, "This page link is out of date. Start again.")
+        query = query.where(tuple_(CalendarSlot.starts_at, Post.id) > tuple_(at[0], at[1]))
+    found = list(await db.scalars(query.order_by(CalendarSlot.starts_at, Post.id).limit(limit + 1)))
+    page = found[:limit]
+    counts = await db.execute(
+        select(Post.brand_id, func.count())
+        .where(*in_review)
+        .group_by(Post.brand_id)
+        .order_by(Post.brand_id)
+    )
+    waiting = [(b, n) for b, n in counts]
+    return page, page[-1].id if len(found) > limit else None, waiting
+
+
+async def approve(
+    db: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, post_id: uuid.UUID, version: int
+) -> Post:
+    """FR-G1, FR-G4: approves a post without blocks. It schedules nothing: job 029 picks it up."""
+    post = await _lock(db, workspace_id, post_id)
+    await _approve(db, post, user_id, version)
+    await db.commit()
+    log.info("post_approved", post_id=str(post_id), version=post.version)
+    return post
+
+
+async def approve_many(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    entries: Sequence[tuple[uuid.UUID, int]],
+) -> tuple[list[uuid.UUID], list[dict[str, Any]]]:
+    """FR-G4: approve on each (post_id, base_version) in one transaction; the approved ids and the
+    skipped ones with the code approve would answer, both in request order."""
+    found = {
+        p.id: p
+        for p in await db.scalars(
+            select(Post)
+            .where(Post.workspace_id == workspace_id, Post.id.in_([e[0] for e in entries]))
+            .order_by(Post.id)  # one lock order for every caller
+            .with_for_update(of=Post)
+        )
+    }
+    approved: list[uuid.UUID] = []
+    skipped: list[dict[str, Any]] = []
+    for post_id, version in entries:
+        try:
+            post = found.get(post_id)
+            if post is None:
+                raise _not_found()
+            await _approve(db, post, user_id, version)
+            approved.append(post_id)
+        except AppError as exc:
+            skipped.append({"post_id": post_id, "code": exc.code, "message": exc.message})
+    await db.commit()
+    log.info("posts_bulk_approved", approved=len(approved), skipped=len(skipped))
+    return approved, skipped
+
+
+async def reject(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    post_id: uuid.UUID,
+    version: int,
+    reasons: list[str],
+    note: str | None,
+) -> Post:
+    """FR-G3: records the reasons and queues a regeneration of the post in place."""
+    post = await _lock(db, workspace_id, post_id)
+    _check_open(post, version)
+    post.status = "rejected"
+    note = note if note is not None and note.strip() else None
+    _event(db, post, "reject", user_id, reasons=reasons, note=note)
+    await _enqueue(db, post, "post_regeneration")
+    await db.commit()
+    log.info("post_rejected", post_id=str(post_id), version=post.version, reasons=len(reasons))
+    return post
+
+
+async def edit(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    post_id: uuid.UUID,
+    version: int,
+    starts_at: datetime | None,
+    changes: Sequence[VariantChange],
+) -> tuple[Post, Job | None]:
+    """FR-G2: one `edit` event with a diff of the changed fields, or nothing when no stored value
+    changes. Edited variants wait for a review_check job."""
+    post = await _lock(db, workspace_id, post_id)
+    _check_open(post, version)
+    diff: list[dict[str, Any]] = []
+    # The same instant in any offset is no change, and is not validated.
+    moved = starts_at if starts_at is not None and starts_at != post.slot.starts_at else None
+    if moved is not None:
+        # Differences only, so year 1 or 9999 inputs cannot overflow.
+        if not timedelta(0) < moved - now() <= MAX_AHEAD:
+            raise AppError(
+                "invalid_schedule_time", 422, "Pick a time in the future, at most 366 days ahead."
+            )
+        diff.append(_entry("starts_at", None, post.slot.starts_at, moved))
+    variants = {v.platform: v for v in post.variants}
+    planned: list[tuple[PostVariant, dict[str, Any]]] = []
+    for change in changes:
+        variant = variants.get(change.platform)
+        if variant is None:
+            raise AppError("variant_not_found", 422, f"This post has no {change.platform} version.")
+        values = await _variant_values(db, post, variant, change)
+        changed = [f for f in EDIT_FIELDS if f in values and values[f] != getattr(variant, f)]
+        diff += [_entry(f, change.platform, getattr(variant, f), values[f]) for f in changed]
+        if changed:
+            planned.append((variant, values))
+    if not diff:
+        return post, None
+    if moved is not None:
+        await db.execute(
+            select(CalendarSlot.id).where(CalendarSlot.id == post.slot_id).with_for_update()
+        )
+        post.slot.starts_at = moved.astimezone(UTC)
+    for variant, values in planned:
+        for name, value in values.items():
+            setattr(variant, name, value)
+        variant.review_flags = [RECHECK.model_dump(mode="json")]
+    _event(db, post, "edit", user_id, diff=diff)
+    job = await _settle(db, post)
+    await db.commit()
+    log.info("post_edited", post_id=str(post_id), version=post.version, changes=len(diff))
+    return post, job
+
+
+async def undo(
+    db: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, post_id: uuid.UUID
+) -> tuple[Post, Job | None]:
+    """Takes an approve or reject back within 10 minutes; a pending regeneration then skips."""
+    post = await _lock(db, workspace_id, post_id)
+    latest = await db.scalar(
+        select(ReviewEvent)
+        .where(ReviewEvent.post_id == post.id)
+        .order_by(ReviewEvent.id.desc())
+        .limit(1)
+    )
+    if (
+        latest is None
+        or latest.kind != UNDOABLE.get(post.status)
+        or now() - latest.created_at > UNDO_WINDOW
+    ):
+        raise AppError(
+            "undo_unavailable", 409, "This can no longer be undone.", {"status": post.status}
+        )
+    post.status = "needs_review"
+    _event(db, post, "undo", user_id)
+    job = await _settle(db, post)
+    await db.commit()
+    log.info("post_undone", post_id=str(post_id), version=post.version)
+    return post, job
+
+
+async def retry(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -> tuple[Post, Job]:
+    """The job the post waits for when it is still queued or running, else a new one for the
+    current version (no event)."""
+    post = await _lock(db, workspace_id, post_id)
+    if post.status == "needs_review" and _waiting(post):
+        kind = "review_check"
+    elif post.status == "rejected":
+        kind = "post_regeneration"
+    else:
+        raise AppError(
+            "nothing_to_retry", 409, "This post isn't waiting for a job.", {"status": post.status}
+        )
+    job = None
+    if post.pending_job_id is not None:
+        job = await db.scalar(
+            select(Job).where(
+                Job.id == post.pending_job_id,
+                Job.type == kind,
+                Job.status.in_([JobStatus.queued, JobStatus.running]),
+                Job.cancel_requested.is_(False),  # a job being cancelled will not deliver
+            )
+        )
+    if job is None:
+        job = await _enqueue(db, post, kind)
+        await db.commit()
+        log.info("post_retried", post_id=str(post_id), job_id=str(job.id))
+    return post, job
+
+
+async def recheck(
+    engine: AsyncEngine,
+    registry: ProviderRegistry,
+    storage: Storage,
+    http: SafeHttpClient,
+    *,
+    workspace_id: uuid.UUID,
+    post_id: uuid.UUID,
+    version: int,
+    job_id: uuid.UUID,
+    ctx: JobContext,
+) -> dict[str, Any]:
+    """FR-G2, FR-E5: the gate again on the variants holding recheck_pending. A post that moved on
+    (another event, a status change) keeps what it has."""
+    async with AsyncSession(engine) as db:
+        post = await _read(db, workspace_id, post_id)
+        if post is None or post.status != "needs_review" or post.version != version:
+            return SKIPPED
+        waiting = [v for v in post.variants if _holds_recheck(v)]
+        current = await brand_profile.get(db, workspace_id, post.brand_id)
+        ids = [v.asset_id for v in waiting if v.asset_id is not None]
+        assets = {
+            a.id: a
+            for a in await db.scalars(
+                select(Asset).where(Asset.id.in_(ids), Asset.deleted_at.is_(None))
+            )
+        }
+    profile = BrandProfile.model_validate(current.fields)
+    flags: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for v in waiting:
+        found = await post_generation.check_variant(
+            registry,
+            http,
+            storage,
+            profile=profile,
+            platform=cast(Platform, v.platform),
+            text=v.text,
+            hashtags=v.hashtags,
+            first_comment=v.first_comment,
+            alt_text=v.alt_text,
+            link=v.link,  # the stored link, not the brand's current website
+            asset=assets.get(v.asset_id) if v.asset_id is not None else None,
+            ai_generated=v.ai_generated,
+            workspace_id=workspace_id,
+            job_id=job_id,
+        )
+        flags[v.id] = [f.model_dump(mode="json") for f in found]
+        await ctx.raise_if_cancelled()
+    async with AsyncSession(engine) as db:
+        post = await _read(db, workspace_id, post_id, lock=True)
+        if post is None or post.status != "needs_review" or post.version != version:
+            return SKIPPED
+        for v in post.variants:
+            if v.id in flags:
+                v.review_flags = flags[v.id]
+        post.pending_job_id = None
+        await db.commit()
+    return {"outcome": "checked", "post_id": str(post_id)}
+
+
+async def regenerate(
+    engine: AsyncEngine,
+    registry: ProviderRegistry,
+    storage: Storage,
+    http: SafeHttpClient,
+    *,
+    workspace_id: uuid.UUID,
+    post_id: uuid.UUID,
+    version: int,
+    job_id: uuid.UUID,
+    ctx: JobContext,
+) -> dict[str, Any]:
+    """FR-G3: a new version of a rejected post in place, written with the latest reject's reasons
+    and note. An undo or another event first makes it skip."""
+    async with AsyncSession(engine) as db:
+        post = await _read(db, workspace_id, post_id)
+        if post is None or post.status != "rejected" or post.version != version:
+            return SKIPPED
+        rejected = await db.scalar(
+            select(ReviewEvent)
+            .where(ReviewEvent.post_id == post_id, ReviewEvent.kind == "reject")
+            .order_by(ReviewEvent.id.desc())
+            .limit(1)
+        )
+        slot = post.slot
+        old = next((v for v in post.variants if v.platform == slot.platform), None)
+    if rejected is None or old is None:
+        return SKIPPED
+    reasons = rejected.reasons or []
+    values = await post_generation.draft(
+        engine,
+        registry,
+        storage,
+        http,
+        workspace_id=workspace_id,
+        slot=slot,
+        job_id=job_id,
+        ctx=ctx,
+        feedback={"reasons": reasons, "note": rejected.note},
+        avoid_asset=old.asset_id if "bad_image" in reasons else None,
+    )
+    async with AsyncSession(engine) as db:
+        await brand_profile._lock_brand(db, workspace_id, slot.brand_id)
+        post = await _read(db, workspace_id, post_id, lock=True)
+        if post is None or post.status != "rejected" or post.version != version:
+            return SKIPPED
+        variant = next(v for v in post.variants if v.id == old.id)
+        for name, value in asdict(values).items():
+            setattr(variant, name, value)
+        post.status = "needs_review"
+        post.pending_job_id = None
+        _event(db, post, "regenerated", None)
+        await db.commit()
+    log.info("post_regenerated", post_id=str(post_id), version=version + 1)
+    return {"outcome": "regenerated", "post_id": str(post_id)}
+
+
+def _not_found() -> AppError:
+    return AppError("post_not_found", 404, "Post not found")
+
+
+async def _read(
+    db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID, *, lock: bool = False
+) -> Post | None:
+    query = select(Post).where(Post.id == post_id, Post.workspace_id == workspace_id)
+    # of=Post: the joined slot would otherwise make Postgres refuse the lock.
+    return await db.scalar(query.with_for_update(of=Post) if lock else query)
+
+
+async def _lock(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -> Post:
+    # The row can go between authorize and the lock.
+    if (post := await _read(db, workspace_id, post_id, lock=True)) is None:
+        raise _not_found()
+    return post
+
+
+def _check_open(post: Post, version: int) -> None:
+    if post.status != "needs_review":
+        raise AppError(
+            "post_not_in_review",
+            409,
+            "This post is no longer waiting for review.",
+            {"status": post.status},
+        )
+    if post.version != version:
+        raise AppError(
+            "post_version_conflict",
+            409,
+            "Someone changed this post. Reload it and try again.",
+            {"current_version": post.version},
+        )
+
+
+async def _approve(db: AsyncSession, post: Post, user_id: uuid.UUID, version: int) -> None:
+    _check_open(post, version)
+    if blocked := await _blocks(db, post):
+        raise AppError(
+            "post_blocked", 409, "Fix the blocking flags before approving.", {"flags": blocked}
+        )
+    post.status = "approved"
+    post.pending_job_id = None
+    _event(db, post, "approve", user_id)
+
+
+async def _blocks(db: AsyncSession, post: Post) -> list[str]:
+    """The block flags, plus block:no_visual for a visual that has gone."""
+    ids = [v.asset_id for v in post.variants if v.asset_id is not None]
+    live = set(
+        await db.scalars(select(Asset.id).where(Asset.id.in_(ids), Asset.deleted_at.is_(None)))
+    )
+    keys: list[str] = []
+    for v in post.variants:
+        keys += [f"block:{f['code']}" for f in v.review_flags if f["level"] == "block"]
+        if v.visual_source != "none" and v.asset_id not in live:
+            keys.append(f"block:{gate.NO_VISUAL}")
+    return list(dict.fromkeys(keys))
+
+
+def _event(
+    db: AsyncSession, post: Post, kind: str, actor_id: uuid.UUID | None, **values: Any
+) -> None:
+    post.version += 1
+    db.add(
+        ReviewEvent(
+            workspace_id=post.workspace_id,
+            post_id=post.id,
+            actor_id=actor_id,
+            kind=kind,
+            version=post.version,
+            **values,
+        )
+    )
+
+
+def _holds_recheck(variant: PostVariant) -> bool:
+    return any(f["code"] == gate.RECHECK_PENDING for f in variant.review_flags)
+
+
+def _waiting(post: Post) -> bool:
+    return any(_holds_recheck(v) for v in post.variants)
+
+
+async def _enqueue(db: AsyncSession, post: Post, kind: str) -> Job:
+    job = await JobQueue.enqueue(
+        db,
+        workspace_id=post.workspace_id,
+        type=kind,
+        # No dedupe key: a dead job must not block a new one; the version makes old ones skip.
+        payload={"post_id": str(post.id), "version": post.version},
+        max_attempts=ATTEMPTS[kind],
+    )
+    post.pending_job_id = job.id
+    return job
+
+
+async def _settle(db: AsyncSession, post: Post) -> Job | None:
+    """A post in needs_review with a variant waiting for the gate gets a review_check job for its
+    version; otherwise it waits for nothing."""
+    if post.status == "needs_review" and _waiting(post):
+        return await _enqueue(db, post, "review_check")
+    post.pending_job_id = None
+    return None
+
+
+async def _variant_values(
+    db: AsyncSession, post: Post, variant: PostVariant, change: VariantChange
+) -> dict[str, Any]:
+    """The variant's values after `change`, in their stored form; raises for a value the platform
+    or the asset rules refuse."""
+    platform = change.platform
+    rule = PLATFORM_RULES[platform]
+    values: dict[str, Any] = {}
+    if change.text is not None:
+        values["text"] = change.text
+    if change.hashtags is not None:
+        if len(change.hashtags) > rule.max_tags:
+            raise AppError(
+                "too_many_hashtags",
+                422,
+                f"{platform} takes at most {rule.max_tags} hashtags.",
+                {"limit": rule.max_tags},
+            )
+        values["hashtags"] = change.hashtags
+    if change.first_comment is not None:
+        values["first_comment"] = change.first_comment or None
+        if values["first_comment"] is not None and not rule.first_comment:
+            raise AppError(
+                "first_comment_not_supported", 422, f"{platform} posts have no first comment."
+            )
+    if change.alt_text is not None:
+        values["alt_text"] = change.alt_text
+    if change.asset_id is not None and change.asset_id != variant.asset_id:
+        asset = await _usable_asset(db, post, change.asset_id)
+        if change.alt_text is None:
+            if not alt_text_ok(asset.alt_text):
+                raise AppError("alt_text_required", 422, "Describe the new image: add an alt text.")
+            values["alt_text"] = asset.alt_text
+        values.update(
+            asset_id=asset.id,
+            visual_source=asset.source,
+            ai_generated=asset.source == "generated",
+            visual_reason="Chosen by a reviewer.",
+        )
+    caption = compose(
+        platform, values.get("text", variant.text), values.get("hashtags", variant.hashtags)
+    )
+    if len(caption) > rule.limit:
+        raise AppError(
+            "caption_too_long",
+            422,
+            f"The {platform} caption is over {rule.limit} characters.",
+            {"limit": rule.limit, "length": len(caption)},
+        )
+    return values
+
+
+async def _usable_asset(db: AsyncSession, post: Post, asset_id: uuid.UUID) -> Asset:
+    """An original, live image of the post's brand; generated only when the workspace uses AI
+    images (FR-N2). One error for every refusal, so ids can't be probed."""
+    asset = await db.scalar(
+        select(Asset).where(
+            Asset.id == asset_id,
+            Asset.workspace_id == post.workspace_id,
+            Asset.brand_id == post.brand_id,
+            Asset.parent_id.is_(None),
+            Asset.type == "image",
+            Asset.deleted_at.is_(None),
+        )
+    )
+    if asset is not None and asset.source == "generated":
+        ai_images = await db.scalar(
+            select(Workspace.ai_images).where(Workspace.id == post.workspace_id)
+        )
+        if ai_images == "never":
+            asset = None
+    if asset is None:
+        raise AppError("asset_not_usable", 422, "That image can't be used for this post.")
+    return asset
+
+
+def _entry(field: str, platform: str | None, old: Any, new: Any) -> dict[str, Any]:
+    def plain(value: Any) -> Any:
+        if isinstance(value, datetime):
+            return value.astimezone(UTC).isoformat()
+        return str(value) if isinstance(value, uuid.UUID) else value
+
+    return {"field": field, "platform": platform, "from": plain(old), "to": plain(new)}

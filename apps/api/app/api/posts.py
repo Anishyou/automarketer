@@ -57,8 +57,12 @@ class PostOut(BaseModel):
     slot_id: uuid.UUID
     job_id: uuid.UUID | None
     status: PostStatus
+    version: int  # approve, reject and edit send it as base_version (FR-G1..G4)
+    pending_job_id: uuid.UUID | None  # the review_check or post_regeneration job it waits for
     starts_at: datetime  # the slot's, UTC
     pillar: str
+    idea: str  # the slot's idea and why_now: "Why this slot"
+    why_now: str
     created_at: datetime
     variants: list[VariantOut]
 
@@ -71,8 +75,12 @@ class PostOut(BaseModel):
                 "slot_id": post.slot_id,
                 "job_id": post.job_id,
                 "status": post.status,
+                "version": post.version,
+                "pending_job_id": post.pending_job_id,
                 "starts_at": post.slot.starts_at,
                 "pillar": post.slot.pillar,
+                "idea": post.slot.idea,
+                "why_now": post.slot.why_now,
                 "created_at": post.created_at,
                 "variants": [
                     {
