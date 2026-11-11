@@ -297,13 +297,33 @@ class TestFR_H3:
         assert job["payload"] == {"post_id": str(s.post_id)}
         assert job["dedupe_key"] is None
 
-    async def test_fr_h3_6_export_routing_claims_ahead_of_the_slot(
-        self, committed: Committed, rig: Rig, storage: Any
+    # Review K1 (round 1): export-ahead keeps the 10-minute undo window before it claims.
+    async def test_fr_h3_6_export_routing_claims_after_the_undo_window(
+        self, rig: Rig, storage: Any
     ) -> None:
         rig.route(**{p: export_publisher(storage) for p in PLATFORMS})
         s = await rig.seed()
-        assert await rig.tick() == counts(scheduled=1, claimed=1)
+        clock = await one(rig.engine, "SELECT now() AS t")
+        assert clock is not None
+        assert await rig.tick() == counts(scheduled=1)
+        post = await post_row(rig.engine, s.post_id)
+        assert post["status"] == "scheduled"
+        wait = post["publish_at"] - clock["t"]
+        assert timedelta(minutes=10) <= wait < timedelta(minutes=10, seconds=5)
+        undo_window = mod("app.services.publishing").UNDO_WINDOW
+        assert undo_window == timedelta(minutes=10)
+        assert await rig.tick() == counts()  # still inside the window
+        await make_due(rig.engine, s.post_id)  # the window has passed
+        assert await rig.tick() == counts(claimed=1)
         assert (await post_row(rig.engine, s.post_id))["status"] == "publishing"
+
+    async def test_fr_h3_6_export_routing_claims_at_a_slot_inside_the_window(
+        self, rig: Rig, storage: Any
+    ) -> None:
+        rig.route(**{p: export_publisher(storage) for p in PLATFORMS})
+        s = await rig.seed(starts_in=timedelta(minutes=5))
+        assert await rig.tick() == counts(scheduled=1)
+        assert (await post_row(rig.engine, s.post_id))["publish_at"] == s.starts_at
 
     async def test_fr_h3_6_claim_takes_at_most_100_posts(
         self, committed: Committed, rig: Rig
@@ -473,11 +493,23 @@ class TestFR_H3:
     ) -> None:
         facebook = fake_publisher(fail_before=[publish_error("rate_limited", "Slow down.", True)])
         r = Rig(committed, storage).route(facebook=facebook)
-        s, _ = await claimed(r, platforms=("instagram", "facebook"))
+        s, first_job = await claimed(r, platforms=("instagram", "facebook"))
         await r.run_once()
-        assert (await post_row(r.engine, s.post_id))["status"] == "scheduled"
-        await make_due(r.engine, s.post_id)
-        assert (await r.tick())["claimed"] == 1
+        # Partly live, so never back to `scheduled` (an undo could reopen it): it stays
+        # publishing under a new job due after the first retry delay (028 contract, round 2).
+        post = await post_row(r.engine, s.post_id)
+        assert post["status"] == "publishing"
+        retry_job = post["publish_job_id"]
+        assert retry_job not in (None, first_job)
+        failed = (await attempts_of(r.engine, s.post_id))[-1]
+        job = await job_row(r.engine, retry_job)
+        assert job["run_after"] - failed["finished_at"] == timedelta(seconds=60)
+        assert post["publish_at"] == job["run_after"]
+        assert (job["status"], job["max_attempts"]) == ("queued", 3)
+        assert (await job_row(r.engine, first_job))["result"]["outcome"] == "retry_scheduled"
+        assert await r.tick() == counts()
+        assert await asyncio.wait_for(r.worker().run_once(), 5) is False  # not due yet
+        await requeue_now(r.engine, retry_job)
         await r.run_once()
         assert r.fake.calls == [("instagram", f"{s.variants['instagram']}:1")]
         fb = s.variants["facebook"]
@@ -743,8 +775,10 @@ class TestNFR_R2:
         assert (await job_row(r.engine, job_id))["status"] == "dead"
         key = f"{s.variants['instagram']}:1"
         assert r.fake.calls == [("instagram", key)] * 3
-        assert await r.tick() == counts(reconciled=1, claimed=1)
+        # In doubt, so it stays publishing with a new job, never `scheduled` (round 2).
+        assert await r.tick() == counts(reconciled=1)
         post = await post_row(r.engine, s.post_id)
+        assert post["status"] == "publishing"
         assert post["publish_recoveries"] == 1
         assert post["publish_job_id"] not in (None, job_id)
         await r.run_once()
@@ -767,6 +801,108 @@ class TestNFR_R2:
         [attempt] = await attempts_of(r.engine, s.post_id)
         assert (attempt["status"], attempt["error_code"]) == ("unknown", "outcome_unknown")
         assert attempt["finished_at"] is not None
+
+    # Round 2 (028 contract): a possibly live post never goes back to `scheduled`.
+    async def test_nfr_r2_a_dead_job_after_accept_stays_publishing_and_resends_the_key(
+        self, committed: Committed, storage: Any
+    ) -> None:
+        r = Rig(committed, storage, fail_after=[RuntimeError()] * 3)
+        s, job_id = await claimed(r)
+        for _ in range(3):
+            await r.run_once()
+            await requeue_now(r.engine, job_id)
+        assert (await job_row(r.engine, job_id))["status"] == "dead"
+        assert await r.tick() == counts(reconciled=1)
+        post = await post_row(r.engine, s.post_id)
+        assert post["status"] == "publishing"
+        assert (await job_row(r.engine, post["publish_job_id"]))["status"] == "queued"
+        await r.run_once()
+        key = f"{s.variants['instagram']}:1"
+        assert r.fake.calls == [("instagram", key)] * 4
+        assert len(r.fake.published) == 1
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["remote_id"]) == ("succeeded", remote_id_of(key))
+        assert (await post_row(r.engine, s.post_id))["status"] == "published"
+
+    # Review C1 (round 1): an error on an in-doubt re-send never opens a new key.
+    async def test_nfr_r2_a_retryable_error_on_a_resend_keeps_the_key(
+        self, committed: Committed, storage: Any
+    ) -> None:
+        r = Rig(committed, storage, fail_after=[RuntimeError()])
+        s, job_id = await claimed(r)
+        await r.run_once()  # accepted, then the worker crashed: attempt 1 in doubt
+        r.fake.fail_before.append(publish_error("rate_limited", "Slow down.", True))
+        await requeue_now(r.engine, job_id)
+        await r.run_once()  # the re-send of key :1 is rate limited
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert attempt["status"] == "publishing"
+        post = await post_row(r.engine, s.post_id)
+        assert (post["status"], post["publish_recoveries"]) == ("publishing", 1)
+        retry_job = await job_row(r.engine, post["publish_job_id"])
+        assert retry_job["run_after"] == post["publish_at"]
+        assert (await job_row(r.engine, job_id))["result"]["outcome"] == "retry_scheduled"
+        await requeue_now(r.engine, retry_job["id"])
+        await r.run_once()
+        key = f"{s.variants['instagram']}:1"
+        assert r.fake.calls == [("instagram", key)] * 3
+        assert len(r.fake.published) == 1
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert attempt["status"] == "succeeded"
+        assert (await post_row(r.engine, s.post_id))["status"] == "published"
+
+    @pytest.mark.parametrize("case", ["permanent", "recoveries_exhausted"])
+    async def test_nfr_r2_a_resend_that_cannot_retry_ends_unknown(
+        self, case: str, committed: Committed, storage: Any
+    ) -> None:
+        r = Rig(committed, storage, fail_after=[RuntimeError()])
+        s, job_id = await claimed(r)
+        await r.run_once()
+        retryable = case == "recoveries_exhausted"
+        r.fake.fail_before.append(publish_error("refused", "Refused.", retryable))
+        if retryable:
+            await sql(
+                r.engine, "UPDATE posts SET publish_recoveries = 3 WHERE id = :i", i=s.post_id
+            )
+        await requeue_now(r.engine, job_id)
+        await r.run_once()
+        assert len(r.fake.calls) == 2
+        assert len(r.fake.published) == 1
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["error_code"]) == ("unknown", "outcome_unknown")
+        assert attempt["error_message"] == IN_DOUBT_IG
+        post = await post_row(r.engine, s.post_id)
+        assert (post["status"], post["failure_reason"]) == ("failed", IN_DOUBT_IG)
+
+    # Review C3 (round 1): a re-send still refuses a deleted image.
+    async def test_nfr_r2_a_resend_refuses_a_deleted_image(
+        self, committed: Committed, storage: Any
+    ) -> None:
+        r = Rig(committed, storage, fail_after=[RuntimeError()])
+        s, job_id = await claimed(r)  # the 4:5 rendition itself is not deleted
+        await r.run_once()
+        await sql(r.engine, "UPDATE assets SET deleted_at = now() WHERE id = :i", i=s.asset_id)
+        await requeue_now(r.engine, job_id)
+        await r.run_once()
+        assert len(r.fake.calls) == 1
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["error_code"]) == ("unknown", "outcome_unknown")
+        post = await post_row(r.engine, s.post_id)
+        assert (post["status"], post["failure_reason"]) == (
+            "failed",
+            "The image for Instagram was deleted.",
+        )
+
+    async def test_nfr_r2_a_post_without_variants_fails(self, rig: Rig) -> None:
+        s, job_id = await claimed(rig)
+        await sql(rig.engine, "DELETE FROM post_variants WHERE post_id = :i", i=s.post_id)
+        await rig.run_once()
+        post = await post_row(rig.engine, s.post_id)
+        assert (post["status"], post["failure_reason"]) == (
+            "failed",
+            "The post has nothing to publish.",
+        )
+        assert (await job_row(rig.engine, job_id))["result"]["outcome"] == "failed"
+        assert rig.fake.calls == []
 
 
 class TestFR_H4:

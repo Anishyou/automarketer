@@ -4,6 +4,7 @@ stopped, claim due posts with a "publish" job. Rows are taken FOR UPDATE SKIP LO
 tick or worker never waits for or repeats the first."""
 
 from collections.abc import Mapping
+from datetime import timedelta
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, func, or_, select, text, update
@@ -19,7 +20,10 @@ from app.services.publishing import (
     CLAIM_LIMIT,
     MAX_RECOVERIES,
     RECOVERY_FAILED,
+    UNDO_WINDOW,
     lock_key,
+    possibly_live,
+    requeue,
     settle_in_doubt,
 )
 from app.workers.queue import JobQueue
@@ -38,8 +42,9 @@ def _changed(result: Any) -> bool:
 
 
 async def _schedule(engine: AsyncEngine, publishers: Mapping[Platform, Publisher]) -> int:
-    """approved -> scheduled at the slot time, or now when every publisher publishes ahead. The
-    round's state is derived again, so a post undone and approved again starts clean."""
+    """approved -> scheduled at the slot time; when every publisher publishes ahead, at the
+    slot or after UNDO_WINDOW, whichever is sooner. The round's state is derived again, so a post
+    undone and approved again starts clean."""
     async with AsyncSession(engine) as s, s.begin():
         rows = (
             await s.execute(
@@ -67,7 +72,9 @@ async def _schedule(engine: AsyncEngine, publishers: Mapping[Platform, Publisher
                 .where(Post.id == post_id, Post.status == "approved")
                 .values(
                     status="scheduled",
-                    publish_at=func.now() if ahead else starts_at,
+                    publish_at=func.least(starts_at, func.now() + UNDO_WINDOW)
+                    if ahead
+                    else starts_at,
                     publish_round=Post.publish_round + 1,
                     publish_recoveries=0,
                     publish_job_id=None,
@@ -79,12 +86,13 @@ async def _schedule(engine: AsyncEngine, publishers: Mapping[Platform, Publisher
 
 
 async def _reconcile(engine: AsyncEngine) -> int:
-    """publishing posts whose job is gone or finished: back to scheduled (in-doubt attempts stay
-    publishing for the next run), or failed once the job was cancelled or recoveries ran out."""
+    """publishing posts whose job is gone or finished: a new publish job when a variant is or
+    may be live (in-doubt attempts stay publishing for it), else back to scheduled; failed once
+    the job was cancelled or recoveries ran out."""
     async with AsyncSession(engine) as s, s.begin():
         rows = (
             await s.execute(
-                select(Post.id, Post.publish_recoveries, Job.status)
+                select(Post.id, Post.workspace_id, Post.publish_recoveries, Job.status)
                 .outerjoin(Job, Job.id == Post.publish_job_id)
                 .where(
                     Post.status == "publishing",
@@ -96,7 +104,7 @@ async def _reconcile(engine: AsyncEngine) -> int:
             )
         ).all()
         count = 0
-        for post_id, recoveries, job_status in rows:
+        for post_id, workspace_id, recoveries, job_status in rows:
             # A transaction lock that never waits: a run still holding the post is left alone.
             if not await s.scalar(
                 text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
@@ -109,6 +117,11 @@ async def _reconcile(engine: AsyncEngine) -> int:
                 if reason is None:
                     reason = CANCELLED if job_status is JobStatus.cancelled else RECOVERY_FAILED
                 result = await s.execute(guard.values(status="failed", failure_reason=reason))
+            elif await possibly_live(s, post_id):
+                values = await requeue(s, workspace_id, post_id, timedelta(0))
+                result = await s.execute(
+                    guard.values(**values, publish_recoveries=Post.publish_recoveries + 1)
+                )
             else:
                 result = await s.execute(
                     guard.values(
