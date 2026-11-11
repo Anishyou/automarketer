@@ -35,6 +35,7 @@ ENV_VARS = (
     "SMTP_USERNAME",
     "SMTP_PASSWORD",
     "APPROVAL_LINK_KEY",
+    "APP_LINK_DOMAIN",
 )
 
 
@@ -340,3 +341,35 @@ class TestFR_G7_Settings:
         assert s.providers == "real"
         assert len(s.approval_link_key.get_secret_value()) >= 32
         assert "APPROVAL_LINK_KEY" in ENV_VARS
+
+
+class TestFR_I7:
+    @pytest.mark.parametrize("value", ["https://go.example.com/", "go.example.com"])
+    def test_fr_i7_14_bad_app_link_domain_is_named(
+        self, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        monkeypatch.setenv("APP_LINK_DOMAIN", value)
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        message = str(exc.value)
+        assert message.startswith("Invalid configuration")
+        assert "APP_LINK_DOMAIN" in message
+
+    def test_fr_i7_14_an_exact_origin_loads(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("APP_LINK_DOMAIN", "https://go.example.com")
+        assert get_settings().model_dump()["app_link_domain"] == "https://go.example.com"
+
+    def test_fr_i7_14_unset_links_use_public_api_url(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("PUBLIC_API_URL", "http://api.example.com:9000")
+        assert Settings(_env_file=None).model_dump()["app_link_domain"] is None
+        assert get_settings().model_dump()["app_link_domain"] is None
+        links = importlib.import_module("app.services.links")
+        text = "Go http://a.co"
+        want = len(text) - len("http://a.co") + len("http://api.example.com:9000") + 14
+        assert links.published_length("facebook", text, []) == want
+
+    def test_fr_i7_17_claude_md_documents_short_links(self) -> None:
+        text = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        assert "APP_LINK_DOMAIN" in text
+        assert "Short links (FR-I7)" in text
+        assert "/l/<code>" in text

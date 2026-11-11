@@ -5,7 +5,7 @@ import asyncio
 import importlib
 import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
@@ -1593,3 +1593,47 @@ class TestFR_G7_Skip:
             ("approve", "app"),
             ("undo", "app"),
         ]
+
+
+# FR-I7: the caption limit counts each link at its shortened length.
+LINK_ORIGIN = "http://localhost:5110"  # the default link origin: a short URL is 35 characters
+
+
+@pytest.fixture
+def link_origin(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    get_settings = importlib.import_module("app.core.settings").get_settings
+    monkeypatch.delenv("APP_LINK_DOMAIN", raising=False)
+    monkeypatch.setenv("PUBLIC_API_URL", LINK_ORIGIN)
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+class TestFR_I7:
+    async def test_fr_i7_6_a_caption_too_long_once_shortened_is_422(
+        self, env: Env, link_origin: None
+    ) -> None:
+        post = await make_post(env)
+        text = "y" * 2180 + " http://a.co"
+        assert len(pg().compose("instagram", text, ["ramen"])) == 2200  # fits as written
+        before = await state(env, post)
+        r = await edit(env, post, ig(text=text, hashtags=["#ramen"]))
+        assert r.status_code == 422, r.text
+        assert code(r) == (422, "caption_too_long"), r.text
+        length = importlib.import_module("app.services.links").published_length(
+            "instagram", text, ["ramen"]
+        )
+        assert length == 2200 - len("http://a.co") + 35
+        assert details(r) == {"limit": 2200, "length": length}
+        assert await state(env, post) == before
+
+    async def test_fr_i7_6_a_caption_that_fits_once_shortened_is_accepted(
+        self, env: Env, link_origin: None
+    ) -> None:
+        post = await make_post(env)
+        url = "https://ex.com/" + "p" * 85  # 100 characters
+        text = "x" * 2150 + " " + url
+        assert len(pg().compose("instagram", text, ["ramen"])) > 2200  # over as written
+        r = await edit(env, post, ig(text=text, hashtags=["#ramen"]))
+        assert r.status_code == 200, r.text
+        assert (await variant(env, post))["text"] == text  # stored with the original URL
