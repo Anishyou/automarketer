@@ -1,14 +1,15 @@
 import uuid
 from typing import Any, Literal, get_args
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, WorkspaceScoped
 from app.domain.posts import _one_of
 
-ReviewKind = Literal["approve", "reject", "edit", "undo", "regenerated"]
+ReviewKind = Literal["approve", "reject", "edit", "undo", "regenerated", "skip"]
+ReviewChannel = Literal["app", "email"]
 RejectReason = Literal["off_brand", "wrong_facts", "bad_image", "tone", "other"]
 
 
@@ -19,6 +20,7 @@ class ReviewEvent(WorkspaceScoped, Base):
     __tablename__ = "review_events"
     __table_args__ = (
         CheckConstraint(_one_of("kind", get_args(ReviewKind)), name="kind_valid"),
+        CheckConstraint(_one_of("channel", get_args(ReviewChannel)), name="channel_valid"),
         Index("ix_review_events_post_id_id", "post_id", "id"),
     )
 
@@ -27,6 +29,8 @@ class ReviewEvent(WorkspaceScoped, Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     kind: Mapped[str] = mapped_column(String(16))
+    # Where the step was taken: the app, or a one-tap link in the approval email (FR-G7).
+    channel: Mapped[str] = mapped_column(String(8), server_default=text("'app'"))
     version: Mapped[int]
     reasons: Mapped[list[str] | None] = mapped_column(JSONB)  # reject only
     note: Mapped[str | None] = mapped_column(Text)  # reject only
