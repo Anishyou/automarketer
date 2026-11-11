@@ -501,7 +501,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Edit Post */
+        patch: operations["edit_post_v1_posts__post_id__patch"];
         trace?: never;
     };
     "/v1/brands/{brand_id}/posts": {
@@ -515,6 +516,108 @@ export interface paths {
         get: operations["list_posts_v1_brands__brand_id__posts_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/posts/{post_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Post */
+        post: operations["approve_post_v1_posts__post_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/posts/{post_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Post */
+        post: operations["reject_post_v1_posts__post_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/posts/{post_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Post */
+        post: operations["undo_post_v1_posts__post_id__undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/posts/{post_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Post */
+        post: operations["retry_post_v1_posts__post_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/review-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review Queue */
+        get: operations["review_queue_v1_workspaces__workspace_id__review_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/posts/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk Approve */
+        post: operations["bulk_approve_v1_workspaces__workspace_id__posts_approve_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -611,6 +714,11 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Angle: string;
+        /** ApproveIn */
+        ApproveIn: {
+            /** Base Version */
+            base_version: number;
+        };
         /**
          * AssetOut
          * @description Never the storage key.
@@ -790,6 +898,28 @@ export interface components {
             country?: string | null;
             /** Region */
             region?: string | null;
+        };
+        /** BulkApproveEntryIn */
+        BulkApproveEntryIn: {
+            /**
+             * Post Id
+             * Format: uuid
+             */
+            post_id: string;
+            /** Base Version */
+            base_version: number;
+        };
+        /** BulkApproveIn */
+        BulkApproveIn: {
+            /** Posts */
+            posts: components["schemas"]["BulkApproveEntryIn"][];
+        };
+        /** BulkApproveOut */
+        BulkApproveOut: {
+            /** Approved */
+            approved: string[];
+            /** Skipped */
+            skipped: components["schemas"]["SkippedOut"][];
         };
         /** Cadence */
         Cadence: {
@@ -1093,6 +1223,18 @@ export interface components {
             /** Pin */
             pin: string;
         };
+        /** PostEditIn */
+        PostEditIn: {
+            /** Base Version */
+            base_version: number;
+            /** Starts At */
+            starts_at?: string | null;
+            /**
+             * Variants
+             * @default []
+             */
+            variants: components["schemas"]["VariantEditIn"][];
+        };
         /** PostJobOut */
         PostJobOut: {
             /**
@@ -1130,6 +1272,10 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "failed";
+            /** Version */
+            version: number;
+            /** Pending Job Id */
+            pending_job_id: string | null;
             /**
              * Starts At
              * Format: date-time
@@ -1137,6 +1283,10 @@ export interface components {
             starts_at: string;
             /** Pillar */
             pillar: string;
+            /** Idea */
+            idea: string;
+            /** Why Now */
+            why_now: string;
             /**
              * Created At
              * Format: date-time
@@ -1151,6 +1301,12 @@ export interface components {
             items: components["schemas"]["PostOut"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** PostReviewOut */
+        PostReviewOut: {
+            post: components["schemas"]["PostOut"];
+            /** Job Id */
+            job_id: string | null;
         };
         /** Product */
         Product: {
@@ -1277,6 +1433,15 @@ export interface components {
              */
             job_id: string;
         };
+        /** RejectIn */
+        RejectIn: {
+            /** Base Version */
+            base_version: number;
+            /** Reasons */
+            reasons: ("off_brand" | "wrong_facts" | "bad_image" | "tone" | "other")[];
+            /** Note */
+            note?: string | null;
+        };
         /** ReviewFlag */
         ReviewFlag: {
             /**
@@ -1290,6 +1455,15 @@ export interface components {
             message: string;
             /** Match */
             match?: string | null;
+        };
+        /** ReviewQueueOut */
+        ReviewQueueOut: {
+            /** Items */
+            items: components["schemas"]["PostOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Waiting */
+            waiting: components["schemas"]["WaitingOut"][];
         };
         /**
          * Role
@@ -1312,6 +1486,18 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+        };
+        /** SkippedOut */
+        SkippedOut: {
+            /**
+             * Post Id
+             * Format: uuid
+             */
+            post_id: string;
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
         };
         /** SlotOut */
         SlotOut: {
@@ -1420,6 +1606,27 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /**
+         * VariantEditIn
+         * @description Omitted or null fields stay as they are.
+         */
+        VariantEditIn: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /** Text */
+            text?: string | null;
+            /** Hashtags */
+            hashtags?: string[] | null;
+            /** First Comment */
+            first_comment?: string | null;
+            /** Alt Text */
+            alt_text?: string | null;
+            /** Asset Id */
+            asset_id?: string | null;
+        };
         /** VariantOut */
         VariantOut: {
             /**
@@ -1473,6 +1680,16 @@ export interface components {
             created_by: string | null;
             /** Note */
             note: string | null;
+        };
+        /** WaitingOut */
+        WaitingOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /** Count */
+            count: number;
         };
         /** WorkspaceIn */
         WorkspaceIn: {
@@ -2614,6 +2831,41 @@ export interface operations {
             };
         };
     };
+    edit_post_v1_posts__post_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostReviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_posts_v1_brands__brand_id__posts_get: {
         parameters: {
             query?: {
@@ -2636,6 +2888,208 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PostPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_post_v1_posts__post_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_post_v1_posts__post_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_post_v1_posts__post_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostReviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_post_v1_posts__post_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostReviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_queue_v1_workspaces__workspace_id__review_queue_get: {
+        parameters: {
+            query?: {
+                brand_id?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewQueueOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bulk_approve_v1_workspaces__workspace_id__posts_approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkApproveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkApproveOut"];
                 };
             };
             /** @description Validation Error */
