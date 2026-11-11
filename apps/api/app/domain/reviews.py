@@ -1,0 +1,33 @@
+import uuid
+from typing import Any, Literal, get_args
+
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base, WorkspaceScoped
+from app.domain.posts import _one_of
+
+ReviewKind = Literal["approve", "reject", "edit", "undo", "regenerated"]
+RejectReason = Literal["off_brand", "wrong_facts", "bad_image", "tone", "other"]
+
+
+class ReviewEvent(WorkspaceScoped, Base):
+    """One review step on a post (FR-G1..G4); `version` is the post's version after it. The
+    events of a rejected post stay, because its reasons feed learnings (FR-I5)."""
+
+    __tablename__ = "review_events"
+    __table_args__ = (
+        CheckConstraint(_one_of("kind", get_args(ReviewKind)), name="kind_valid"),
+        Index("ix_review_events_post_id_id", "post_id", "id"),
+    )
+
+    post_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"))
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(  # NULL for "regenerated"
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    kind: Mapped[str] = mapped_column(String(16))
+    version: Mapped[int]
+    reasons: Mapped[list[str] | None] = mapped_column(JSONB)  # reject only
+    note: Mapped[str | None] = mapped_column(Text)  # reject only
+    diff: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)  # edit only
