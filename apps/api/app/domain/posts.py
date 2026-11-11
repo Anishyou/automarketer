@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Iterable
 from typing import Any, Literal, get_args
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -73,6 +73,12 @@ class Post(WorkspaceScoped, Base):
         ForeignKey("jobs.id", ondelete="SET NULL"), index=True
     )
     status: Mapped[str] = mapped_column(String(16))
+    # Every ReviewEvent adds 1 (FR-G1..G4); approve, reject and edit send it as base_version.
+    version: Mapped[int] = mapped_column(server_default=text("1"))
+    # The review_check or post_regeneration job the post waits for.
+    pending_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL")
+    )
 
     slot: Mapped[CalendarSlot] = relationship(lazy="joined", viewonly=True)
     # selectin: one variants query for a whole page of posts.

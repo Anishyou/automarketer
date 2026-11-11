@@ -6,13 +6,13 @@ else an AI image when the workspace allows it (Workspace.ai_images); the brand-s
 import json
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import tzinfo
 from typing import Annotated, Any, Literal, cast
 
 import structlog
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.api.validation import CONTROL_CHARS
@@ -81,7 +81,9 @@ POST_SYSTEM = (
     "broad hashtags, without the # sign. The alt text describes the image for people who can't "
     "see it; image_subject says what a generated image would show. Set shows_real to true when "
     "the post is about the brand's real products, venue, team or customers. When there is a "
-    "first_comment, it adds one short thought to the post."
+    "first_comment, it adds one short thought to the post. When the data has rejected, a reviewer "
+    "turned down the previous version of this post for those reasons, and the new post must "
+    "avoid them."
 )
 
 POST_PROMPT_HEADER = "Brand profile, vertical guide, post, objective and language:\n"
@@ -178,9 +180,11 @@ def build_post_prompt(
     fields: StrategyFields,
     slot: CalendarSlot,
     tz: tzinfo,
+    feedback: dict[str, Any] | None = None,
 ) -> str:
     """The profile's values (no confidence, no evidence: snippets are crawl text), the guide, the
-    slot, the objective and the language."""
+    slot, the objective and the language; with `feedback` ({"reasons", "note"}), why a reviewer
+    rejected the previous version (FR-G3)."""
     values = {name: field["value"] for name, field in profile.model_dump(mode="json").items()}
     local = slot.starts_at.astimezone(tz)
     angles = next((p.angles for p in fields.pillars if p.name == slot.pillar), [])
@@ -201,6 +205,8 @@ def build_post_prompt(
         "objective": fields.objective,
         "language": fields.languages[0],
     }
+    if feedback is not None:
+        data["rejected"] = feedback
     return POST_PROMPT_HEADER + json.dumps(data, ensure_ascii=False)
 
 
@@ -244,31 +250,84 @@ async def request(db: AsyncSession, workspace_id: uuid.UUID, slot_id: uuid.UUID)
     return job
 
 
-async def generate(
+@dataclass
+class Draft:
+    """One variant's copy, visual and gate flags, as PostVariant stores them."""
+
+    text: str
+    hashtags: list[str]
+    alt_text: str
+    first_comment: str | None
+    link: str | None
+    language: str
+    visual_source: str
+    asset_id: uuid.UUID | None
+    ai_generated: bool
+    visual_reason: str
+    review_flags: list[dict[str, Any]]
+
+
+async def check_variant(
+    registry: ProviderRegistry,
+    http: SafeHttpClient,
+    storage: Storage,
+    *,
+    profile: BrandProfile,
+    platform: Platform,
+    text: str,
+    hashtags: list[str],
+    first_comment: str | None,
+    alt_text: str,
+    link: str | None,
+    asset: Asset | None,
+    ai_generated: bool,
+    workspace_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> list[ReviewFlag]:
+    """FR-E5: the gate's flags for a variant's values, plus no_visual without an image. Generation,
+    review_check and post_regeneration all build the gate input here."""
+    images = []
+    if asset is not None:
+        data = await storage.get(asset_key(asset.workspace_id, asset.brand_id, asset.id, asset.ext))
+        images.append(GateImage(data, ai_generated))
+    flags = await gate.check(
+        registry,
+        http,
+        workspace_id=workspace_id,
+        profile=profile,
+        platform=platform,
+        text="\n\n".join(
+            p for p in (compose(platform, text, hashtags), first_comment, alt_text) if p
+        ),
+        hashtags=hashtags,
+        link=link,
+        images=images,
+        banned_words=(),
+        job_id=job_id,
+    )
+    if asset is None:
+        flags.append(ReviewFlag(level="block", code=gate.NO_VISUAL, message=NO_VISUAL_MESSAGE))
+    return flags
+
+
+async def draft(
     engine: AsyncEngine,
     registry: ProviderRegistry,
     storage: Storage,
     http: SafeHttpClient,
     *,
     workspace_id: uuid.UUID,
-    slot_id: uuid.UUID,
+    slot: CalendarSlot,
     job_id: uuid.UUID,
     ctx: JobContext,
-) -> dict[str, Any]:
-    """FR-E1: writes the slot's post and its one variant, in `needs_review`. A post already on the
-    slot, or a slot gone, wins: nothing is written."""
+    feedback: dict[str, Any] | None = None,
+    avoid_asset: uuid.UUID | None = None,
+) -> Draft:
+    """The slot's variant: the copy from one LLM call, the visual, then the gate. `feedback` and
+    `avoid_asset` come from a reviewer's reject (FR-G3)."""
+    brand_id = slot.brand_id
+    platform = cast(Platform, slot.platform)
     async with AsyncSession(engine) as db:
-        slot = await db.scalar(
-            select(CalendarSlot).where(
-                CalendarSlot.id == slot_id, CalendarSlot.workspace_id == workspace_id
-            )
-        )
-        if slot is None:
-            return {"outcome": "skipped"}
-        if existing := await _post_on(db, slot_id, job_id):
-            return existing  # an earlier run, or another job, wrote it (NFR-R1)
-        brand_id = slot.brand_id
-        platform = cast(Platform, slot.platform)
         fields = StrategyFields.model_validate(
             (await calendar._saved_strategy(db, workspace_id, brand_id)).fields
         )
@@ -282,16 +341,17 @@ async def generate(
             AiImages,
             await db.scalar(select(Workspace.ai_images).where(Workspace.id == workspace_id)),
         )
-        photo = await _real_photo(db, workspace_id, brand_id)
+        photo = await _real_photo(db, workspace_id, brand_id, avoid_asset)
     profile = BrandProfile.model_validate(current.fields)
     guide = guide_for(profile.industry.value.vertical)
     rule = PLATFORM_RULES[platform]
+    tz = calendar.zone(brand.timezone)
     copy = await registry.structured(
         post_copy_model(platform),
         workspace_id=workspace_id,
         job_id=job_id,
         system=POST_SYSTEM,
-        prompt=build_post_prompt(profile, guide, fields, slot, calendar.zone(brand.timezone)),
+        prompt=build_post_prompt(profile, guide, fields, slot, tz, feedback),
     )
     await ctx.raise_if_cancelled()
     text = f"{copy.hook}\n\n{copy.body}\n\n{copy.cta}"
@@ -329,34 +389,78 @@ async def generate(
             )
         asset = views[0].asset
     ai_generated = plan == "generated"
-    images = []
-    if asset is not None:
-        data = await storage.get(asset_key(workspace_id, brand_id, asset.id, asset.ext))
-        images.append(GateImage(data, ai_generated))
     await ctx.raise_if_cancelled()
 
     link = brand.website_url if rule.link else None
-    flags = await gate.check(
+    flags = await check_variant(
         registry,
         http,
-        workspace_id=workspace_id,
+        storage,
         profile=profile,
         platform=platform,
-        text="\n\n".join(p for p in (caption, first_comment, copy.alt_text) if p),
+        text=text,
         hashtags=hashtags,
+        first_comment=first_comment,
+        alt_text=copy.alt_text,
         link=link,
-        images=images,
-        banned_words=(),
+        asset=asset,
+        ai_generated=ai_generated,
+        workspace_id=workspace_id,
         job_id=job_id,
     )
-    if plan == "none":
-        flags.append(ReviewFlag(level="block", code=gate.NO_VISUAL, message=NO_VISUAL_MESSAGE))
     await ctx.raise_if_cancelled()
+    return Draft(
+        text=text,
+        hashtags=hashtags,
+        alt_text=copy.alt_text,
+        first_comment=first_comment,
+        link=link,
+        language=fields.languages[0],
+        visual_source=asset.source if asset is not None else "none",
+        asset_id=asset.id if asset is not None else None,
+        ai_generated=ai_generated,
+        visual_reason=reason,
+        review_flags=[f.model_dump(mode="json") for f in flags],
+    )
 
-    visual_source = asset.source if asset is not None else "none"
+
+async def generate(
+    engine: AsyncEngine,
+    registry: ProviderRegistry,
+    storage: Storage,
+    http: SafeHttpClient,
+    *,
+    workspace_id: uuid.UUID,
+    slot_id: uuid.UUID,
+    job_id: uuid.UUID,
+    ctx: JobContext,
+) -> dict[str, Any]:
+    """FR-E1: writes the slot's post and its one variant, in `needs_review`. A post already on the
+    slot, or a slot gone, wins: nothing is written."""
+    async with AsyncSession(engine) as db:
+        slot = await db.scalar(
+            select(CalendarSlot).where(
+                CalendarSlot.id == slot_id, CalendarSlot.workspace_id == workspace_id
+            )
+        )
+        if slot is None:
+            return {"outcome": "skipped"}
+        if existing := await _post_on(db, slot_id, job_id):
+            return existing  # an earlier run, or another job, wrote it (NFR-R1)
+    values = await draft(
+        engine,
+        registry,
+        storage,
+        http,
+        workspace_id=workspace_id,
+        slot=slot,
+        job_id=job_id,
+        ctx=ctx,
+    )
+
     async with AsyncSession(engine) as db:
         # The calendar write takes the brand lock too, so it cannot delete the slot under us.
-        await brand_profile._lock_brand(db, workspace_id, brand_id)
+        await brand_profile._lock_brand(db, workspace_id, slot.brand_id)
         locked = await db.scalar(
             select(CalendarSlot.id).where(CalendarSlot.id == slot_id).with_for_update()
         )
@@ -366,7 +470,7 @@ async def generate(
             return existing
         post = Post(
             workspace_id=workspace_id,
-            brand_id=brand_id,
+            brand_id=slot.brand_id,
             slot_id=slot_id,
             job_id=job_id,
             status="needs_review",
@@ -375,20 +479,7 @@ async def generate(
         await db.flush()
         db.add(
             PostVariant(
-                workspace_id=workspace_id,
-                post_id=post.id,
-                platform=platform,
-                text=text,
-                hashtags=hashtags,
-                alt_text=copy.alt_text,
-                first_comment=first_comment,
-                link=link,
-                language=fields.languages[0],
-                visual_source=visual_source,
-                asset_id=asset.id if asset is not None else None,
-                ai_generated=ai_generated,
-                visual_reason=reason,
-                review_flags=[f.model_dump(mode="json") for f in flags],
+                workspace_id=workspace_id, post_id=post.id, platform=slot.platform, **asdict(values)
             )
         )
         post_id = post.id
@@ -397,8 +488,8 @@ async def generate(
         "post_generated",
         post_id=str(post_id),
         slot_id=str(slot_id),
-        platform=platform,
-        visual_source=visual_source,
+        platform=slot.platform,
+        visual_source=values.visual_source,
     )
     return {"outcome": "generated", "post_id": str(post_id)}
 
@@ -441,10 +532,11 @@ async def _post_on(
 
 
 async def _real_photo(
-    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID
+    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, avoid: uuid.UUID | None = None
 ) -> Asset | None:
-    """FR-N2: the brand's next real photo. Owner photos, then uploaded, then crawled ones with
-    confirmed rights; inside a tier the one fewest variants use, then the newest."""
+    """FR-N2: the brand's next real photo other than `avoid`. Owner photos, then uploaded, then
+    crawled ones with confirmed rights; inside a tier the one fewest variants use, then the
+    newest."""
     tier = case({"owner": 0, "uploaded": 1}, value=Asset.source, else_=2)
     uses = (
         select(func.count())
@@ -460,6 +552,7 @@ async def _real_photo(
             Asset.parent_id.is_(None),
             Asset.type == "image",
             Asset.deleted_at.is_(None),
+            Asset.id != avoid if avoid is not None else true(),
             or_(
                 Asset.source.in_(["owner", "uploaded"]),
                 (Asset.source == "crawled") & Asset.rights_confirmed_at.is_not(None),

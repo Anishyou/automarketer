@@ -220,10 +220,22 @@ make build       # docker build api + next build
   (`app/workers/handlers/post_generation.py`, payload `{slot_id}`) writes the post in `needs_review` under the brand
   lock the calendar write takes; router `app/api/posts.py` (`POST /v1/calendar-slots/{calendar_slot_id}/generate`,
   409 `post_exists`; `GET /v1/posts/{post_id}`; `GET /v1/brands/{brand_id}/posts?status=&cursor=&limit=`)
+- Review (FR-G1..G4): model `ReviewEvent` in `app/domain/reviews.py` (`review_events`: `approve|reject|edit|undo|
+  regenerated`, reject `reasons`/`note`, edit `diff`); every event adds 1 to `posts.version`, which approve, reject and
+  edit send as `base_version` (409 `post_version_conflict`); `posts.pending_job_id` is the job the post waits for.
+  Service `app/services/review.py` (`now()` is the patchable clock; every write locks `with_for_update(of=Post)`),
+  routers in `app/api/review.py`: `GET /v1/workspaces/{workspace_id}/review-queue` (keyset on `(starts_at, id)`,
+  `waiting` per brand), `POST /v1/workspaces/{workspace_id}/posts/approve` (bulk), and `POST /v1/posts/{post_id}/approve`
+  (block flags or a gone visual → 409 `post_blocked`), `/reject` (queues `post_regeneration`), `PATCH /v1/posts/{post_id}`
+  (edited variants get the `recheck_pending` block flag and a `review_check` job), `/undo` (10 minutes), `/retry`.
+  Jobs `app/workers/handlers/review_check.py` and `post_regeneration.py` (payload `{post_id, version}`; another version
+  skips); both run the gate through `post_generation.check_variant`, and regeneration reuses `post_generation.draft`.
+  Review owns the moves into and out of `needs_review` (approve, reject, edit, undo, regeneration); approved → scheduled →
+  publishing → published/failed belongs to the publisher (job 029)
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
   `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
   in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,
-  `moderation_image`, `moderation_failed`, `no_visual` (block) and `competitor_name`, `hashtag_count`, `unsupported_claim`,
+  `moderation_image`, `moderation_failed`, `no_visual`, `recheck_pending` (block) and `competitor_name`, `hashtag_count`, `unsupported_claim`,
   `claims_check_failed`, `too_many_links`, `link_unreachable` (warn); links are checked with `SafeHttpClient.head`
 
 ## Do not touch
