@@ -709,6 +709,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approval-links/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tap Approval Link */
+        post: operations["tap_approval_link_v1_approval_links__token__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approval-links/{token}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Approval Link */
+        post: operations["undo_approval_link_v1_approval_links__token__undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/storage/{key}": {
         parameters: {
             query?: never;
@@ -731,6 +765,85 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Angle: string;
+        /** ApprovalBrandOut */
+        ApprovalBrandOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** ApprovalChangeOut */
+        ApprovalChangeOut: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "caption" | "starts_at" | "photo" | "other";
+            /** Before */
+            before: string | null;
+            /** After */
+            after: string | null;
+        };
+        /**
+         * ApprovalLinkOut
+         * @description What the landing page shows. No ids but the brand's, no email address but `by`.
+         */
+        ApprovalLinkOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "approved" | "skipped" | "undone" | "already_approved" | "used" | "changed" | "open_in_app";
+            /** Reason */
+            reason: ("rewriting" | "blocked" | "past" | "failed") | null;
+            /** Decision */
+            decision: ("approve" | "skip") | null;
+            /** At */
+            at: string | null;
+            /** By */
+            by: string | null;
+            /** Undo Until */
+            undo_until: string | null;
+            /** Current Version */
+            current_version: number;
+            /** Changes */
+            changes: components["schemas"]["ApprovalChangeOut"][];
+            brand: components["schemas"]["ApprovalBrandOut"];
+            /** Timezone */
+            timezone: string;
+            post: components["schemas"]["ApprovalPostOut"];
+        };
+        /** ApprovalPostOut */
+        ApprovalPostOut: {
+            /** Caption */
+            caption: string;
+            /** Hashtags */
+            hashtags: string[];
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Platforms */
+            platforms: ("instagram" | "facebook" | "gbp" | "linkedin")[];
+            /** Photo Url */
+            photo_url: string | null;
+            /** Photo Alt */
+            photo_alt: string | null;
+        };
+        /**
+         * ApprovalTapIn
+         * @description `version` is the version the page showed, sent with the action the reader picked.
+         */
+        ApprovalTapIn: {
+            /** Action */
+            action?: ("approve" | "skip") | null;
+            /** Version */
+            version?: number | null;
+        };
         /** ApproveIn */
         ApproveIn: {
             /** Base Version */
@@ -862,7 +975,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "exported" | "failed";
+            status: "draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "exported" | "failed" | "skipped";
             /**
              * Scheduled For
              * Format: date-time
@@ -947,6 +1060,12 @@ export interface components {
             country: string | null;
             /** Region */
             region: string | null;
+            /**
+             * Digest
+             * @enum {string}
+             */
+            digest: "daily" | "weekly" | "off";
+            quiet_hours: components["schemas"]["QuietHours"] | null;
         };
         /**
          * BrandProfile
@@ -972,11 +1091,17 @@ export interface components {
         /**
          * BrandSettingsIn
          * @description Every key is optional. country and region are set together: country alone clears the
-         *     region, and country null clears both.
+         *     region, and country null clears both. quiet_hours null clears them.
          */
         BrandSettingsIn: {
             /** Timezone */
             timezone?: string;
+            /**
+             * Digest
+             * @enum {string}
+             */
+            digest?: "daily" | "weekly" | "off";
+            quiet_hours?: components["schemas"]["QuietHours"] | null;
             /** Country */
             country?: string | null;
             /** Region */
@@ -1354,7 +1479,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "exported" | "failed";
+            status: "draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "exported" | "failed" | "skipped";
             /** Version */
             version: number;
             /** Pending Job Id */
@@ -1492,6 +1617,16 @@ export interface components {
             fields: components["schemas"]["BrandProfile"];
             /** Edited */
             edited: string[];
+        };
+        /**
+         * QuietHours
+         * @description Brand-local [start, end); end before start wraps past midnight.
+         */
+        QuietHours: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
         };
         /** ReceivedFileOut */
         ReceivedFileOut: {
@@ -2952,7 +3087,7 @@ export interface operations {
     list_posts_v1_brands__brand_id__posts_get: {
         parameters: {
             query?: {
-                status?: ("draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "exported" | "failed") | null;
+                status?: ("draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "exported" | "failed" | "skipped") | null;
                 cursor?: string | null;
                 limit?: number;
             };
@@ -3338,6 +3473,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReceivedFileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tap_approval_link_v1_approval_links__token__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApprovalTapIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_approval_link_v1_approval_links__token__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalLinkOut"];
                 };
             };
             /** @description Validation Error */
