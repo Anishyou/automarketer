@@ -44,6 +44,8 @@ links point there), `EMAIL_FROM` and `SMTP_HOST` (both required with `PROVIDERS=
 (default 587, STARTTLS), `SMTP_USERNAME`, `SMTP_PASSWORD`; `fake` ignores all but `PUBLIC_WEB_URL`.
 Approval links: `APPROVAL_LINK_KEY` (required with `PROVIDERS=real`, at least 32 characters; the api and the
 worker must share it) signs the approval email's one-tap links; `fake` without it uses a fixed development key.
+Short links: `APP_LINK_DOMAIN` (optional, an exact origin; defaults to `PUBLIC_API_URL` and must reach the API);
+published links look like `<origin>/l/<code>`.
 
 How a human runs it (design sign-off): `docker compose up web` → http://localhost:5111/prototype
 (hot reload from the worktree; no API needed).
@@ -261,6 +263,18 @@ make build       # docker build api + next build
   errors in `ExportPublisher` are retryable `PublishError`s; the `publish` job in
   `app/workers/handlers/publish.py`; `PublishAttempt` (`publish_attempts`, key `"{post_variant_id}:{attempt_no}"`)
   in `app/domain/publishing.py`; `GET /v1/posts/{post_id}/attempts` in `app/api/publishing.py`
+- Short links (FR-I7): models `ShortLink` (`short_links`, one per (variant, original URL): `code`, `url_hash`, the
+  `short_url` as sent, the UTM'd `target_url`) and `LinkClick` (`link_clicks`) in `app/domain/links.py`; service
+  `app/services/links.py`: `rewrite` runs in `publishing._spec` (text, first comment and link; rows commit with the
+  write-ahead attempt and are reused on every later send, so content never changes; an in-doubt re-send whose variant
+  has no rows was sent before this job and goes out unchanged), `rewritable` (http(s), valid host/port, no userinfo,
+  not already `/l/<11 chars>`) and `published_length` (the caption with links at their short length, used by review,
+  generation and the publish refusal); `BOT_UA_TOKENS` (bots redirect but log nothing); limits per IP: 100 misses in
+  10 min (then 429), 60 logged clicks in 10 min, 10 per (IP, UA) a minute, keyed by an HMAC under a per-process key; a
+  click stores only post, variant, brand, platform, `ua_class` (`in_app|mobile|desktop|other`) and the referrer's
+  host. Router `app/api/links.py`: public `GET /l/{code}` (302 `no-store`, 404 `link_not_found`),
+  `GET /v1/posts/{post_id}/clicks`, `GET /v1/brands/{brand_id}/clicks?from=&to=` (local dates, 28 days by default).
+  The `link_*` rows in `rate_limits` are never purged yet
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
   `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
   in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,
