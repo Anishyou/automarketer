@@ -190,9 +190,12 @@ Brand 1─* Asset (image/video/logo/font; source: crawled|uploaded|generated; ve
 Brand 1─* SocialAccount (platform, external id, encrypted tokens, scopes, expiry, status)
 Brand 1─* Strategy (pillars, cadence, platforms, objective, tone, language) 1─* CalendarSlot
 CalendarSlot 1─1 Post (status: draft|generating|needs_review|approved|rejected|scheduled|publishing|published|exported|failed)
-  publishing: approved→scheduled (tick); scheduled→publishing (claim); publishing→scheduled (retry or
-  recovery); publishing→published|exported|failed. Published, exported and failed are final until a
-  publish-now route exists. Metrics are pulled only for `published`.
+  publishing: approved→scheduled (tick; an export-only post becomes due 10 min after that, or at its
+  slot if sooner, so the approval can still be undone); scheduled→publishing (claim);
+  publishing→scheduled (retry or recovery) only when nothing can be live (no attempt succeeded or in
+  doubt), else it stays publishing under a new publish job; publishing→published|exported|failed.
+  Published, exported and failed are final until a publish-now route exists. Metrics are pulled
+  only for `published`.
 Post 1─* PostVariant (platform-specific copy + media + hashtags)  1─* Asset
 Post 1─* ReviewEvent (approve/reject/edit, actor, feedback)
 Post 1─* PublishAttempt (platform, idempotency key, remote post id, error)
