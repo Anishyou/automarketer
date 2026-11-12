@@ -3,8 +3,10 @@ post always gives the same bytes, so publishing again is harmless."""
 
 import io
 import json
+import uuid
 import zipfile
 
+from app.domain.strategy import Platform
 from app.providers.publishers.base import (
     PostMetrics,
     PostSpec,
@@ -69,5 +71,12 @@ class ExportPublisher(Publisher):
             raise _unavailable() from exc
         return PublishResult(None, None, key)
 
-    async def fetch_metrics(self, remote_id: str) -> PostMetrics | None:
+    async def fetch_metrics(
+        self,
+        remote_id: str,
+        *,
+        brand_id: uuid.UUID,
+        platform: Platform,
+        aggregator_profile_key: bytes | None,
+    ) -> PostMetrics | None:
         return None
