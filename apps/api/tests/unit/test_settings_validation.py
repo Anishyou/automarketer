@@ -505,7 +505,7 @@ class TestNFR_S6:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("AGGREGATOR_API_URL", "https://aggregator.example:8443")
-        assert get_settings().aggregator_api_url == "https://aggregator.example:8443"  # type: ignore[attr-defined]
+        assert get_settings().aggregator_api_url == "https://aggregator.example:8443"
 
     def test_nfr_s6_16_real_local_storage_needs_a_signing_key(
         self, monkeypatch: pytest.MonkeyPatch
