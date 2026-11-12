@@ -229,7 +229,8 @@ shadowed: `bg-background/80 backdrop-blur-xl` where `backdrop-filter` is support
 One global rule: `:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }`. It
 follows each element's radius, so capsules and chips get a capsule ring. Components do not add
 their own rings. Exceptions: menu and select items inside a floating layer show focus as the
-`bg-accent` highlight; `main` and page `h1`s receiving programmatic focus show no outline.
+`bg-accent` highlight; `main`, page `h1`s and the review card's `h2` receiving programmatic
+focus show no outline.
 
 ### Breakpoint
 
@@ -280,7 +281,8 @@ In `apps/web/components/brand/`, `components/assets/`, `components/post/` (post 
 labels, the platform-accurate `PlatformPreview`), `components/insights/` (view types and the SVG
 `TrendChart`, which always comes with a text summary and a table), `components/settings/` and
 `components/approval/` (`PostPreview`, shared by the email and its landing pages); data in as
-props, never from `mocks/`.
+props, never from `mocks/`. `PlatformPreview` takes `photo: null` (the 4:5 "No photo" block) and
+`ai` (the "AI image" Badge); `components/post/review-queue.tsx` is the shared `ReviewQueue`.
 
 | Component | File | What it is |
 |---|---|---|
@@ -449,6 +451,19 @@ BrandMark. It mounts the Tooltip provider and the Toast provider and viewport on
   new one." (a skipped plan), "Save your strategy first" / "We plan the calendar from your saved
   strategy." with "Go to strategy" (409), or "Couldn't plan the calendar" / "Try again, or come
   back later.".
+- `/review` (in the shell, title "Review · AutoMarketer", no pill): the Review queue on the API for
+  the first membership's workspace (`GET …/review-queue`, 50 a page), brand names and colours from
+  each brand's profile (a Skeleton while it loads, "Brand" on the monogram's `bg-secondary` when it
+  fails) and every time in the brand zone from `waiting[].timezone`. Decisions change the loaded
+  posts in place, so decided posts stay listed, dimmed, this visit; the count is the latest
+  response's waiting count net of decisions since. The current post's pending check (and any check
+  an edit, retry or undo started) is polled with `useJob`, then the post is loaded again; a
+  rejected post's rewrite is not followed. All caught up shows the same empty-state copy and has no
+  "Back to brands" (the brand list is not built yet). Server answers: 409 "This post changed" /
+  "We loaded the latest version." (the post is loaded again), 404 "This post was deleted" (it
+  leaves the list), 403 "You can't change posts in this workspace", else "Couldn't approve the
+  post" (or undo, reject, save) / "Check your connection and try again."; Undo after the window
+  toasts "This can no longer be undone.".
 
 
 ### Regions
@@ -957,14 +972,73 @@ Purpose: approve, edit or reject each post waiting for you, fastest path first.
   (destructive), each with its shortcut shown.
 - Phone: the queue scrolls sideways above the card; the three actions sit in a fixed bar above the
   tab bar, and the page declares it in `--bottom-bar` so the Prototype states pill clears it.
-- Filter: All brands, then one segment per brand with posts waiting.
-- Keyboard: A approves, E edits, R rejects, J and K move; off while typing.
+- Filter: All brands, then one segment per brand with posts waiting (a selected brand stays
+  listed). `aria-pressed` buttons, 44 px tall below `lg` and 36 px at `lg+`, long names truncated,
+  in a `max-w-full overflow-x-auto` row that scrolls inside itself.
+- Keyboard: A approves, E edits, R rejects, J and K move (J and K also focus the queue item and
+  scroll it into view). The handler sits on the screen's root, not `window`, and the h1 has focus on
+  load. Keys are ignored with Ctrl, Meta or Alt, on repeat or while composing, inside inputs,
+  textareas, selects, editable text, dialogs, menus, listboxes and the toast viewport, and while the
+  edit form is open. The `kbd` hints are `aria-hidden`; the buttons carry `aria-keyshortcuts`, so
+  they are named exactly "Approve", "Edit" and "Reject". At `lg+` a caption reads "J and K move
+  between posts".
 - Approve and Reject show a toast at the top ("Approved. Goes out Fri 23 Oct, 18:00 on Instagram,
   Facebook." / "Rejected. We'll write a new version for this slot.") with Undo, then move to the
-  next post still waiting. Edit swaps the caption for a labelled textarea with Save changes and
-  Cancel; saving toasts "Caption saved".
-- All caught up: "You're all caught up", one line on when new posts arrive, Back to brands and
-  Open the calendar. Reachable by deciding every post or from the Prototype states pill.
+  next post still waiting (only if it is still on screen when the answer comes); focus goes to the
+  new card's heading (`h2`, `tabIndex={-1}`) or to "You're all caught up". A slot already due reads
+  "Goes out in the next few minutes on {platforms}.".
+- Preview: the card's photo and caption are `PlatformPreview` in a `rounded-2xl border` box, with
+  Tabs "Platform" only when a post has more than one platform; the caption is cut at that app's
+  length in characters (code points) with "more" (`aria-expanded`), and cut again on the next post.
+  A post without a photo shows the 4:5 "No photo" block. An AI image carries the Badge "AI image"
+  (`Sparkles`) on the preview photo and in its queue item. Under the preview, one caption line:
+  the photo's source ("From the website", "Uploaded", "From the owner", "AI generated" or "No
+  photo") and why it was picked.
+- Flags: one Banner per brand-safety flag above the actions, its message as the title and the
+  matched text in quotes as the description; block flags are danger, warnings warning. Banners
+  already there when the post is shown have `role="none"`; later changes (after a check, an edit or
+  a retry) are announced once through a polite live region. "Checking your changes" / "Approve it
+  when the check is done." (info) while an edit is checked; "We couldn't check your changes" with
+  "Check again" (danger) when the check ended without clearing; a failed safety check has "Check
+  again"; a missing photo has "Change photo"; a deleted photo reads "This photo was deleted" /
+  "Choose another photo before approving." with "Change photo", which opens the edit form with the
+  photo picker. Any block disables Approve inside `DisabledReason` "Fix the blocking flags before
+  approving.".
+- Decided posts: the actions give way to the status Badge ("Needs review", "Draft", "Writing",
+  "Approved", "Rejected", "Scheduled", "Publishing", "Published", "Exported", "Failed") and, for 10
+  minutes after a decision made in this visit, a secondary "Undo".
+- Reject: R or Reject opens Dialog "Reject this post": the label "What's wrong?" names a multiple
+  ToggleGroup of chips "Off brand", "Wrong facts", "Bad image", "Wrong tone", "Other" (the first
+  has focus), Textarea "What should change?" (1000 characters), Cancel and destructive "Reject
+  post". "Pick at least one reason." and, with Other, "Tell us what to change." are FieldErrors. A
+  failure shows a danger Banner in the dialog with the choices kept.
+- Edit: E or Edit opens a form in the card for the selected platform, and the action bar goes
+  away: Caption ("{n} of {limit} characters"), Hashtags (`#a #b`; not for Google Business), First
+  comment (Instagram only, 500 characters), the photo with "Change photo", Photo description (250
+  characters, when there is a photo), and a "Goes out" fieldset with Date and Time in the brand
+  zone ("London time"). The preview shows the draft. Save changes sends only what changed and
+  toasts "Changes saved" (with "We're checking them. Approve it when the check is done." when a
+  check runs); Cancel and an unchanged Escape close it, and an Escape with changes asks "Discard
+  your changes?" (Cancel focused, destructive "Discard changes"); focus returns to Edit. Field
+  errors mirror the API's limits ("Write a caption.", "Keep it under {limit} characters. It's {n}
+  now.", "Use up to 15 hashtags.", "Each hashtag can be up to 30 characters.", "Hashtags can't
+  contain # or spaces.", "Use each hashtag once.", "Describe the photo in a few words.", "Pick a
+  time in the future, at most 366 days ahead."); other failures are a danger Banner in the form
+  ("Couldn't save changes" / "Check the values and try again." or "Check your connection and try
+  again."; "Someone changed this post" / "Cancel to load their version, then edit again.").
+- Photo picker: "Change photo" opens Sheet `side="auto"` "Choose a photo" (a bottom sheet below
+  `lg`) with the brand's images as `AssetTile`s, the current one with `aria-current` and the Badge
+  "Current", and a secondary "Show more photos" while there are more (focus moves to the first new
+  tile). Skeleton tiles with `aria-busy` while loading; "Couldn't load your photos" with "Try
+  again"; with none, "No photos yet. Add some in Assets." and "Go to assets". Choosing one closes
+  the Sheet (focus on "Change photo") and fills Photo description with its alt text.
+- Loading: Skeletons in an `aria-busy` container with a hidden "Loading". Load error: Banner danger
+  "Couldn't load the review queue" / "Check your connection and try again." with "Try again".
+  Paging: a secondary "Show more posts" under the queue.
+- All caught up (no post waiting and nothing more to load): "You're all caught up", "New posts show
+  up here as soon as they're written.", Back to brands and Open the calendar (the last decided
+  post's brand). Reachable by deciding every post or from the Prototype states pill, which also
+  shows Loading, Load error and A blocked post.
 
 ### Calendar (`/prototype/brands/[id]/calendar`)
 
