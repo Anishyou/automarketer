@@ -73,6 +73,10 @@ const OWN_KEYS =
 
 const when = (p: ReviewPost, f: string) => formatInTimeZone(p.startsAt, p.brand.timezone, f);
 const where = (p: ReviewPost) => p.variants.map((v) => platform(v.platform).short).join(", ");
+const sentence = (t: string) => (/[.!?]$/.test(t) ? t : `${t}.`);
+// "Instagram", "Instagram and Facebook", "Instagram, Facebook and LinkedIn"
+const names = (list: string[]) =>
+  list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : (list[0] ?? "");
 const flagsOf = (details: unknown) => {
   const flags = (details as { flags?: unknown } | null)?.flags;
   return Array.isArray(flags) ? (flags as string[]) : [];
@@ -102,7 +106,8 @@ export type ReviewQueueProps = {
     draft: PostEditValues,
   ) => Promise<Answer<Changed>>;
   retryCheck: (post: ReviewPost) => Promise<Answer<Changed>>;
-  refetch: (postId: string) => Promise<void>; // loads the post again and replaces it
+  // Loads the post again and replaces it; false when that failed (true when it is gone).
+  refetch: (postId: string) => Promise<boolean>;
   // Follows one job while mounted and calls onDone once when it ends (any status, or gone).
   JobWatch: React.ComponentType<{ jobId: string; onDone: () => void }>;
   photos: Record<string, string | null>; // asset id → photo URL; null when the asset is gone
@@ -122,8 +127,8 @@ function BrandName({ brand }: { brand: ReviewBrand }) {
 }
 
 // The review queue (FR-G1..G3, FR-M3): the queue beside one post card with its platform preview,
-// flags and actions; keyboard shortcuts on the screen's root. Data and async callbacks come in as
-// props, so the prototype and the real route share it.
+// flags and actions; keyboard shortcuts for keys typed in the screen (or with focus on the page).
+// Data and async callbacks come in as props, so the prototype and the real route share it.
 export function ReviewQueue(props: ReviewQueueProps) {
   const { posts, waiting, filter, load, now, photos, basePath } = props;
   const { show: toast } = useToast();
@@ -135,14 +140,15 @@ export function ReviewQueue(props: ReviewQueueProps) {
   const [edit, setEdit] = React.useState<EditState | null>(null);
   const [picker, setPicker] = React.useState(false);
   const [discard, setDiscard] = React.useState(false);
-  const [rejecting, setRejecting] = React.useState(false);
+  const [rejecting, setRejecting] = React.useState<string | null>(null); // the post id
   const [busy, setBusy] = React.useState<Record<string, true>>({});
   const [decidedAt, setDecidedAt] = React.useState<Record<string, number>>({});
   const [lastBrand, setLastBrand] = React.useState<string | null>(null);
   const [gone, setGone] = React.useState<Record<string, true>>({});
   const [visitJobs, setVisitJobs] = React.useState<Record<string, true>>({});
   const [settled, setSettled] = React.useState<Record<string, true>>({});
-  const [announce, setAnnounce] = React.useState("");
+  // A no-break space on every other one, so the same words are read again.
+  const [announce, setAnnounce] = React.useState({ text: "", n: 0 });
 
   const root = React.useRef<HTMLDivElement>(null);
   const h1 = React.useRef<HTMLHeadingElement>(null);
@@ -153,22 +159,29 @@ export function ReviewQueue(props: ReviewQueueProps) {
   const photoButton = React.useRef<HTMLButtonElement>(null);
   const busyKeys = React.useRef(new Set<string>());
   const discarded = React.useRef(false);
+  const afterDiscard = React.useRef<(() => void) | null>(null); // where "Discard changes" goes
   const advanced = React.useRef(false);
   const moreFrom = React.useRef<Set<string> | null>(null);
+  const lastFocus = React.useRef<Element | null>(null);
 
   const waitingPosts = posts.filter((p) => p.status === "needs_review");
   const current = posts.find((p) => p.id === currentId) ?? waitingPosts[0] ?? posts[0];
   const count = waiting
     .filter((w) => filter === null || w.brandId === filter)
     .reduce((n, w) => n + w.count, 0);
-  const allDone = load === "ready" && waitingPosts.length === 0 && !props.more;
+  const listDone = load === "ready" && waitingPosts.length === 0 && !props.more;
+  // A filtered brand with nothing left is not "all caught up" while other brands still wait.
+  const othersWait = filter !== null && waiting.some((w) => w.brandId !== filter && w.count > 0);
+  const allDone = listDone && !othersWait;
+  const brandDone = listDone && othersWait;
 
   // What the last render showed, and work that waits until a render shows an answer (callbacks
   // answer before their data has rendered).
-  const shown = React.useRef<{ posts: ReviewPost[]; currentId: string | undefined }>({
-    posts,
-    currentId: current?.id,
-  });
+  const shown = React.useRef<{
+    posts: ReviewPost[];
+    currentId: string | undefined;
+    edit: EditState | null;
+  }>({ posts, currentId: current?.id, edit });
   const pending = React.useRef<{ ready: () => boolean; run: () => void }[]>([]);
   const whenShown = (ready: () => boolean, run: () => void) => {
     if (ready()) run();
@@ -180,10 +193,17 @@ export function ReviewQueue(props: ReviewQueueProps) {
       () => el()?.focus(),
     );
   React.useEffect(() => {
-    shown.current = { posts, currentId: current?.id };
+    shown.current = { posts, currentId: current?.id, edit };
     const ready = pending.current.filter((p) => p.ready());
     pending.current = pending.current.filter((p) => !ready.includes(p));
     ready.forEach((p) => p.run());
+  });
+  // A focused control that went away (a Banner's "Check again", Approve wrapped in its reason)
+  // leaves focus on the page; it goes to the card's heading instead (WCAG 2.4.3).
+  React.useEffect(() => {
+    const el = lastFocus.current;
+    if (el && !el.isConnected && document.activeElement === document.body)
+      (heading.current ?? h1.current)?.focus({ preventScroll: true });
   });
   // The post on screen stays current when its status changes, until the user moves on.
   React.useEffect(() => {
@@ -232,8 +252,11 @@ export function ReviewQueue(props: ReviewQueueProps) {
   const follow = (jobId: string | null) => {
     if (jobId) setVisitJobs((j) => ({ ...j, [jobId]: true }));
   };
-  const jobDone = async (jobId: string, postId: string) => {
-    await props.refetch(postId);
+  // The job is settled once its post is loaded again; a failed load is tried again (1, 2, 4 s),
+  // so a passed check is not shown as failed.
+  const jobDone = async (jobId: string, postId: string, tries = 0) => {
+    if (!(await props.refetch(postId)) && tries < 3)
+      return void setTimeout(() => void jobDone(jobId, postId, tries + 1), 1000 * 2 ** tries);
     setSettled((s) => ({ ...s, [jobId]: true }));
   };
   const following = posts.filter(
@@ -251,38 +274,46 @@ export function ReviewQueue(props: ReviewQueueProps) {
   const checking = (p: ReviewPost) => p.pendingJobId !== null && !settled[p.pendingJobId];
   const blockedOf = (p: ReviewPost) =>
     p.variants.some((v) => goneAsset(v) || v.flags.some((f) => f.level === "block"));
-  const bannersOf = (p: ReviewPost): BannerSpec[] =>
-    p.variants.flatMap((v) => {
-      const out: BannerSpec[] = [];
+  // One Banner per distinct flag across the post's platforms; one that only some platforms carry
+  // names them.
+  const bannersOf = (p: ReviewPost): BannerSpec[] => {
+    const found = new Map<string, { spec: BannerSpec; on: string[] }>();
+    const add = (v: ReviewVariant, spec: BannerSpec) => {
+      const name = platform(v.platform).short;
+      const had = found.get(spec.key);
+      if (!had) found.set(spec.key, { spec, on: [name] });
+      else if (!had.on.includes(name)) had.on.push(name);
+    };
+    p.variants.forEach((v) => {
       if (goneAsset(v))
-        out.push({
-          key: `${v.platform}:gone`,
+        add(v, {
+          key: "gone",
           variant: "danger",
           title: "This photo was deleted",
           description: "Choose another photo before approving.",
           action: "photo",
         });
-      v.flags.forEach((f, i) => {
-        const key = `${v.platform}:${i}:${f.code}`;
+      v.flags.forEach((f) => {
         if (f.code === "recheck_pending")
-          out.push(
+          add(
+            v,
             checking(p)
               ? {
-                  key,
+                  key: "recheck",
                   variant: "info",
                   title: "Checking your changes",
                   description: "Approve it when the check is done.",
                 }
               : {
-                  key,
+                  key: "recheck",
                   variant: "danger",
                   title: "We couldn't check your changes",
                   action: "retry",
                 },
           );
         else
-          out.push({
-            key,
+          add(v, {
+            key: JSON.stringify([f.level, f.code, f.message, f.match]),
             variant: f.level === "block" ? "danger" : "warning",
             title: f.message,
             description: f.match ? `“${f.match}”` : undefined,
@@ -294,18 +325,29 @@ export function ReviewQueue(props: ReviewQueueProps) {
                   : undefined,
           });
       });
-      return out;
     });
+    return [...found.values()].map(({ spec, on }) =>
+      on.length === p.variants.length
+        ? spec
+        : {
+            ...spec,
+            description: [`On ${names(on)}.`, spec.description].filter(Boolean).join(" "),
+          },
+    );
+  };
 
   const banners = current ? bannersOf(current) : [];
   // Banners on a post when it is shown are read with it; later changes are announced.
-  const titles = banners.map((b) => b.title).join(". ");
+  const titles = banners.map((b) => sentence(b.title)).join(" ");
   const lastFlags = React.useRef({ id: current?.id, titles });
   React.useEffect(() => {
     const before = lastFlags.current;
     lastFlags.current = { id: current?.id, titles };
-    if (before.id === current?.id && before.titles !== titles && titles)
-      setAnnounce(`Flags changed. ${titles}`);
+    if (before.id === current?.id && before.titles !== titles)
+      setAnnounce((a) => ({
+        text: titles ? `Flags changed. ${titles}` : "No flags left.",
+        n: a.n + 1,
+      }));
   }, [current?.id, titles]);
 
   const changed = (p: ReviewPost) => {
@@ -330,6 +372,13 @@ export function ReviewQueue(props: ReviewQueueProps) {
     setEdit(null);
     setPicker(false);
   };
+  // Leaving an edit with changes asks "Discard your changes?" first.
+  const guard = (run: () => void) => {
+    if (!edit || unchanged(edit)) return run();
+    discardFocus.remember();
+    afterDiscard.current = run;
+    setDiscard(true);
+  };
   const move = (id: string) => {
     goTo(id);
     const item = () =>
@@ -351,14 +400,22 @@ export function ReviewQueue(props: ReviewQueueProps) {
     const rest = [...list.slice(i + 1), ...list.slice(0, Math.max(i, 0))];
     return rest.find((p) => p.id !== id && p.status === "needs_review")?.id;
   };
-  const focusCard = (id: string | undefined) =>
-    focusWhen(() =>
+  // The new card's top is scrolled into view first, so a phone shows its photo, not its details.
+  const focusCard = (id: string | undefined) => {
+    const el = () =>
       id
         ? shown.current.currentId === id
           ? heading.current
           : null
-        : (doneHeading.current ?? heading.current),
+        : (doneHeading.current ?? heading.current);
+    whenShown(
+      () => Boolean(el()),
+      () => {
+        (el() === heading.current ? card.current : el())?.scrollIntoView({ block: "start" });
+        el()?.focus({ preventScroll: true });
+      },
     );
+  };
 
   const goesOut = (p: ReviewPost) =>
     Date.parse(p.startsAt) <= now()
@@ -380,35 +437,37 @@ export function ReviewQueue(props: ReviewQueueProps) {
       delete rest[p.id];
       return rest;
     });
+    // Back to the post, unless an edit is open (its changes would be lost).
     whenShown(
       () => statusShown(p.id) === "needs_review",
       () => {
+        if (shown.current.edit) return;
         goTo(p.id);
         focusCard(p.id);
       },
     );
   };
 
-  // Approved or rejected: the toast with Undo, then on to the next waiting post if this one is
-  // still the one on screen.
+  // Approved or rejected: the toast with Undo (even after the filter changed), then on to the next
+  // waiting post if this one is still the one on screen.
   const decided = (p: ReviewPost, after: ReviewPost) => {
     const wasCurrent = shown.current.currentId === p.id;
     setDecidedAt((d) => ({ ...d, [p.id]: now() }));
     setLastBrand(p.brand.id);
+    const undo = { label: "Undo", altText: "Undo", onClick: () => void doUndo(p) };
+    toast(
+      after.status === "rejected"
+        ? {
+            title: "Rejected",
+            description: "We'll write a new version for this slot.",
+            action: undo,
+          }
+        : { variant: "success", title: "Approved", description: goesOut(after), action: undo },
+    );
     whenShown(
       () => statusShown(p.id) !== "needs_review",
       () => {
-        const undo = { label: "Undo", altText: "Undo", onClick: () => void doUndo(p) };
-        toast(
-          after.status === "rejected"
-            ? {
-                title: "Rejected",
-                description: "We'll write a new version for this slot.",
-                action: undo,
-              }
-            : { variant: "success", title: "Approved", description: goesOut(after), action: undo },
-        );
-        if (!wasCurrent) return;
+        if (!wasCurrent || shown.current.currentId !== p.id) return;
         const next = nextWaiting(p.id);
         if (next) goTo(next);
         focusCard(next);
@@ -443,9 +502,12 @@ export function ReviewQueue(props: ReviewQueueProps) {
     failed(p, r, "Couldn't check again");
   };
 
-  const openReject = () => {
+  // While its approve is on the way a post can't be rejected or edited.
+  const approving = (p: ReviewPost) => busyKeys.current.has(`approve:${p.id}`);
+  const openReject = (p: ReviewPost) => {
+    if (approving(p)) return;
     rejectFocus.remember();
-    setRejecting(true);
+    setRejecting(p.id);
   };
   const sendReject = async (
     p: ReviewPost,
@@ -456,12 +518,12 @@ export function ReviewQueue(props: ReviewQueueProps) {
     if (!r) return null;
     if (r.ok) {
       advanced.current = true;
-      setRejecting(false);
+      setRejecting(null);
       decided(p, r.value);
       return null;
     }
     if (r.status === 409 || r.status === 404) {
-      setRejecting(false);
+      setRejecting(null);
       failed(p, r, "Couldn't reject the post");
       return null;
     }
@@ -473,9 +535,17 @@ export function ReviewQueue(props: ReviewQueueProps) {
 
   const variantOf = (p: ReviewPost) => p.variants.find((v) => v.platform === tab) ?? p.variants[0];
   const startEdit = (p: ReviewPost, withPicker = false) => {
-    if (p.status !== "needs_review") return;
+    if (p.status !== "needs_review" || approving(p)) return;
+    // "Change photo" in a Banner while the form is open keeps what was typed.
+    if (edit?.postId === p.id) return setPicker(withPicker || picker);
     setEdit(openEdit(p, variantOf(p)));
     setPicker(withPicker);
+  };
+  const dropEdit = () => {
+    if (edit?.conflict) void props.refetch(edit.postId); // load their version
+    setEdit(null);
+    setPicker(false);
+    setDiscard(false);
   };
   const closeEdit = () => {
     setEdit(null);
@@ -484,12 +554,16 @@ export function ReviewQueue(props: ReviewQueueProps) {
     focusWhen(() => editButton.current);
   };
   const cancelEdit = () => {
-    if (edit?.conflict) void props.refetch(edit.postId); // load their version
-    closeEdit();
+    dropEdit();
+    focusWhen(() => editButton.current);
   };
   const patchEdit = (change: Partial<EditState>) => setEdit((e) => e && { ...e, ...change });
+  // After the render that shows the errors, not on the fields the last check marked.
   const focusInvalid = () =>
-    focusWhen(() => card.current?.querySelector<HTMLElement>('[aria-invalid="true"]'));
+    pending.current.push({
+      ready: () => true,
+      run: () => card.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+    });
   const saveEdit = async (p: ReviewPost) => {
     if (!edit) return;
     const errors = checkEdit(edit, p.brand.timezone, now());
@@ -553,23 +627,35 @@ export function ReviewQueue(props: ReviewQueueProps) {
     void props.more.load();
   };
 
-  // A approves, E edits, R rejects, J and K move. Only on this screen, never while typing.
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.repeat || e.nativeEvent.isComposing || e.defaultPrevented) return;
+  // A approves, E edits, R rejects, J and K move. Keys typed in this screen, or with focus on the
+  // page itself (where a control that went away leaves it); never elsewhere or while typing.
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.repeat || e.isComposing || e.defaultPrevented) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (edit || !current || allDone || load !== "ready") return;
-    if (e.target instanceof Element && e.target.closest(OWN_KEYS)) return;
+    if (edit || !current || listDone || load !== "ready") return;
+    const t = e.target;
+    if (t !== document.body && !(t instanceof Element && root.current?.contains(t))) return;
+    if (t instanceof Element && t.closest(OWN_KEYS)) return;
     const i = posts.findIndex((p) => p.id === current.id);
     const open = current.status === "needs_review";
     const k = e.key.toLowerCase();
     if (k === "a" && open) void doApprove(current);
-    else if (k === "r" && open) openReject();
+    else if (k === "r" && open) openReject(current);
     else if (k === "e" && open) startEdit(current);
     else if (k === "j" && i < posts.length - 1) move(posts[i + 1].id);
     else if (k === "k" && i > 0) move(posts[i - 1].id);
     else return;
     e.preventDefault();
   };
+  const keys = React.useRef(onKeyDown);
+  React.useEffect(() => {
+    keys.current = onKeyDown;
+  });
+  React.useEffect(() => {
+    const listen = (e: KeyboardEvent) => keys.current(e);
+    document.addEventListener("keydown", listen);
+    return () => document.removeEventListener("keydown", listen);
+  }, []);
 
   const filterBrands = waiting
     .filter((w) => w.count > 0 || w.brandId === filter)
@@ -594,7 +680,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
             at={p.startsAt}
             photo={src === null ? null : { src, alt }}
             text={text}
-            ai={!editing && v.aiGenerated}
+            ai={editing ? editing.ai : v.aiGenerated}
           />
         </div>
         <p className="text-caption text-muted-foreground">
@@ -607,10 +693,8 @@ export function ReviewQueue(props: ReviewQueueProps) {
     );
   };
 
-  const statusBadge = (s: ReviewStatus, className?: string) => (
-    <Badge variant={reviewStatusVariant[s]} className={className}>
-      {reviewStatusLabel[s]}
-    </Badge>
+  const statusBadge = (s: ReviewStatus) => (
+    <Badge variant={reviewStatusVariant[s]}>{reviewStatusLabel[s]}</Badge>
   );
 
   const renderCard = (p: ReviewPost) => {
@@ -623,7 +707,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
       <article
         ref={card}
         aria-labelledby="post-title"
-        className="grid overflow-hidden rounded-2xl border lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]"
+        className="grid scroll-mt-20 overflow-hidden rounded-2xl border lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]"
       >
         <div className="border-b bg-card p-3 lg:border-r lg:border-b-0 lg:p-4">
           {p.variants.length > 1 ? (
@@ -665,7 +749,6 @@ export function ReviewQueue(props: ReviewQueueProps) {
               </h2>
               <span className="text-caption text-muted-foreground">{p.pillar}</span>
             </div>
-            {!open && statusBadge(p.status, "ml-auto")}
           </div>
 
           {editing && (
@@ -677,6 +760,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
               onEscape={() => {
                 if (unchanged(editing)) return cancelEdit();
                 discardFocus.remember();
+                afterDiscard.current = null;
                 setDiscard(true);
               }}
               onChangePhoto={() => setPicker(true)}
@@ -776,7 +860,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
                     variant="destructive"
                     className="flex-1 gap-2 lg:flex-none"
                     aria-keyshortcuts="R"
-                    onClick={openReject}
+                    onClick={() => openReject(p)}
                   >
                     Reject
                     <span aria-hidden className={kbd}>
@@ -810,12 +894,19 @@ export function ReviewQueue(props: ReviewQueueProps) {
   };
 
   return (
-    // data-toasts="top": the phone action bar and desktop actions sit low, so toasts go up top.
+    // data-toasts="top": the phone action bar and desktop actions sit low, so toasts go up top. The
+    // shared viewport does that at lg+; below lg this screen moves it (the list holding the toasts)
+    // under the top bar, off the action bar.
     // --tab-bar keeps the shell's bar; --bottom-bar adds the phone action bar so the pill clears it.
-    <div data-toasts="top" className="[--tab-bar:var(--bottom-bar)]">
+    <div
+      data-toasts="top"
+      className="[--tab-bar:var(--bottom-bar)] max-lg:[html:has(&)_:has(>[data-slot=toast])]:top-16 max-lg:[html:has(&)_:has(>[data-slot=toast])]:bottom-auto"
+    >
       <div
         ref={root}
-        onKeyDown={onKeyDown}
+        onFocus={(e) => {
+          if (root.current?.contains(e.target)) lastFocus.current = e.target;
+        }}
         className="flex flex-col gap-6 [--bottom-bar:calc(var(--tab-bar)+70px)] lg:[--bottom-bar:var(--tab-bar)]"
       >
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -826,7 +917,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
             <p className="mt-1 text-body text-muted-foreground" aria-live="polite">
               {load !== "ready"
                 ? null
-                : allDone
+                : listDone
                   ? "Nothing waiting"
                   : `${count} ${count === 1 ? "post" : "posts"} waiting for you`}
             </p>
@@ -842,7 +933,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
                   key={b.id ?? "all"}
                   type="button"
                   aria-pressed={filter === b.id}
-                  onClick={() => changeFilter(b.id)}
+                  onClick={() => guard(() => changeFilter(b.id))}
                   className="h-11 max-w-48 shrink-0 truncate rounded-md px-3 text-caption font-medium text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm lg:h-9"
                 >
                   {b.name ?? <Skeleton className="inline-block h-3 w-16 align-middle" />}
@@ -853,7 +944,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
         </div>
 
         <p className="sr-only" aria-live="polite">
-          {announce}
+          {announce.text + (announce.n % 2 ? "\u00a0" : "")}
         </p>
         {following.map((p) => (
           <props.JobWatch
@@ -914,6 +1005,14 @@ export function ReviewQueue(props: ReviewQueueProps) {
                 </div>
               )}
             </div>
+          ) : brandDone ? (
+            <div className="flex flex-col items-start gap-4 rounded-2xl border p-8 lg:p-12">
+              <h2 ref={doneHeading} tabIndex={-1} className="text-title focus:outline-none">
+                Nothing waiting for{" "}
+                {props.brands.find((b) => b.id === filter)?.name ?? "this brand"}.
+              </h2>
+              <Button onClick={() => changeFilter(null)}>Show all brands</Button>
+            </div>
           ) : (
             <div className="grid gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
               <div className="flex min-w-0 flex-col gap-2">
@@ -932,7 +1031,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
                           type="button"
                           data-post-id={p.id}
                           aria-current={p.id === current?.id ? "true" : undefined}
-                          onClick={() => goTo(p.id)}
+                          onClick={() => guard(() => goTo(p.id))}
                           className="flex min-h-11 w-60 items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-accent aria-[current=true]:bg-primary-subtle lg:w-full"
                         >
                           <span className="relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
@@ -989,10 +1088,14 @@ export function ReviewQueue(props: ReviewQueueProps) {
         {current && (
           <>
             <RejectDialog
-              open={rejecting}
-              onOpenChange={setRejecting}
-              onReject={(reasons, note) => sendReject(current, reasons, note)}
-              sending={Boolean(busy[`reject:${current.id}`])}
+              open={rejecting !== null}
+              onOpenChange={(o) => !o && setRejecting(null)}
+              // The post it was opened for, even if the screen moved on meanwhile.
+              onReject={(reasons, note) => {
+                const p = posts.find((x) => x.id === rejecting);
+                return p ? sendReject(p, reasons, note) : Promise.resolve(null);
+              }}
+              sending={Boolean(rejecting && busy[`reject:${rejecting}`])}
               onCloseAutoFocus={(e) => {
                 if (!advanced.current) return rejectFocus.onCloseAutoFocus(e);
                 advanced.current = false;
@@ -1011,6 +1114,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
                 onChoose={(a) => {
                   patchEdit({
                     assetId: a.id,
+                    ai: a.source === "generated",
                     altText: a.alt,
                     errors: { ...edit.errors, photo: undefined },
                   });
@@ -1042,6 +1146,13 @@ export function ReviewQueue(props: ReviewQueueProps) {
               <AlertDialogAction
                 variant="destructive"
                 onClick={() => {
+                  // Leaving for another post or brand goes on there; Escape goes back to Edit.
+                  const then = afterDiscard.current;
+                  afterDiscard.current = null;
+                  if (then) {
+                    dropEdit();
+                    return then();
+                  }
                   discarded.current = true;
                   cancelEdit();
                 }}

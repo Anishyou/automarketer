@@ -189,6 +189,7 @@ export default function ReviewPage() {
             flags: v.flags.filter((f) => f.code !== "recheck_pending"),
           })),
         }));
+        return true;
       }}
       JobWatch={JobWatch}
       photos={photos}

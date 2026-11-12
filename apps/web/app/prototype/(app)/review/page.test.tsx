@@ -190,4 +190,21 @@ describe("FR-E review queue", () => {
     }
     expect(warned()).not.toBeNull();
   });
+
+  test("review_photo_picker_leaves_out_photos_whose_rights_are_unconfirmed", async () => {
+    mount();
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Brand" })).getByRole("button", {
+        name: "Nori Kitchen",
+      }),
+    );
+    fireEvent.click(action("Edit"));
+    fireEvent.click(within(post()).getByRole("button", { name: "Change photo" }));
+    const sheet = await screen.findByRole("dialog", { name: "Choose a photo" });
+    expect(
+      await within(sheet).findByRole("button", { name: /^A lunch platter of sushi/ }),
+    ).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: /Rights unconfirmed/ })).toBeNull();
+    expect(within(sheet).queryByRole("button", { name: /^Sake bottles/ })).toBeNull();
+  });
 });
