@@ -175,18 +175,19 @@ async def _seed(engine: AsyncEngine, settings: Settings, email: str, password: s
         with_post = set(
             (await db.scalars(select(Post.slot_id).where(Post.slot_id.in_(first)))).all()
         )
-    for slot_id in first:
-        if slot_id not in with_post:
-            run = functools.partial(
-                post_generation.run, registry=registry(), storage=build_storage(settings)
-            )
-            await job("post_generation", {"slot_id": str(slot_id)}, run)
+    generated = [slot_id for slot_id in first if slot_id not in with_post]
+    for slot_id in generated:
+        run = functools.partial(
+            post_generation.run, registry=registry(), storage=build_storage(settings)
+        )
+        await job("post_generation", {"slot_id": str(slot_id)}, run)
 
+    # Only the posts this run made: a seeded post edited since (recheck_pending) is the user's.
     async with AsyncSession(engine) as db:
         variants = await db.execute(
             select(Post.id, PostVariant.asset_id, PostVariant.review_flags)
             .join(PostVariant, PostVariant.post_id == Post.id)
-            .where(Post.slot_id.in_(first))
+            .where(Post.slot_id.in_(generated))
             .order_by(Post.id)
         )
         for post_id, asset_id, flags in variants:
@@ -228,6 +229,10 @@ async def _job(
         result = await run(JobContext(job_id, workspace_id, 1, queue), payload)
     except Exception as exc:
         await queue.finish(job_id, JobStatus.dead, error=error_of(exc))
+        raise
+    except BaseException:
+        # Interrupted (Ctrl-C, cancel): end the job, or the app would hand it back as pending.
+        await asyncio.shield(queue.finish(job_id, JobStatus.cancelled))
         raise
     await queue.finish(job_id, JobStatus.succeeded, result=result)
 

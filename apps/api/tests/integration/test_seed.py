@@ -277,6 +277,63 @@ class TestNFR_D2:
         assert len(await jobs_of(scratch_engine, "post_generation")) == 4
         assert await count(scratch_engine, "SELECT count(*) AS n FROM posts") == 3
 
+    async def test_nfr_d2_20_an_interrupted_seed_leaves_no_pending_job(
+        self, scratch_engine: AsyncEngine, pinned: datetime, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        m = seed_mod()
+        handler = importlib.import_module("app.workers.handlers.post_generation")
+        real_run = handler.run
+        reached = asyncio.Event()
+
+        async def hangs(*args: Any, **kwargs: Any) -> Any:
+            reached.set()
+            await asyncio.Event().wait()  # until cancelled, as Ctrl-C does under asyncio.run
+
+        monkeypatch.setattr(handler, "run", hangs)
+        task = asyncio.create_task(m.seed(scratch_engine, FAKE))
+        await asyncio.wait_for(reached.wait(), 30)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        (job,) = await jobs_of(scratch_engine, "post_generation")
+        assert job["status"] == "cancelled"
+        assert job["locked_by"] is None
+        pending = "SELECT count(*) AS n FROM jobs WHERE status IN ('queued', 'running')"
+        assert await count(scratch_engine, pending) == 0
+
+        monkeypatch.setattr(handler, "run", real_run)
+        await m.seed(scratch_engine, FAKE)
+        assert await count(scratch_engine, "SELECT count(*) AS n FROM posts") == 3
+
+    async def test_nfr_d2_20_a_rerun_after_an_edit_changes_nothing(
+        self, scratch_engine: AsyncEngine, pinned: datetime
+    ) -> None:
+        m = seed_mod()
+        first = await m.seed(scratch_engine, FAKE)
+        # What PATCH /v1/posts/{post_id} leaves behind while no worker has run the recheck yet.
+        async with scratch_engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE post_variants SET text = 'Edited by hand', review_flags ="
+                    ' review_flags || \'[{"level": "block", "code": "recheck_pending",'
+                    ' "message": "Checking the edit.", "match": null}]\'::jsonb'
+                    " WHERE post_id = (SELECT id FROM posts ORDER BY id LIMIT 1)"
+                )
+            )
+            await conn.execute(
+                text(
+                    "UPDATE posts SET version = 2"
+                    " WHERE id = (SELECT id FROM posts ORDER BY id LIMIT 1)"
+                )
+            )
+        before = await table_counts(scratch_engine)
+
+        assert await m.seed(scratch_engine, FAKE) == first
+
+        assert await table_counts(scratch_engine) == before
+        assert await count(scratch_engine, "SELECT count(*) AS n FROM posts") == 3
+
     async def test_nfr_d2_20_two_concurrent_seeds_agree(
         self, scratch_engine: AsyncEngine, pinned: datetime
     ) -> None:
