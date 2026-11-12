@@ -1062,10 +1062,13 @@ have a logo and colour). It POSTs the tap once the page is visible. States and l
 
 The real email (`app/services/approval/templates/`) departs from the prototype: "Hi," (users have no
 name), no Unsubscribe link (no opt-out exists yet; "Manage notifications" stays), "`{m}` more need a
-fix before they can go out." linking to the review queue for blocked posts, which get no buttons,
+fix before they can go out." ("1 more needs a fix before it can go out.") linking to the review queue for blocked posts, which get no buttons,
 "Showing the first 10. The rest are waiting in AutoMarketer." past 10 posts, and the footer says
-"every day" or "every Monday" at the brand-local send time. An email with only blocked posts has the
-subject "`{m}` posts need a fix before they can go out" and no intro line or link-expiry line.
+"every day" or "every `{weekday}`" at the brand-local send time (quiet hours can move it past
+midnight to Tuesday). An email with only blocked posts has the subject "`{m}` posts need a fix before
+they can go out" ("1 post needs a fix before it can go out"), the preheader ending "They need a fix
+first.", and no intro line or link-expiry line. Email cards show the brand name only, with no monogram
+or platform icons (no images beyond the post photo); the Goes out and Where tiles stack below 600 px.
 
 ### Journeys (D2)
 

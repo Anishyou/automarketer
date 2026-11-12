@@ -226,7 +226,8 @@ make build       # docker build api + next build
   409 `post_exists`; `GET /v1/posts/{post_id}`; `GET /v1/brands/{brand_id}/posts?status=&cursor=&limit=`)
 - Review (FR-G1..G4, FR-G7): model `ReviewEvent` in `app/domain/reviews.py` (`review_events`: `approve|reject|edit|
   undo|regenerated|skip`, `channel` `app|email`, reject `reasons`/`note`, edit `diff`); `review.skip` moves
-  `needs_review` → `skipped` (this version won't go out; undoable for 10 minutes, final after); every event adds 1 to `posts.version`, which approve, reject and
+  `needs_review` → `skipped` (this version won't go out; undoable for 10 minutes, final after); every event adds 1
+  to `posts.version`, which approve, reject and
   edit send as `base_version` (409 `post_version_conflict`); `posts.pending_job_id` is the job the post waits for.
   Service `app/services/review.py` (`now()` is the patchable clock; every write locks `with_for_update(of=Post)`),
   routers in `app/api/review.py`: `GET /v1/workspaces/{workspace_id}/review-queue` (keyset on `(starts_at, id)`,
@@ -235,15 +236,15 @@ make build       # docker build api + next build
   (edited variants get the `recheck_pending` block flag and a `review_check` job), `/undo` (10 minutes), `/retry`.
   Jobs `app/workers/handlers/review_check.py` and `post_regeneration.py` (payload `{post_id, version}`; another version
   skips); both run the gate through `post_generation.check_variant`, and regeneration reuses `post_generation.draft`.
-  Review owns the moves into and out of `needs_review` (approve, reject, edit, undo, regeneration); approved → scheduled →
-  publishing → published/exported/failed belongs to the publisher (job 029)
+  Review owns the moves into and out of `needs_review` (approve, reject, edit, undo, regeneration, skip); approved →
+  scheduled → publishing → published/exported/failed belongs to the publisher (job 029)
 - Approval email (FR-G6, FR-G7): `ApprovalLink` in `app/domain/approvals.py` (`approval_links`, one row per post per
   recipient per digest email; `shown` snapshot, `total`/`blocked` counts, `used_*` the standing decision);
   `app/services/approval/links.py` (`token`/`url` HMAC-signed from the row, `tap` walks the decision table under a
   lock on the link then the post and decides through `review.approve`/`review.skip` with `channel="email"`, `undo`;
   `now()` is the patchable clock), router `app/api/approval_links.py` (public `POST /v1/approval-links/{token}` and
   `/undo`; the token is redacted from logged paths); `app/services/approval/digest.py` (`next_digest_at` 08:00
-  brand-local daily or Mondays past quiet hours, `schedule` the tick's fourth step, `send` the job, `render` from
+  brand-local daily or Mondays, moved past quiet hours (`send_slot`), `schedule` the tick's fourth step, `send` the job, `render` from
   `templates/digest.{html,txt}`; `now()` is patchable); the `digest` job in `app/workers/handlers/digest.py`; brand
   `digest` (`daily|weekly|off`), `quiet_start`/`quiet_end` and `digest_due_at`, set by `PATCH /v1/brands/{brand_id}`
   (`digest`, `quiet_hours`). `uv run python -m app.services.approval.preview` prints a sample digest's HTML;
