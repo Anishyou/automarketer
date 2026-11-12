@@ -353,8 +353,12 @@ describe("FR-I2 minimal overview", () => {
   test("ac25_with_no_published_or_exported_posts_the_empty_state_shows", async () => {
     published = [];
     exported = [];
+    // Round 2: the overview agrees (nothing went live), as it would with no such posts.
+    windows[""] = () => json(200, overview(DEFAULT_FROM, DEFAULT_TO));
     await mount();
     expect(await screen.findByText("No numbers yet", {}, SLOW)).toBeInTheDocument();
+    // The weekly summary (V1-22) isn't built, so the real page doesn't promise it.
+    expect(main().queryByText(/weekly summary/)).not.toBeInTheDocument();
     expect(main().getByRole("link", { name: "Open the calendar" })).toHaveAttribute(
       "href",
       "/brands/b1/calendar",
@@ -418,5 +422,34 @@ describe("FR-I2 minimal overview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await tiles();
     expect(tile("Reach")).toHaveTextContent("1,000");
+  });
+
+  test("ac25_a_failed_post_live_on_one_platform_keeps_the_tiles", async () => {
+    // Its status is failed, so neither list has it, but the overview counts its live variant.
+    published = [];
+    exported = [];
+    await mount();
+    await tiles();
+    expect(tile("Reach")).toHaveTextContent("1,000");
+    expect(main().queryByText("No numbers yet")).not.toBeInTheDocument();
+  });
+
+  test("ac25_try_again_that_works_moves_focus_to_the_h1", async () => {
+    let broken = true;
+    windows[""] = () => (broken ? json(500, err("internal_error")) : json(200, NOW));
+    await mount();
+    expect(await screen.findByText("Couldn't load the numbers", {}, LONG)).toBeInTheDocument();
+    broken = false;
+    const button = screen.getByRole("button", { name: "Try again" });
+    button.focus();
+    fireEvent.click(button);
+    await tiles();
+    await waitFor(
+      () =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("heading", { level: 1, name: "Analytics" }),
+        ),
+      SLOW,
+    );
   });
 });

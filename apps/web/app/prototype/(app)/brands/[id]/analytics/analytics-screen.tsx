@@ -72,7 +72,7 @@ export function PrototypeAnalytics({
   if (!data || show === "empty")
     return (
       <>
-        <AnalyticsScreen {...common} caption="" tiles={[]} empty />
+        <AnalyticsScreen {...common} caption="" tiles={[]} empty weeklySummary />
         {pill}
       </>
     );

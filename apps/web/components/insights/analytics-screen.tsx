@@ -14,7 +14,7 @@ import {
   type TopPost,
 } from "@/components/insights/types";
 import { TrendChart, type TrendPoint } from "@/components/insights/trend-chart";
-import { TryAgainBanner } from "@/components/post/post-detail";
+import { focusHeading, TryAgainBanner } from "@/components/post/post-detail";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -47,6 +47,7 @@ export function AnalyticsScreen({
   missing = [],
   reconnect,
   empty = false,
+  weeklySummary = false,
   onReload,
   filter,
   trend,
@@ -65,6 +66,7 @@ export function AnalyticsScreen({
   missing?: Platform[]; // not connected: the numbers leave them out
   reconnect: string;
   empty?: boolean; // nothing went out yet
+  weeklySummary?: boolean; // the empty state promises the weekly summary (V1-22)
   onReload?: () => Promise<boolean>; // the numbers couldn't be read
   filter?: {
     value: Platform | "all";
@@ -86,6 +88,7 @@ export function AnalyticsScreen({
           title="Couldn't load the numbers"
           description="Check your connection and try again."
           onRetry={onReload}
+          onRecovered={() => focusHeading()}
         />
       </>
     );
@@ -97,7 +100,7 @@ export function AnalyticsScreen({
           <h2 className="text-title">No numbers yet</h2>
           <p className="max-w-prose text-body text-muted-foreground">
             Numbers arrive a day after your first post goes out and fill in over its first week.
-            Your first weekly summary lands the Monday after.
+            {weeklySummary && " Your first weekly summary lands the Monday after."}
           </p>
           <Button asChild>
             <Link href={`${basePath}/brands/${brand.id}/calendar`}>Open the calendar</Link>

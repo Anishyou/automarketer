@@ -65,7 +65,8 @@ export function ApiAnalytics({ brandId }: { brandId: string }) {
     },
   });
 
-  const failed = [base, pair].filter((q) => q.isError);
+  // A failed refetch keeps the loaded tiles; only a read with nothing to show is a failure.
+  const failed = [base, pair].filter((q) => q.isError && !q.data);
   return (
     <AnalyticsScreen
       basePath=""
@@ -80,7 +81,10 @@ export function ApiAnalytics({ brandId }: { brandId: string }) {
         .filter((a) => a.status === "disconnected")
         .map((a) => toView(a.platform))}
       reconnect={`/settings/social-accounts?brand=${encodeURIComponent(brandId)}`}
-      empty={published.data === false && exported.data === false}
+      // A failed or publishing post can be live too; the overview counts it, so it decides last.
+      empty={
+        published.data === false && exported.data === false && base.data?.posts_published === 0
+      }
       onReload={
         failed.length > 0
           ? async () => (await Promise.all(failed.map((q) => q.refetch()))).every((r) => !r.isError)
