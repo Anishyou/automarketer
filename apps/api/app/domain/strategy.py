@@ -139,5 +139,5 @@ class Strategy(WorkspaceScoped, Base):
     autopilot: Mapped[bool] = mapped_column(server_default=text("false"))
     saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pillars_job_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("jobs.id", ondelete="SET NULL")
+        ForeignKey("jobs.id", ondelete="SET NULL"), index=True
     )
