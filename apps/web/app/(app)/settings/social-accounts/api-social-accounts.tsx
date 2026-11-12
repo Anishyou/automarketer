@@ -69,8 +69,8 @@ function Accounts({ brandId }: { brandId: string }) {
     },
   });
   const brand = useBrandHeader(brandId);
-  // The same cache entry useBrandHeader fills, read for its error state only.
-  const profile = useQuery({ queryKey: ["profile", brandId], enabled: false });
+  // useBrandHeader's query, read from the cache (this component re-renders with it).
+  const profileFailed = queryClient.getQueryState(["profile", brandId])?.status === "error";
   const params = { params: { path: { brand_id: brandId } } };
   const list = useQuery({
     queryKey: ["social-accounts", brandId],
@@ -169,7 +169,7 @@ function Accounts({ brandId }: { brandId: string }) {
         />
       </>
     );
-  if (!list.data || !(brand.name || profile.isError))
+  if (!list.data || !(brand.name || profileFailed))
     return (
       <>
         <SettingsHeader title="Social accounts" lead={lead} />

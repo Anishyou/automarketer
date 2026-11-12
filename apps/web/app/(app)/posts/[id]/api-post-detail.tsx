@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { platform, type Platform } from "@/components/brand/types";
 import { focusHeading, PostDetail, TryAgainBanner } from "@/components/post/post-detail";
 import type { ResultsView } from "@/components/post/types";
@@ -166,8 +166,17 @@ function Loaded({
   const { show: toast } = useToast();
   const brandId = post.brand_id;
   const brand = useBrandHeader(brandId);
-  // The same cache entry useBrandHeader fills, read for its error state only.
-  const profile = useQuery({ queryKey: ["profile", brandId], enabled: false });
+  // useBrandHeader's query, read from the cache (this component re-renders with it) and
+  // refetched with the query function that hook gave it.
+  const queryClient = useQueryClient();
+  const profileFailed = () => queryClient.getQueryState(["profile", brandId])?.status === "error";
+  const profile = {
+    isError: profileFailed(),
+    refetch: async () => {
+      await queryClient.refetchQueries({ queryKey: ["profile", brandId], exact: true });
+      return { isError: profileFailed() };
+    },
+  };
   // Without a range: the brand's zone (the only API that gives it).
   const zone = useQuery({
     queryKey: ["calendar", brandId],
