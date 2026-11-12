@@ -1,5 +1,7 @@
+import dataclasses
 import hashlib
 import importlib
+import inspect
 import io
 import json
 import uuid
@@ -101,9 +103,10 @@ class TestFR_H2:
 
     async def test_fr_h2_1_fetch_metrics_is_fixed(self) -> None:
         fake = pub("fake").FakePublisher()
-        assert await fake.fetch_metrics("fake-x") == pub("base").PostMetrics(
-            100, 80, 10, 2, 1, 1, 5
+        got = await fake.fetch_metrics(
+            "fake-x", brand_id=BRAND_ID, platform="instagram", aggregator_profile_key=None
         )
+        assert got == pub("base").PostMetrics(100, 80, 10, 2, 1, 1, 5)
 
     async def test_fr_h2_1_flags_and_issues(self) -> None:
         base = pub("base")
@@ -175,7 +178,10 @@ class TestFR_H2:
         assert publisher.supports_idempotency is True
         assert publisher.publishes_ahead is True
         assert await publisher.validate(spec()) == []
-        assert await publisher.fetch_metrics("x") is None
+        got = await publisher.fetch_metrics(
+            "x", brand_id=BRAND_ID, platform="instagram", aggregator_profile_key=None
+        )
+        assert got is None
 
     # AC 3: export errors
     async def test_fr_h2_3_missing_media_is_a_permanent_error(self, tmp_path: Path) -> None:
@@ -273,3 +279,58 @@ class TestFR_H8:
             client, importlib.import_module(aggregator.__name__ + ".client").AggregatorClient
         )
         assert client.fake is None
+
+
+class TestFR_I1:
+    # AC 4: the Publisher interface carries the brand, the platform and the profile key
+    async def test_fr_i1_4_fake_publisher_returns_the_fixed_metrics(self) -> None:
+        fake = pub("fake").FakePublisher()
+        got = await fake.fetch_metrics(
+            "x", brand_id=BRAND_ID, platform="instagram", aggregator_profile_key=None
+        )
+        assert got == pub("base").PostMetrics(100, 80, 10, 2, 1, 1, 5)
+
+    async def test_fr_i1_4_export_publisher_returns_none(self, tmp_path: Path) -> None:
+        publisher = pub("export").ExportPublisher(storage(tmp_path))
+        got = await publisher.fetch_metrics(
+            "x", brand_id=BRAND_ID, platform="linkedin", aggregator_profile_key=None
+        )
+        assert got is None
+
+    async def test_fr_i1_4_aggregator_publisher_without_a_key_returns_none(
+        self, tmp_path: Path
+    ) -> None:
+        routes = pub().build_publishers(Settings(_env_file=None), storage(tmp_path))
+        got = await routes["instagram"].fetch_metrics(
+            "fake-post-0123456789abcdef",
+            brand_id=BRAND_ID,
+            platform="instagram",
+            aggregator_profile_key=None,
+        )
+        assert got is None
+
+    @pytest.mark.parametrize("name", ["base", "fake", "export", "aggregator"])
+    def test_fr_i1_4_every_publisher_has_the_new_signature(self, name: str) -> None:
+        cls = {
+            "base": lambda: pub("base").Publisher,
+            "fake": lambda: pub("fake").FakePublisher,
+            "export": lambda: pub("export").ExportPublisher,
+            "aggregator": lambda: pub("aggregator").AggregatorPublisher,
+        }[name]()
+        params = inspect.signature(cls.fetch_metrics).parameters
+        assert list(params) == [
+            "self",
+            "remote_id",
+            "brand_id",
+            "platform",
+            "aggregator_profile_key",
+        ]
+        assert all(params[n].kind is inspect.Parameter.KEYWORD_ONLY for n in list(params)[2:])
+
+    def test_fr_i1_4_every_metric_may_be_null(self) -> None:
+        metrics = pub("base").PostMetrics
+        names = [f.name for f in dataclasses.fields(metrics)]
+        assert names == ["impressions", "reach", "likes", "comments", "shares", "saves", "clicks"]
+        assert metrics(*[None] * 7) == metrics(None, None, None, None, None, None, None)
+        for f in dataclasses.fields(metrics):
+            assert "None" in str(f.type), f.name

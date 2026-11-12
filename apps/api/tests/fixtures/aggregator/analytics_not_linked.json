@@ -1,0 +1,42 @@
+{
+  "call": "post_analytics",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "instagram",
+    "remote_id": "fake-post-0123456789abcdef"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/analytics/post",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": {
+      "id": "fake-post-0123456789abcdef",
+      "platforms": [
+        "instagram"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "status": "error",
+      "errors": [
+        {
+          "platform": "instagram",
+          "code": 156,
+          "message": "Instagram is not linked for this profile."
+        }
+      ]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "account_disconnected",
+      "retryable": false
+    }
+  },
+  "fake": true
+}

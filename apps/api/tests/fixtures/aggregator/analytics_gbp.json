@@ -1,0 +1,51 @@
+{
+  "call": "post_analytics",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "gbp",
+    "remote_id": "test-post-gbp"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/analytics/post",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": {
+      "id": "test-post-gbp",
+      "platforms": [
+        "gmb"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "status": "success",
+      "id": "test-post-gbp",
+      "gmb": {
+        "id": "test-post-gbp",
+        "analytics": {
+          "impressionsCount": 640,
+          "clicksCount": 31,
+          "likeCount": true,
+          "reachCount": -1,
+          "sharesCount": 1.5
+        }
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "impressions": 640,
+      "reach": null,
+      "likes": null,
+      "comments": null,
+      "shares": null,
+      "saves": null,
+      "clicks": 31
+    }
+  },
+  "fake": false
+}
