@@ -19,8 +19,10 @@ Keep `PROVIDERS=fake` locally: no real LLM, image, email or social call happens.
 
 `make seed` builds a demo workspace: a user, `Demo workspace`, the brand Nori Kitchen with its
 profile, a saved strategy, a 4-week calendar and 3 posts waiting in the review queue, each with an
-image. It is idempotent: a second run finds every step done and prints the same workspace id. It
-refuses to run unless `PROVIDERS=fake`.
+image. It is idempotent: a step whose result exists is skipped, so a second run (also after you
+edited or approved the demo posts) changes nothing and prints the same workspace id, and a run
+that was interrupted or failed carries on from that step. It refuses to run unless
+`PROVIDERS=fake`.
 
 Sign in at http://localhost:5111/auth with `app.seed.DEMO_EMAIL` and `app.seed.DEMO_PASSWORD`;
 `make seed` prints both values and the workspace id. This login is public, because it is in the
@@ -118,10 +120,12 @@ Retention (NFR-S8), enforced by the worker:
   before their original;
 - rate-limit and cap counters: 7 days after their window started.
 
-The cleanup starts at the first worker tick after 00:00 UTC and drains in bounded batches (at most
-20 batches per kind per tick), so a backlog takes several ticks; once a run completes, nothing
-runs until the next UTC day. An asset whose bytes cannot be deleted keeps its row (and its
-original) and is retried the next day; the log says `retention_asset_failed`. With
+The cleanup starts at the first worker tick after 00:00 UTC and drains in bounded batches: at most
+20 batches per kind and about 5 seconds per tick (`retention.TICK_BUDGET`, plus one storage call
+in flight), so publishing is never held up for long and a backlog takes several ticks. Once a run
+completes, nothing runs until the next UTC day. An asset whose bytes cannot be deleted keeps its
+row (and its original), is logged once as `retention_asset_failed` and is retried the next day; it
+never keeps the day's run from completing. With
 `STORAGE_BACKEND=local` and separate containers, the worker cannot delete bytes the API stored.
 
 Not purged yet: `usage_records`, `review_events`, `publish_attempts`, `photo_requests` and

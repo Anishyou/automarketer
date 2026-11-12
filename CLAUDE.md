@@ -204,7 +204,8 @@ make build       # docker build api + next build
   `rate_limit.take_daily`/`daily_count` (keys `quota:{kind}:{workspace_id}` in `rate_limits`, UTC day); charged in
   `post_generation.draft` (posts) and in the registry before each text or image call (requests)
 - `apps/api/app/services/retention.py` — NFR-S8 cleanup: `purge` (crawl pages, finished jobs and soft-deleted assets
-  after 30 d, rate limits after 7 d; `SKIP LOCKED` batches) and `run_daily` (once per UTC day, marker
+  after 30 d, rate limits after 7 d; `SKIP LOCKED` batches within `TICK_BUDGET` seconds; an asset whose bytes fail
+  waits for the next day's pass) and `run_daily` (once per UTC day, marker
   `retention:daily`), run after `scheduler.tick` by the worker's `tick` in `app/worker.py`
 - `apps/api/app/seed.py` — the demo seed (`seed`, `main`; `make seed`): runs the real handlers on jobs it holds
 - `apps/api/app/workers/queue.py` — job queue semantics (`JobQueue`, `JobContext`, `backoff_seconds`; `fail(..., retry=False)` ends a job `dead`)
