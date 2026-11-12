@@ -146,6 +146,7 @@ class BulkApproveIn(BaseModel):
 class WaitingOut(BaseModel):
     brand_id: uuid.UUID
     count: int
+    timezone: str  # the brand's IANA zone, for the times the review screen shows
 
 
 class ReviewQueueOut(BaseModel):
@@ -183,7 +184,7 @@ async def review_queue(
     return ReviewQueueOut(
         items=[PostOut.of(p) for p in posts],
         next_cursor=next_cursor,
-        waiting=[WaitingOut(brand_id=b, count=n) for b, n in waiting],
+        waiting=[WaitingOut(brand_id=b, count=n, timezone=tz) for b, n, tz in waiting],
     )
 
 

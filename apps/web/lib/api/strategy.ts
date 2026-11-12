@@ -20,8 +20,8 @@ type SlotOut = components["schemas"]["SlotOut"];
 const FINISHED = ["succeeded", "dead", "cancelled"];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 // The API calls Google Business Profile `gbp`; every other platform id is the same.
-const toView = (p: string) => (p === "gbp" ? "google_business" : p) as Platform;
-const toApi = (p: Platform) => (p === "google_business" ? "gbp" : p);
+export const toView = (p: string) => (p === "gbp" ? "google_business" : p) as Platform;
+export const toApi = (p: Platform) => (p === "google_business" ? "gbp" : p);
 const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
 const languageName = (tag: string) => {
   try {

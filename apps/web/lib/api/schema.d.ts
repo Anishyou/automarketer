@@ -2116,6 +2116,8 @@ export interface components {
             brand_id: string;
             /** Count */
             count: number;
+            /** Timezone */
+            timezone: string;
         };
         /** WorkspaceIn */
         WorkspaceIn: {

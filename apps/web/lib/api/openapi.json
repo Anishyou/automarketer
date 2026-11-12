@@ -6443,12 +6443,17 @@
           "count": {
             "type": "integer",
             "title": "Count"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
           }
         },
         "type": "object",
         "required": [
           "brand_id",
-          "count"
+          "count",
+          "timezone"
         ],
         "title": "WaitingOut"
       },

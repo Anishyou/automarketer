@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as PageModule from "./page";
@@ -46,6 +46,25 @@ const post = () => main().getByRole("article");
 const queue = () => within(main().getByRole("list", { name: "Queue" }));
 const action = (name: string) =>
   within(post()).getByRole("button", { name: new RegExp(`^${name}`) });
+const toastUndo = () =>
+  screen.getAllByRole("button", { name: "Undo" }).find((b) => b.closest('[role="region"]'))!;
+// Shortcuts are handled on the screen's root, so keys go to an element inside it.
+const press = (key: string) => {
+  const a = document.activeElement;
+  const inside = a && a !== document.body && screen.getByRole("main").contains(a);
+  fireEvent.keyDown(inside ? a : main().getByRole("heading", { level: 1, name: "Review" }), {
+    key,
+  });
+};
+// The Show control lives in the Prototype states pill, outside main.
+const showOptions = () => {
+  if (!screen.queryByRole("combobox", { name: /Show/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Prototype states" }));
+  const trigger = screen.getByRole("combobox", { name: /Show/ });
+  if (trigger instanceof HTMLSelectElement) return Array.from(trigger.options).map((o) => o.text);
+  fireEvent.click(trigger);
+  return screen.getAllByRole("option").map((o) => o.textContent?.trim());
+};
 
 describe("FR-E review queue", () => {
   test("review_queue_matches_each_brands_needs_review_count", () => {
@@ -70,43 +89,56 @@ describe("FR-E review queue", () => {
     );
     expect(card.getByText(/The broth has been going since Thursday/)).toBeInTheDocument();
     expect(card.getByText("Fri 23 Oct, 18:00")).toBeInTheDocument();
-    expect(card.getByText("Instagram")).toBeInTheDocument();
-    expect(card.getByText("Facebook")).toBeInTheDocument();
+    expect(card.getAllByText("Instagram").length).toBeGreaterThan(0);
+    expect(card.getAllByText("Facebook").length).toBeGreaterThan(0);
     expect(card.getByText(/reach 31% more people/)).toBeInTheDocument();
   });
 
-  test("review_approve_marks_the_post_toasts_with_undo_and_moves_on", () => {
+  test("review_approve_marks_the_post_toasts_with_undo_and_moves_on", async () => {
     mount();
     fireEvent.click(action("Approve"));
-    expect(screen.getAllByText("Approved").length).toBeGreaterThan(0);
-    expect(main().getByText("2 posts waiting for you")).toBeInTheDocument();
+    expect((await screen.findAllByText("Approved")).length).toBeGreaterThan(0);
+    expect(await main().findByText("2 posts waiting for you")).toBeInTheDocument();
     expect(within(post()).getByText(/Salmon nigiri, cut to order/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(main().getByText("3 posts waiting for you")).toBeInTheDocument();
-    expect(within(post()).getByText(/The broth has been going/)).toBeInTheDocument();
+    fireEvent.click(toastUndo());
+    expect(await main().findByText("3 posts waiting for you")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(post()).getByText(/The broth has been going/)).toBeInTheDocument(),
+    );
   });
 
-  test("review_edit_saves_the_new_caption", () => {
+  test("review_edit_saves_the_new_caption", async () => {
     mount();
     fireEvent.click(action("Edit"));
     const box = within(post()).getByRole("textbox", { name: "Caption" });
     fireEvent.change(box, { target: { value: "Ramen tonight from 6pm." } });
     fireEvent.click(within(post()).getByRole("button", { name: "Save changes" }));
-    expect(within(post()).getByText("Ramen tonight from 6pm.")).toBeInTheDocument();
-    expect(screen.getByText("Caption saved")).toBeInTheDocument();
+    expect(await screen.findByText("Changes saved")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(post()).queryByRole("textbox", { name: "Caption" })).toBeNull(),
+    );
+    expect(within(post()).getByText(/Ramen tonight from 6pm\./)).toBeInTheDocument();
   });
 
-  test("review_keyboard_a_approves_r_rejects_and_j_k_move", () => {
+  test("review_keyboard_a_approves_r_rejects_and_j_k_move", async () => {
     mount();
-    fireEvent.keyDown(window, { key: "j" });
+    press("j");
     expect(within(post()).getByText(/Salmon nigiri/)).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: "k" });
+    press("k");
     expect(within(post()).getByText(/The broth/)).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: "r" });
-    expect(screen.getAllByText("Rejected").length).toBeGreaterThan(0);
-    fireEvent.keyDown(window, { key: "a" });
-    fireEvent.keyDown(window, { key: "a" });
-    expect(main().getByRole("heading", { name: "You're all caught up" })).toBeInTheDocument();
+    press("r");
+    const dialog = await screen.findByRole("dialog", { name: "Reject this post" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Off brand" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reject post" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((await screen.findAllByText("Rejected")).length).toBeGreaterThan(0);
+    await waitFor(() => expect(within(post()).getByText(/Salmon nigiri/)).toBeInTheDocument());
+    press("a");
+    await waitFor(() => expect(within(post()).getByText(/hiring bar staff/)).toBeInTheDocument());
+    press("a");
+    expect(
+      await main().findByRole("heading", { name: "You're all caught up" }),
+    ).toBeInTheDocument();
     expect(main().getByRole("link", { name: "Back to brands" })).toHaveAttribute(
       "href",
       "/prototype/brands",
@@ -128,5 +160,51 @@ describe("FR-E review queue", () => {
   test("review_copy_has_no_exclamation_marks", () => {
     mount();
     expect(screen.getByRole("main").textContent).not.toContain("!");
+  });
+
+  test("review_show_offers_loading_load_error_and_a_blocked_post", () => {
+    mount();
+    expect(showOptions()).toEqual(
+      expect.arrayContaining([
+        "3 posts waiting",
+        "All caught up",
+        "Loading",
+        "Load error",
+        "A blocked post",
+      ]),
+    );
+  });
+
+  test("review_fixtures_show_a_warning_flag_and_an_ai_image_badge", async () => {
+    type Extra = { flags?: { level: string; match?: string | null }[]; aiGenerated?: boolean };
+    const extra = reviewPosts as unknown as Extra[];
+    expect(extra.some((p) => p.flags?.some((f) => f.level === "warn" && f.match))).toBe(true);
+    expect(extra.some((p) => p.aiGenerated)).toBe(true);
+    mount();
+    expect(main().getAllByText("AI image").length).toBeGreaterThan(0);
+    const warned = () => document.querySelector('[data-slot="banner"][data-variant="warning"]');
+    for (const b of queue().getAllByRole("button")) {
+      if (warned()) break;
+      fireEvent.click(b);
+      await waitFor(() => expect(b).toHaveAttribute("aria-current", "true"));
+    }
+    expect(warned()).not.toBeNull();
+  });
+
+  test("review_photo_picker_leaves_out_photos_whose_rights_are_unconfirmed", async () => {
+    mount();
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Brand" })).getByRole("button", {
+        name: "Nori Kitchen",
+      }),
+    );
+    fireEvent.click(action("Edit"));
+    fireEvent.click(within(post()).getByRole("button", { name: "Change photo" }));
+    const sheet = await screen.findByRole("dialog", { name: "Choose a photo" });
+    expect(
+      await within(sheet).findByRole("button", { name: /^A lunch platter of sushi/ }),
+    ).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: /Rights unconfirmed/ })).toBeNull();
+    expect(within(sheet).queryByRole("button", { name: /^Sake bottles/ })).toBeNull();
   });
 });

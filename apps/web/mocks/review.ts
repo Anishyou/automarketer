@@ -1,7 +1,10 @@
+import type { AssetSource } from "@/components/assets/types";
 import type { Platform } from "@/components/brand/types";
+import type { ReviewFlag } from "@/components/post/types";
 
 // The posts waiting for approval: two for Nori Kitchen and one for Pulse Club, matching each
-// brand's needsReview count and next post on the brand list.
+// brand's needsReview count and next post on the brand list. The optional fields carry what the
+// review queue shows beyond the email and landing pages.
 export type ReviewPostFixture = {
   id: string;
   brandId: string;
@@ -12,6 +15,12 @@ export type ReviewPostFixture = {
   hashtags: string[];
   pillar: string;
   why: string;
+  flags?: ReviewFlag[];
+  altText?: string;
+  visualSource?: AssetSource | "none";
+  visualReason?: string;
+  aiGenerated?: boolean;
+  firstComment?: string;
 };
 
 export const reviewPosts: ReviewPostFixture[] = [
@@ -29,6 +38,9 @@ export const reviewPosts: ReviewPostFixture[] = [
     hashtags: ["ramen", "shoreditch", "fridaynight"],
     pillar: "Behind the counter",
     why: "Your Friday evening posts reach 31% more people than any other slot.",
+    visualSource: "owner",
+    visualReason: "Your own photo of the dish, used the least so far.",
+    firstComment: "Walk-ins until 10, no booking needed.",
   },
   {
     id: "post-nori-sat",
@@ -44,6 +56,16 @@ export const reviewPosts: ReviewPostFixture[] = [
     hashtags: ["sushi", "omakase", "londonfood"],
     pillar: "On the menu",
     why: "Close-ups of food get you the most saves, and Saturday is your busiest booking day.",
+    visualSource: "owner",
+    visualReason: "A close-up from the owner; close-ups get the most saves.",
+    flags: [
+      {
+        level: "warn",
+        code: "unsupported_claim",
+        message: "A claim the brand facts don't support: the profile has no 7pm sitting.",
+        match: "Book the 7pm sitting",
+      },
+    ],
   },
   {
     id: "post-pulse-fri",
@@ -59,5 +81,8 @@ export const reviewPosts: ReviewPostFixture[] = [
     hashtags: ["hiring", "berlinjobs", "nightlife"],
     pillar: "Team",
     why: "Hiring posts get the most replies on LinkedIn, and your followers are online on Friday evenings.",
+    visualSource: "generated",
+    visualReason: "No photo of the team yet, so we made one for this post.",
+    aiGenerated: true,
   },
 ];

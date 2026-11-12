@@ -140,6 +140,10 @@ make build       # docker build api + next build
   `GET /v1/jobs/{job_id}` polled every second until the job finishes (FR-K2; `jobQuery` to
   prefetch); `apps/web/lib/api/profile.ts` — `toFields`/`toPatch` between the API profile and the
   view's `ProfileFields`
+- `apps/web/app/(app)/review/` — the review queue (`ReviewQueue` in `components/post/review-queue.tsx`,
+  with `edit-form.tsx`, `reject-dialog.tsx` and `photo-picker.tsx`; the prototype passes fixtures);
+  `apps/web/lib/api/review.ts` — `toReviewPost` and `toPostEdit(opened, draft, tz)` (the PATCH body:
+  only changed fields, the time from the brand zone); `apps/web/lib/api/assets.ts` — `toAsset`
 - `apps/web/app/(app)/brands/[id]/strategy/` — the strategy page (`StrategyScreen`);
   `apps/web/app/(app)/brands/[id]/calendar/` — the calendar (`CalendarScreen`: slots as text cards in
   the brand zone from `GET …/calendar`, generation through its job, no moving);
@@ -243,7 +247,7 @@ make build       # docker build api + next build
   edit send as `base_version` (409 `post_version_conflict`); `posts.pending_job_id` is the job the post waits for.
   Service `app/services/review.py` (`now()` is the patchable clock; every write locks `with_for_update(of=Post)`),
   routers in `app/api/review.py`: `GET /v1/workspaces/{workspace_id}/review-queue` (keyset on `(starts_at, id)`,
-  `waiting` per brand), `POST /v1/workspaces/{workspace_id}/posts/approve` (bulk), and `POST /v1/posts/{post_id}/approve`
+  `waiting` per brand with its `timezone`), `POST /v1/workspaces/{workspace_id}/posts/approve` (bulk), and `POST /v1/posts/{post_id}/approve`
   (block flags or a gone visual → 409 `post_blocked`), `/reject` (queues `post_regeneration`), `PATCH /v1/posts/{post_id}`
   (edited variants get the `recheck_pending` block flag and a `review_check` job), `/undo` (10 minutes), `/retry`.
   Jobs `app/workers/handlers/review_check.py` and `post_regeneration.py` (payload `{post_id, version}`; another version

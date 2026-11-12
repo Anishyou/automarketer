@@ -21,7 +21,7 @@ from app.core.errors import AppError
 from app.core.safe_http import SafeHttpClient
 from app.domain.accounts import Workspace
 from app.domain.assets import Asset
-from app.domain.brands import BrandProfile
+from app.domain.brands import Brand, BrandProfile
 from app.domain.calendar import CalendarSlot
 from app.domain.jobs import Job, JobStatus
 from app.domain.posts import Post, PostVariant
@@ -88,10 +88,10 @@ async def queue(
     brand_id: uuid.UUID | None,
     cursor: uuid.UUID | None,
     limit: int,
-) -> tuple[list[Post], uuid.UUID | None, list[tuple[uuid.UUID, int]]]:
+) -> tuple[list[Post], uuid.UUID | None, list[tuple[uuid.UUID, int, str]]]:
     """FR-G1: the needs_review posts, soonest first, keyset-paged on (starts_at, id); and the
-    needs_review count per brand. The cursor may be any post of the workspace, so a page survives
-    its last item being approved."""
+    needs_review count and time zone per brand. The cursor may be any post of the workspace, so a
+    page survives its last item being approved."""
     in_review = (Post.workspace_id == workspace_id, Post.status == "needs_review")
     query = select(Post).join(Post.slot).options(contains_eager(Post.slot)).where(*in_review)
     if brand_id is not None:
@@ -111,12 +111,13 @@ async def queue(
     found = list(await db.scalars(query.order_by(CalendarSlot.starts_at, Post.id).limit(limit + 1)))
     page = found[:limit]
     counts = await db.execute(
-        select(Post.brand_id, func.count())
+        select(Post.brand_id, func.count(), Brand.timezone)
+        .join(Brand, Brand.id == Post.brand_id)
         .where(*in_review)
-        .group_by(Post.brand_id)
+        .group_by(Post.brand_id, Brand.timezone)
         .order_by(Post.brand_id)
     )
-    waiting = [(b, n) for b, n in counts]
+    waiting = [(b, n, tz) for b, n, tz in counts]
     return page, page[-1].id if len(found) > limit else None, waiting
 
 
