@@ -13,7 +13,7 @@ from typing import Any, get_args
 from urllib.parse import quote, unquote, urlsplit
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,12 +24,17 @@ from app.domain.links import LinkClick, ShortLink
 from app.domain.posts import PostVariant
 from app.domain.strategy import Platform
 from app.services import post_generation, rate_limit
-from app.services.compliance.gate import URL, URL_TRAILING
+from app.services.compliance.gate import URL_TRAILING
 from app.services.strategy import calendar
 
 log = structlog.get_logger()
 
 CODE = re.compile(r"[A-Za-z0-9_-]{11}")
+# A URL in free text: parentheses and apostrophes may follow the host (Foo_(bar), it's-here);
+# _url then cuts where the surrounding text resumes.
+URL = re.compile(r"https?://[^\s<>\"'()\]/?#]*(?:[/?#][^\s<>\"\]]*)?", re.IGNORECASE)
+# The stdlib codec is IDNA 2003: it maps these to other letters, so another registered domain.
+IDNA_DEVIATIONS = "\u00df\u03c2\u200c\u200d"  # ß, final sigma, ZWNJ, ZWJ
 SHORT_PATH = re.compile(r"/l/[A-Za-z0-9_-]{11}")  # an existing short link, on any host
 SHORT_EXTRA = len("/l/") + 11  # what a short URL adds to its origin
 UTM = ("utm_source", "utm_medium", "utm_campaign", "utm_content")
@@ -87,7 +92,7 @@ def rewritable(url: str) -> bool:
         parts.port  # noqa: B018 - raises ValueError when out of range
         if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
             return False
-        if "@" in parts.netloc:
+        if "@" in parts.netloc or any(c in parts.hostname for c in IDNA_DEVIATIONS):
             return False
         parts.hostname.encode("idna")
     except ValueError:  # UnicodeError (an empty or too long IDNA label) is a ValueError too
@@ -95,9 +100,25 @@ def rewritable(url: str) -> bool:
     return SHORT_PATH.fullmatch(parts.path) is None
 
 
+def _url(found: str) -> str:
+    """The URL at the start of a URL match: cut at the first non-ASCII punctuation, symbol,
+    separator or control character (。 — ” … emoji), then without trailing sentence punctuation,
+    keeping a ")" that closes a "(" in the URL."""
+    cut = (i for i, c in enumerate(found) if c > "\x7f" and unicodedata.category(c)[0] in "PSZC")
+    url = found[: next(cut, len(found))]
+    end, opened, closed = len(url), url.count("("), url.count(")")
+    while end and url[end - 1] in URL_TRAILING:
+        if url[end - 1] == ")":
+            if opened >= closed:
+                break
+            closed -= 1
+        end -= 1
+    return url[:end]
+
+
 def _matches(text: str) -> list[str]:
-    """Each URL in free text, trailing sentence punctuation stripped."""
-    return [m.rstrip(URL_TRAILING) for m in URL.findall(text)]
+    """Each URL in free text."""
+    return [_url(m) for m in URL.findall(text)]
 
 
 def published_length(platform: Platform, text: str, hashtags: list[str]) -> int:
@@ -167,6 +188,10 @@ async def rewrite(
     stored = await _stored(s, v.id)
     if resend and not stored:
         # First sent before short links existed: the content under that key stays the same.
+        # shortcut: decided per variant, not per attempt, so an in-doubt attempt made by a
+        # pre-short-links worker after a newer worker stored rows (old and new builds running at
+        # once) is re-sent shortened; record per attempt whether it was rewritten if rolling
+        # deploys ever mix builds.
         return v.text, v.first_comment, v.link
     texts = [v.text, v.first_comment or ""]
     urls = [u for t in texts for u in _matches(t)]
@@ -200,7 +225,7 @@ async def rewrite(
         stored = await _stored(s, v.id)
 
     def replace(m: re.Match[str]) -> str:
-        u = m.group().rstrip(URL_TRAILING)
+        u = _url(m.group())
         return stored[_sha(u)] + m.group()[len(u) :] if rewritable(u) else m.group()
 
     first_comment = URL.sub(replace, v.first_comment) if v.first_comment is not None else None
@@ -216,6 +241,16 @@ async def _stored(s: AsyncSession, variant_id: uuid.UUID) -> dict[str, str]:
         )
     )
     return dict(rows.all())
+
+
+async def discard(s: AsyncSession, variant_id: uuid.UUID) -> None:
+    """Drops the rows rewrite added in this transaction (no commit): a refused variant was never
+    sent, so none of its links are tracked."""
+    await s.execute(
+        delete(ShortLink).where(
+            ShortLink.post_variant_id == variant_id, ShortLink.created_at == func.now()
+        )
+    )
 
 
 def _sha(url: str) -> str:
@@ -312,11 +347,11 @@ async def brand_clicks(
 ) -> dict[str, Any]:
     """Clicks from local midnight `from_` to local midnight `to` in the brand's zone: per
     platform with clicks, and the top 10 posts."""
-    timezone = (
-        await db.execute(
-            select(Brand.timezone).where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
-        )
-    ).scalar_one()
+    timezone = await db.scalar(
+        select(Brand.timezone).where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
+    )
+    if timezone is None:  # deleted after authorize
+        raise AppError("brand_not_found", 404, "Brand not found")
     tz = calendar.zone(timezone)
     today = calendar.now().astimezone(tz).date()
     tomorrow = today + timedelta(days=1)

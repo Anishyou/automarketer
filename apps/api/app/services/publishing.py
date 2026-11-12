@@ -234,6 +234,7 @@ async def _publish(
                 attempt.idempotency_key = f"{v.id}:{attempt.attempt_no}"
                 problem = _refusal(v, name, spec) or "; ".join(await publisher.validate(spec))
                 if problem:
+                    await links.discard(s, v.id)  # never sent: no links tracked
                     attempt.status, attempt.finished_at = "failed", func.now()
                     attempt.error_code, attempt.error_message = "validation_failed", problem
                     s.add(attempt)
