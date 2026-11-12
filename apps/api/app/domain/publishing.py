@@ -2,7 +2,15 @@ import uuid
 from datetime import datetime
 from typing import Literal, get_args
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, WorkspaceScoped
@@ -43,3 +51,5 @@ class PublishAttempt(WorkspaceScoped, Base):
     error_code: Mapped[str | None] = mapped_column(String(64))
     error_message: Mapped[str | None] = mapped_column(Text)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The route chosen at write-ahead (NFR-C1): a re-send keeps it, whatever sync did meanwhile.
+    via_aggregator: Mapped[bool] = mapped_column(server_default=false())

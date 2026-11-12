@@ -1,0 +1,32 @@
+{
+  "call": "connect_url",
+  "args": {
+    "profile_key": "test-profile-key",
+    "redirect": "https://app.example/settings/social-accounts?brand=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/profiles/generateJWT",
+    "headers": {
+      "Authorization": "Bearer test-api-key"
+    },
+    "json": {
+      "domain": "automarketer",
+      "privateKey": "test-private-key",
+      "profileKey": "test-profile-key",
+      "redirect": "https://app.example/settings/social-accounts?brand=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "status": "success",
+      "token": "test-jwt",
+      "url": "https://partner.example/connect?jwt=test-jwt"
+    }
+  },
+  "expect": {
+    "result": "https://partner.example/connect?jwt=test-jwt"
+  },
+  "fake": true
+}

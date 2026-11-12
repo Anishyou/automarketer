@@ -168,10 +168,7 @@ class TestFR_E3:
         engine = create_async_engine("postgresql+asyncpg://u:p@localhost/none")
         try:
             mod = registry_mod()
-            registry = mod.build_registry(
-                real_settings(openai_api_key="sk-test-123", email_from="hello@example.com"),
-                engine,
-            )
+            registry = mod.build_registry(real_settings(), engine)
             assert set(registry.image_providers) == {"openai"}
             provider = registry.image_providers["openai"]
             assert isinstance(provider, imod("openai").OpenAIImageProvider)

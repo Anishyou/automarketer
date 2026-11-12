@@ -1,0 +1,44 @@
+{
+  "call": "linked_accounts",
+  "args": {
+    "profile_key": "test-profile-key"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/user",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "activeSocialAccounts": [
+        "instagram",
+        "facebook",
+        "gmb",
+        "tiktok"
+      ],
+      "displayNames": [
+        {
+          "platform": "instagram",
+          "username": "nori\u202e.kitchen\u0000"
+        },
+        {
+          "platform": "gmb",
+          "username": "Nori Kitchen Paris"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "result": {
+      "instagram": "nori.kitchen",
+      "facebook": null,
+      "gbp": "Nori Kitchen Paris"
+    }
+  },
+  "fake": true
+}

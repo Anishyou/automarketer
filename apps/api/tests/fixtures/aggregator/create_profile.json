@@ -1,0 +1,29 @@
+{
+  "call": "create_profile",
+  "args": {
+    "title": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/profiles/profile",
+    "headers": {
+      "Authorization": "Bearer test-api-key"
+    },
+    "json": {
+      "title": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "status": "success",
+      "profileKey": "test-profile-key",
+      "refId": "test-ref",
+      "title": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"
+    }
+  },
+  "expect": {
+    "result": "test-profile-key"
+  },
+  "fake": true
+}

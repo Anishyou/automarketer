@@ -1,0 +1,28 @@
+{
+  "call": "create_profile",
+  "args": {
+    "title": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/profiles/profile",
+    "headers": {
+      "Authorization": "Bearer test-api-key"
+    },
+    "json": {
+      "title": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": "<html><body>Down for maintenance</body></html>",
+    "content_type": "text/html"
+  },
+  "expect": {
+    "error": {
+      "code": "aggregator_unavailable",
+      "retryable": true
+    }
+  },
+  "fake": false
+}

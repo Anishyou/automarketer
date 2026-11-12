@@ -13,6 +13,7 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv6Address
+from typing import Any
 
 import httpx
 import structlog
@@ -28,6 +29,10 @@ DEFAULT_MIN_HOST_INTERVAL = 1.0
 USER_AGENT = "AutoMarketerBot/1.0"
 
 Resolver = Callable[[str, int], Awaitable[list[str]]]
+# For in-process fake servers (FakeAggregator): nothing else in app/ imports httpx.
+MockTransport = httpx.MockTransport
+Request = httpx.Request
+Response = httpx.Response
 
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
@@ -130,27 +135,50 @@ class SafeHttpClient:
         *,
         headers: Mapping[str, str] | None = None,
         max_bytes: int | None = None,
+        follow_redirects: bool = True,
     ) -> FetchResponse:
         cap = self._max_bytes if max_bytes is None else max_bytes
-        return await self._fetch("GET", url, headers, cap)
+        return await self._fetch("GET", url, headers, cap, follow=follow_redirects)
+
+    async def post(
+        self,
+        url: str,
+        *,
+        json: Any,
+        headers: Mapping[str, str] | None = None,
+        max_bytes: int | None = None,
+    ) -> FetchResponse:
+        """A JSON POST on the same guarded path; never follows a redirect (a 3xx is returned),
+        so credential headers never reach another host."""
+        cap = self._max_bytes if max_bytes is None else max_bytes
+        return await self._fetch("POST", url, headers, cap, follow=False, json=json)
 
     async def head(self, url: str, *, headers: Mapping[str, str] | None = None) -> FetchResponse:
         """A HEAD on the same guarded path as get(); no body is read."""
         return await self._fetch("HEAD", url, headers, None)
 
     async def _fetch(
-        self, method: str, url: str, headers: Mapping[str, str] | None, cap: int | None
+        self,
+        method: str,
+        url: str,
+        headers: Mapping[str, str] | None,
+        cap: int | None,
+        *,
+        follow: bool = True,
+        json: Any = None,
     ) -> FetchResponse:
-        """Sends `method`, following redirects with every hop vetted; reads the body when `cap`."""
+        """Sends `method`, following redirects (when `follow`) with every hop vetted; reads the
+        body when `cap`."""
         started = time.monotonic()
         target, host = _parse(url)
         redirects = 0
         try:
             async with asyncio.timeout(self._timeout):
                 while True:
-                    response = await self._send(method, target, host, headers)
+                    response = await self._send(method, target, host, headers, json)
                     location = response.headers.get("location")
-                    if response.status_code not in REDIRECT_STATUSES or location is None:
+                    redirect = response.status_code in REDIRECT_STATUSES
+                    if not follow or not redirect or location is None:
                         break
                     await response.aclose()
                     if redirects == MAX_REDIRECTS:
@@ -177,7 +205,12 @@ class SafeHttpClient:
         return FetchResponse(str(target), response.status_code, response.headers, content)
 
     async def _send(
-        self, method: str, url: httpx.URL, host: str, headers: Mapping[str, str] | None
+        self,
+        method: str,
+        url: httpx.URL,
+        host: str,
+        headers: Mapping[str, str] | None,
+        json: Any = None,
     ) -> httpx.Response:
         ip = await self._vet(host, url.port or (443 if url.scheme == "https" else 80))
         await self._wait_turn(host)
@@ -190,6 +223,7 @@ class SafeHttpClient:
             method,
             url.copy_with(host=ip),
             headers=sent,
+            json=json,
             extensions={"sni_hostname": host} if url.scheme == "https" else {},
         )
         return await self._client.send(request, stream=True)

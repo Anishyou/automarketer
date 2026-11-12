@@ -1,0 +1,53 @@
+{
+  "call": "post",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "instagram",
+    "text": "Tonkotsu ramen, 18 hours in the pot.\n\n#ramen #tonkotsu",
+    "media_url": "https://media.example/ramen-4x5.png?expires=1&sig=test",
+    "first_comment": "Recipe in the comments",
+    "link": null,
+    "idempotency_key": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e:1"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/post",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": {
+      "post": "Tonkotsu ramen, 18 hours in the pot.\n\n#ramen #tonkotsu",
+      "platforms": [
+        "instagram"
+      ],
+      "mediaUrls": [
+        "https://media.example/ramen-4x5.png?expires=1&sig=test"
+      ],
+      "idempotencyKey": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e:1",
+      "firstComment": {
+        "comment": "Recipe in the comments"
+      }
+    }
+  },
+  "response": {
+    "status": 403,
+    "json": {
+      "status": "error",
+      "errors": [
+        {
+          "platform": "instagram",
+          "code": 156,
+          "message": "Facebook is not linked for this profile."
+        }
+      ]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "aggregator_auth",
+      "retryable": true
+    }
+  },
+  "fake": false
+}

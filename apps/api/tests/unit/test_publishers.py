@@ -224,19 +224,52 @@ class TestFR_H2:
         assert (caught.value.code, caught.value.retryable) == ("storage_unavailable", True)
         assert caught.value.__cause__ is boom
 
-    # AC 4: build_publishers
-    def test_fr_h2_4_fake_shares_one_fake_publisher(self, tmp_path: Path) -> None:
-        routes = pub().build_publishers(Settings(_env_file=None), storage(tmp_path))
-        assert set(routes) == PLATFORMS
-        assert len({id(p) for p in routes.values()}) == 1
-        only = next(iter(routes.values()))
-        assert isinstance(only, pub("fake").FakePublisher)
-        assert only.publishes_ahead is False
 
-    def test_fr_h2_4_real_exports_everywhere(self, tmp_path: Path) -> None:
-        settings = real_settings()
+class TestFR_H8:
+    # AC 5: build_publishers (rewrites job 029's test_fr_h2_4_*: V0-30 is built)
+    @pytest.mark.parametrize("mode", ["fake", "real"])
+    def test_fr_h8_5_v0_platforms_share_one_aggregator_publisher(
+        self, tmp_path: Path, mode: str
+    ) -> None:
+        settings = Settings(_env_file=None) if mode == "fake" else real_settings()
         routes = pub().build_publishers(settings, storage(tmp_path))
         assert set(routes) == PLATFORMS
-        for publisher in routes.values():
-            assert isinstance(publisher, pub("export").ExportPublisher)
-            assert publisher.publishes_ahead is True
+        aggregator = routes["instagram"]
+        assert isinstance(aggregator, pub("aggregator").AggregatorPublisher)
+        assert routes["facebook"] is aggregator
+        assert routes["gbp"] is aggregator
+        assert aggregator.supports_idempotency is True
+        assert aggregator.publishes_ahead is False
+        linkedin = routes["linkedin"]
+        assert isinstance(linkedin, pub("export").ExportPublisher)
+        assert not isinstance(linkedin, pub("aggregator").AggregatorPublisher)
+        assert linkedin.publishes_ahead is True
+
+    async def test_fr_h8_5_fake_mode_round_trip_without_the_network(self) -> None:
+        aggregator = importlib.import_module("app.providers.aggregator")
+        client = aggregator.build_aggregator(Settings(_env_file=None))
+        assert client.fake is not None
+        key = await client.create_profile(str(BRAND_ID))
+        back = f"http://localhost:5111/settings/social-accounts?brand={BRAND_ID}"
+        assert await client.connect_url(key, back) == back
+        linked = await client.linked_accounts(key)
+        assert set(linked) == {"instagram", "facebook", "gbp"}
+        result = await client.post(
+            key,
+            platform="gbp",
+            text="Tonkotsu tonight",
+            media_url="https://media.example/ramen.png",
+            first_comment=None,
+            link="https://nori.example/menu",
+            idempotency_key=f"{VARIANT_ID}:1",
+        )
+        assert result.remote_id
+        assert len(client.fake.posts) == 1
+
+    def test_fr_h8_5_real_mode_builds_a_network_client(self) -> None:
+        aggregator = importlib.import_module("app.providers.aggregator")
+        client = aggregator.build_aggregator(real_settings())
+        assert isinstance(
+            client, importlib.import_module(aggregator.__name__ + ".client").AggregatorClient
+        )
+        assert client.fake is None

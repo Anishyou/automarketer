@@ -1,6 +1,7 @@
 """Test helpers. Names from the not-yet-written app are looked up dynamically."""
 
 import asyncio
+import base64
 import importlib
 import time
 import uuid
@@ -23,24 +24,36 @@ from app.core.settings import Settings
 SignIn = Callable[[str | None], Awaitable[str]]
 
 
+# Every variable PROVIDERS=real needs, as env vars (lesson 19: real-mode Settings in tests come
+# from here, so a new required variable is added once). Placeholder values only.
+REAL_ENV: dict[str, str] = {
+    "PROVIDERS": "real",
+    "OPENAI_API_KEY": "sk-test-123",
+    "SMTP_HOST": "smtp.example.com",
+    "EMAIL_FROM": "hi@example.com",
+    "TOKEN_ENCRYPTION_KEY": base64.b64encode(b"t" * 32).decode(),
+    "AGGREGATOR_API_URL": "https://aggregator.example",
+    "AGGREGATOR_API_KEY": "test-api-key",
+    "AGGREGATOR_DOMAIN": "automarketer",
+    "AGGREGATOR_PRIVATE_KEY": "test-private-key",
+    "STORAGE_SIGNING_KEY": "s" * 32,
+    "PUBLIC_API_URL": "https://api.example.com",
+    "APPROVAL_LINK_KEY": "approval-link-key-" + "k" * 32,
+}
+
+
+def real_settings(**overrides: Any) -> Settings:
+    """Settings(_env_file=None) in PROVIDERS=real with every required variable, plus overrides."""
+    values: dict[str, Any] = {name.lower(): value for name, value in REAL_ENV.items()}
+    return Settings(_env_file=None, **(values | overrides))
+
+
 def make_app(**overrides: Any) -> FastAPI:
     """create_app(Settings(_env_file=None, **overrides)), called inside the test."""
     app: FastAPI = importlib.import_module("app.main").create_app(
         Settings(_env_file=None, **overrides)
     )
     return app
-
-
-def real_settings(**overrides: Any) -> Settings:
-    """A valid PROVIDERS=real Settings (no env file); `overrides` replace any default."""
-    values: dict[str, Any] = {
-        "providers": "real",
-        "openai_api_key": "k",
-        "smtp_host": "smtp.example.com",
-        "email_from": "hi@example.com",
-        "approval_link_key": "approval-link-key-" + "k" * 32,
-    } | overrides
-    return Settings(_env_file=None, **values)
 
 
 def app_error(*args: Any, **kwargs: Any) -> Exception:

@@ -613,3 +613,75 @@ class TestNFR_S3:
         assert "SafeHttpClient" in paths
         assert "Outbound HTTP" in conventions
         assert "SafeHttpClient" in conventions
+
+
+class TestFR_H8:
+    # AC 4: post() and get(follow_redirects=False)
+    async def test_fr_h8_4_post_sends_json_on_the_pinned_path(self) -> None:
+        rec = Rec(lambda r: httpx.Response(200, json={"ok": True}))
+        async with client(rec) as c:
+            res = await c.post(
+                "https://example.com/api/post",
+                json={"post": "hi", "n": 1},
+                headers={"Authorization": "Bearer test-api-key"},
+            )
+        [req] = rec.requests
+        assert req.method == "POST"
+        assert req.url.host == PUB
+        assert req.headers["host"] == "example.com"
+        assert req.headers["authorization"] == "Bearer test-api-key"
+        assert req.headers["content-type"] == "application/json"
+        assert json.loads(req.content) == {"post": "hi", "n": 1}
+        assert (res.status, json.loads(res.content)) == (200, {"ok": True})
+
+    async def test_fr_h8_4_post_refuses_a_private_ip(self) -> None:
+        rec = Rec()
+        async with client(rec, Resolve({"example.com": ["10.0.0.1"]})) as c:
+            await expect_error(c.post("https://example.com/", json={}), "blocked_address", 422)
+        assert rec.requests == []
+
+    async def test_fr_h8_4_post_refuses_a_bad_scheme(self) -> None:
+        rec = Rec()
+        async with client(rec) as c:
+            await expect_error(c.post("ftp://example.com/", json={}), "blocked_scheme", 422)
+        assert rec.requests == []
+
+    @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+    async def test_fr_h8_4_post_never_follows_redirects(self, status: int) -> None:
+        rec = Rec(lambda r: httpx.Response(status, headers={"Location": "https://other.com/x"}))
+        resolve = Resolve({"example.com": [PUB], "other.com": [PUB]})
+        async with client(rec, resolve) as c:
+            res = await c.post("https://example.com/", json={"a": 1})
+        assert res.status == status
+        assert [r.headers["host"] for r in rec.requests] == ["example.com"]
+        assert "other.com" not in [h for h, _ in resolve.calls]
+
+    async def test_fr_h8_4_post_honours_max_bytes(self) -> None:
+        rec = Rec(lambda r: httpx.Response(200, content=b"x" * 11))
+        async with client(rec) as c:
+            await expect_error(
+                c.post("https://example.com/", json={}, max_bytes=10), "too_large", 502
+            )
+
+    async def test_fr_h8_4_get_without_following_returns_the_307(self) -> None:
+        rec = Rec(lambda r: httpx.Response(307, headers={"Location": "https://other.com/x"}))
+        resolve = Resolve({"example.com": [PUB], "other.com": [PUB]})
+        async with client(rec, resolve) as c:
+            res = await c.get("https://example.com/", follow_redirects=False)
+        assert res.status == 307
+        assert res.headers["location"] == "https://other.com/x"
+        assert [r.headers["host"] for r in rec.requests] == ["example.com"]
+        assert "other.com" not in [h for h, _ in resolve.calls]
+
+    async def test_fr_h8_4_get_still_follows_by_default(self) -> None:
+        def responder(r: httpx.Request) -> httpx.Response:
+            if r.headers["host"] == "example.com":
+                return httpx.Response(307, headers={"Location": "https://other.com/x"})
+            return httpx.Response(200, content=b"there")
+
+        resolve = Resolve({"example.com": [PUB], "other.com": [PUB]})
+        rec = Rec(responder)
+        async with client(rec, resolve) as c:
+            res = await c.get("https://example.com/")
+        assert (res.status, res.content) == (200, b"there")
+        assert [r.headers["host"] for r in rec.requests] == ["example.com", "other.com"]

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tests.helpers import API_ROOT
+from tests.helpers import API_ROOT, REAL_ENV
 
 
 def next_at(
@@ -114,13 +114,7 @@ class TestFR_G6_Preview:
             assert banned not in html
 
     def test_fr_g6_18_dev_links_refuse_to_run_unless_providers_is_fake(self) -> None:
-        real: dict[str, Any] = {
-            "PROVIDERS": "real",
-            "OPENAI_API_KEY": "sk-test",
-            "SMTP_HOST": "smtp.example.com",
-            "EMAIL_FROM": "hi@example.com",
-            "APPROVAL_LINK_KEY": "approval-link-key-" + "k" * 32,
-        }
+        real: dict[str, Any] = dict(REAL_ENV)  # every variable PROVIDERS=real needs (lesson 19)
         out = run_preview("--links", str(uuid.uuid4()), "--user", "a@example.com", **real)
         assert out.returncode != 0
         # A refusal, not a crash.

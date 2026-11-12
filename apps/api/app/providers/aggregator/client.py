@@ -1,0 +1,233 @@
+"""AggregatorClient (FR-H8): the Ayrshare-compatible publishing partner over SafeHttpClient. The
+contract is fixed by tests/fixtures/aggregator/. Errors are vendor-neutral and never carry
+response text; nothing but an AppError leaves the client."""
+
+import json
+import re
+import unicodedata
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
+
+from app.core.errors import AppError
+from app.core.safe_http import FetchError, FetchResponse, MockTransport, Resolver, SafeHttpClient
+from app.domain.social_accounts import PROFILE_KEY_RE, SocialPlatform
+from app.domain.strategy import Platform
+
+if TYPE_CHECKING:
+    from app.providers.aggregator.fake import FakeAggregator
+
+TIMEOUT = 60.0
+MAX_BYTES = 256 * 1024
+WIRE: dict[SocialPlatform, str] = {"instagram": "instagram", "facebook": "facebook", "gbp": "gmb"}
+FROM_WIRE = {wire: platform for platform, wire in WIRE.items()}
+# errors[0].code -> our permanent code; any other 4xx is platform_rejected.
+ERROR_CODES = {156: "account_disconnected", 137: "media_rejected", 110: "text_rejected"}
+# Errors raised before anything was sent; every other FetchError may have reached the partner.
+NEVER_SENT = {"invalid_url", "blocked_scheme", "blocked_address", "dns_error"}
+REMOTE_ID_RE = re.compile(r"[\x20-\x7e]{1,200}")
+# No controls, spaces or lone surrogates (they fail the UTF-8 encode of the DB write).
+URL_RE = re.compile(r"https?://[^\x00-\x20\x7f-\x9f\ud800-\udfff]{1,2040}")
+MAX_URL = 2048
+MAX_HANDLE = 200
+
+
+class AggregatorError(AppError):
+    """The partner definitely did not accept the request."""
+
+    def __init__(self, code: str, retryable: bool) -> None:
+        super().__init__(code, 502, "The publishing partner refused the request.")
+        self.retryable = retryable
+
+
+class AggregatorInDoubt(AppError):
+    """post() only: the partner may have accepted the post."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "aggregator_in_doubt", 502, "The publishing partner did not confirm the post."
+        )
+
+
+@dataclass(frozen=True)
+class AggregatorPost:
+    remote_id: str
+    url: str | None
+
+
+def facebook_text(caption: str, link: str | None) -> str:
+    """Facebook gets the link in the text: the request body and validation both use this."""
+    return caption if link is None else f"{caption}\n\n{link}"
+
+
+def _json(response: FetchResponse) -> Any:
+    try:
+        return json.loads(response.content)
+    except ValueError:  # JSONDecodeError and UnicodeDecodeError
+        return None
+
+
+def _url(value: Any) -> str | None:
+    if isinstance(value, str) and len(value) <= MAX_URL and URL_RE.fullmatch(value):
+        return value
+    return None
+
+
+def _handle(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    kept = "".join(c for c in value if unicodedata.category(c) not in ("Cc", "Cf", "Cs"))
+    return kept[:MAX_HANDLE] or None
+
+
+def _unavailable() -> AggregatorError:
+    return AggregatorError("aggregator_unavailable", True)
+
+
+class AggregatorClient:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        *,
+        domain: str,
+        private_key: str,
+        resolver: Resolver | None = None,
+        transport: MockTransport | None = None,  # tests and the fake; None is the network
+    ) -> None:
+        self._base_url = base_url
+        self._api_key = api_key
+        self._domain = domain
+        self._private_key = private_key
+        self._resolver = resolver
+        self._transport = transport
+        self.fake: FakeAggregator | None = None  # set by build_aggregator in fake mode
+
+    def __repr__(self) -> str:
+        return f"AggregatorClient({self._base_url!r})"
+
+    async def _send(
+        self, path: str, profile_key: str | None, body: dict[str, Any] | None
+    ) -> FetchResponse:
+        """A POST of `body`, or a GET without one; never follows a redirect."""
+        headers = {"Authorization": f"Bearer {self._api_key}"}
+        if profile_key is not None:
+            headers["Profile-Key"] = profile_key
+        url = self._base_url + path
+        async with SafeHttpClient(
+            resolver=self._resolver, transport=self._transport, timeout=TIMEOUT, max_bytes=MAX_BYTES
+        ) as http:
+            if body is None:
+                return await http.get(url, headers=headers, follow_redirects=False)
+            return await http.post(url, json=body, headers=headers)
+
+    async def _call(
+        self, path: str, profile_key: str | None, body: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """Every call but post: any failure is unavailable, except auth and rate limits."""
+        try:
+            response = await self._send(path, profile_key, body)
+        except FetchError:
+            raise _unavailable() from None
+        if response.status in (401, 403):
+            raise AggregatorError("aggregator_auth", True)
+        if response.status == 429:
+            raise AggregatorError("rate_limited", True)
+        data = _json(response)
+        if not 200 <= response.status < 300 or not isinstance(data, dict):
+            raise _unavailable()
+        return data
+
+    async def create_profile(self, title: str) -> str:
+        data = await self._call("/api/profiles/profile", None, {"title": title})
+        key = data.get("profileKey")
+        if data.get("status") != "success" or not isinstance(key, str):
+            raise _unavailable()
+        if not PROFILE_KEY_RE.fullmatch(key):
+            raise _unavailable()
+        return key
+
+    async def connect_url(self, profile_key: str, redirect: str) -> str:
+        body = {
+            "domain": self._domain,
+            "privateKey": self._private_key,
+            "profileKey": profile_key,
+            "redirect": redirect,
+        }
+        data = await self._call("/api/profiles/generateJWT", None, body)
+        url = _url(data.get("url"))
+        if data.get("status") != "success" or url is None:
+            raise _unavailable()
+        return url
+
+    async def linked_accounts(self, profile_key: str) -> dict[Platform, str | None]:
+        data = await self._call("/api/user", profile_key, None)
+        active, names = data.get("activeSocialAccounts"), data.get("displayNames")
+        if not isinstance(active, list) or not isinstance(names, list):
+            raise _unavailable()
+        linked: dict[Platform, str | None] = {}
+        for wire in active:
+            platform = FROM_WIRE.get(wire) if isinstance(wire, str) else None
+            if platform is None or platform in linked:
+                continue
+            entry = next(
+                (n for n in names if isinstance(n, dict) and n.get("platform") == wire), None
+            )
+            linked[platform] = _handle(entry.get("username")) if entry is not None else None
+        return linked
+
+    async def post(
+        self,
+        profile_key: str,
+        *,
+        platform: Platform,
+        text: str,
+        media_url: str | None,
+        first_comment: str | None,
+        link: str | None,
+        idempotency_key: str,
+    ) -> AggregatorPost:
+        wire = WIRE[cast(SocialPlatform, platform)]
+        body: dict[str, Any] = {
+            "post": facebook_text(text, link) if platform == "facebook" else text,
+            "platforms": [wire],
+            "mediaUrls": [] if media_url is None else [media_url],
+            "idempotencyKey": idempotency_key,
+        }
+        if platform == "instagram" and first_comment:
+            body["firstComment"] = {"comment": first_comment}
+        if platform == "gbp" and link:
+            body["gmbOptions"] = {"callToAction": {"actionType": "learn_more", "url": link}}
+        try:
+            response = await self._send("/api/post", profile_key, body)
+        except FetchError as exc:
+            if exc.code in NEVER_SENT:
+                raise _unavailable() from None
+            raise AggregatorInDoubt() from None
+        status = response.status
+        if 300 <= status < 400 or status == 408 or status >= 500:
+            raise AggregatorInDoubt()
+        if status in (401, 403):
+            raise AggregatorError("aggregator_auth", True)
+        if status == 429:
+            raise AggregatorError("rate_limited", True)
+        data = _json(response)
+        if 400 <= status < 500:
+            errors = data.get("errors") if isinstance(data, dict) else None
+            first = errors[0] if isinstance(errors, list) and errors else None
+            code = first.get("code") if isinstance(first, dict) else None
+            mapped = ERROR_CODES.get(code) if isinstance(code, int) else None
+            raise AggregatorError(mapped or "platform_rejected", False)
+        remote_id = data.get("id") if isinstance(data, dict) else None
+        ok = 200 <= status < 300 and isinstance(data, dict) and data.get("status") == "success"
+        if not ok or not isinstance(remote_id, str) or not REMOTE_ID_RE.fullmatch(remote_id):
+            raise AggregatorInDoubt()
+        entries = data.get("postIds")
+        entry = next(
+            (
+                e
+                for e in (entries if isinstance(entries, list) else [])
+                if isinstance(e, dict) and e.get("platform") == wire
+            ),
+            None,
+        )
+        return AggregatorPost(remote_id, _url(entry.get("postUrl")) if entry else None)

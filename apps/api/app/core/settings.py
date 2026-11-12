@@ -1,8 +1,11 @@
+import base64
+import binascii
 import re
 import tempfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,6 +15,9 @@ from app.providers.pricing import PRICES
 
 # scheme://host[:port] with nothing after it: no path, trailing slash, query or wildcard.
 ORIGIN_RE = re.compile(r"https?://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*(:\d{1,5})?")
+# An HTTP header value with no whitespace: a stray newline would fail every request unsent.
+HEADER_TOKEN_RE = re.compile(r"[\x21-\x7e]+")
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}  # urlsplit hostnames, no brackets
 
 
 class ConfigError(Exception):
@@ -28,8 +34,8 @@ class Settings(BaseSettings):
     storage_backend: Literal["local", "s3"] = "local"
     # A temp dir: nothing assumes local disk outside temp dirs (NFR-P4).
     storage_local_root: Path = Path(tempfile.gettempdir()) / "automarketer-storage"
-    storage_signing_key: SecretStr | None = Field(None, min_length=32)
-    public_api_url: str = "http://localhost:5110"
+    storage_signing_key: SecretStr | None = Field(None, min_length=32, validate_default=True)
+    public_api_url: str = Field("http://localhost:5110", validate_default=True)
     app_link_domain: str | None = None  # the short-link origin (FR-I7); PUBLIC_API_URL when unset
     s3_bucket: str = Field("", validate_default=True)
     s3_endpoint_url: str | None = None
@@ -51,6 +57,12 @@ class Settings(BaseSettings):
     # Signs the approval email's one-tap links (FR-G7); api and worker share it. With
     # PROVIDERS=fake and unset, app/services/approval/links.py uses a fixed development key.
     approval_link_key: SecretStr | None = Field(None, min_length=32, validate_default=True)
+    # Publishing (FR-H8, NFR-S6): all required with PROVIDERS=real, format-checked whenever set.
+    token_encryption_key: SecretStr | None = Field(None, validate_default=True)
+    aggregator_api_url: str | None = Field(None, validate_default=True)
+    aggregator_api_key: SecretStr | None = Field(None, validate_default=True)
+    aggregator_domain: str | None = Field(None, validate_default=True)
+    aggregator_private_key: SecretStr | None = Field(None, validate_default=True)
 
     @field_validator("email_from", "smtp_host")
     @classmethod
@@ -64,6 +76,61 @@ class Settings(BaseSettings):
     def _link_key_for_real(cls, value: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
         if info.data.get("providers") == "real" and not value:
             raise ValueError("is required when PROVIDERS is real")
+        return value
+
+    @field_validator(
+        "token_encryption_key",
+        "aggregator_api_url",
+        "aggregator_api_key",
+        "aggregator_domain",
+        "aggregator_private_key",
+    )
+    @classmethod
+    def _aggregator_for_real(
+        cls, value: str | SecretStr | None, info: ValidationInfo
+    ) -> str | SecretStr | None:
+        if info.data.get("providers") == "real" and not value:
+            raise ValueError("is required when PROVIDERS is real")
+        return value
+
+    @field_validator("token_encryption_key")
+    @classmethod
+    def _key_is_32_bytes(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return value
+        try:
+            key = base64.b64decode(value.get_secret_value(), validate=True)
+        except (binascii.Error, ValueError):
+            key = b""
+        if len(key) != 32:
+            raise ValueError("must be 32 bytes, base64-encoded")
+        return value
+
+    @field_validator("aggregator_api_key")
+    @classmethod
+    def _header_safe(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not HEADER_TOKEN_RE.fullmatch(value.get_secret_value()):
+            raise ValueError("must be printable ASCII with no spaces or line breaks")
+        return value
+
+    @field_validator("aggregator_api_url")
+    @classmethod
+    def _https_origin(cls, value: str | None) -> str | None:
+        if value is not None and not (value.startswith("https://") and ORIGIN_RE.fullmatch(value)):
+            raise ValueError("must be https://host[:port], with no path or trailing slash")
+        return value
+
+    # The aggregator fetches media from signed URLs that the worker and the API both sign.
+    @field_validator("storage_signing_key")
+    @classmethod
+    def _signing_key_for_real(
+        cls, value: SecretStr | None, info: ValidationInfo
+    ) -> SecretStr | None:
+        local_real = info.data.get("providers") == "real" and (
+            info.data.get("storage_backend") == "local"
+        )
+        if local_real and value is None:
+            raise ValueError("is required when PROVIDERS is real and STORAGE_BACKEND is local")
         return value
 
     @field_validator("database_url")
@@ -88,6 +155,19 @@ class Settings(BaseSettings):
     def _exact_public_origin(cls, value: str | None) -> str | None:
         if value is not None and not ORIGIN_RE.fullmatch(value):
             raise ValueError("must be http(s)://host[:port], with no path or trailing slash")
+        return value
+
+    @field_validator("public_api_url")
+    @classmethod
+    def _public_for_real(cls, value: str, info: ValidationInfo) -> str:
+        local_real = info.data.get("providers") == "real" and (
+            info.data.get("storage_backend") == "local"
+        )
+        url = urlsplit(value)
+        if local_real and (url.scheme != "https" or url.hostname in LOCAL_HOSTS):
+            raise ValueError(
+                "must be a public https origin when PROVIDERS is real and STORAGE_BACKEND is local"
+            )
         return value
 
     # A field validator, not a model validator, so the ConfigError line names S3_BUCKET.
