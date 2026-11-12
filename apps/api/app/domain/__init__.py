@@ -11,6 +11,7 @@ from app.domain import (  # noqa: F401
     posts,
     publishing,
     reviews,
+    social_accounts,
     strategy,
     usage,
 )

@@ -12,6 +12,12 @@ from app.db.base import Base, WorkspaceScoped
 
 # The platforms posts go to; the compliance gate imports this one vocabulary.
 Platform = Literal["instagram", "facebook", "gbp", "linkedin"]
+PLATFORM_NAMES: dict[str, str] = {
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+    "gbp": "Google Business Profile",
+    "linkedin": "LinkedIn",
+}
 Objective = Literal["awareness", "traffic", "engagement", "conversions", "leads", "sales"]
 Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
