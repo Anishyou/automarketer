@@ -6,7 +6,7 @@ import importlib
 import re
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -431,7 +431,8 @@ class TestFR_G6_DigestJob:
         assert job["result"] == {"outcome": "sent", "emails": 2, "posts": 0, "blocked": 1}
         assert [e.to for e in outbox.sent] == people.emails
         for email in outbox.sent:
-            assert email.subject == "1 post needs a fix before they can go out"
+            assert email.subject == "1 post needs a fix before it can go out"
+            assert "One tap approves" not in (email.html or "")
             assert URL.findall(email.text) == []
             assert URL.findall(email.html or "") == []
             assert f"{WEB}/review" in email.text
@@ -491,6 +492,101 @@ class TestFR_G6_Idempotency:
         assert tokens(resent.text) == tokens(failed.text)
         assert await links_of(rig, resent, people.editor, job["id"]) == [a.post_id, b.post_id]
         assert len([e for e in outbox.attempts if e.to == people.owner.email]) == 1
+
+
+class TestFR_G6_Round2:
+    """Regressions from review round 1."""
+
+    async def test_fr_g6_16_one_unreachable_recipient_does_not_stop_the_others(
+        self, rig: Rig, storage: Any
+    ) -> None:
+        engine, ws = rig.engine, rig.c.workspace_id
+        people = await team(rig.c)
+        post = await needs_review(engine, ws, None, starts_in=timedelta(days=1))
+        # The owner sorts first and can't be reached: the editor still gets the email.
+        outbox = Outbox(fail_once_for=(people.owner.email,))
+        job = await run_digest(rig, outbox, storage, [post.brand_id])
+        assert job["status"] == "queued", job
+        assert [e.to for e in outbox.sent] == [people.editor.email]
+        await sql(
+            engine,
+            "UPDATE jobs SET run_after = now() - interval '1 second' WHERE id = :i",
+            i=job["id"],
+        )
+        job = await run_digest(rig, outbox, storage, [], job_id=job["id"])
+        assert job["status"] == "succeeded", job["error"]
+        assert sorted(e.to for e in outbox.sent) == sorted(people.emails)
+
+    async def test_fr_g6_16_a_brand_switched_off_before_the_retry_still_renders(
+        self, rig: Rig, storage: Any
+    ) -> None:
+        engine, ws = rig.engine, rig.c.workspace_id
+        people = await team(rig.c)
+        a = await needs_review(engine, ws, None, starts_in=timedelta(days=1))
+        b = await needs_review(engine, ws, None, starts_in=timedelta(days=2))
+        await seed(rig.c, b.brand_id, profile(name="Pulse Studio"))
+        outbox = Outbox(fail_once_for=(people.editor.email,))
+        job = await run_digest(rig, outbox, storage, [a.brand_id, b.brand_id])
+        assert job["status"] == "queued", job
+        await set_brand(engine, b.brand_id, digest="off")
+        await sql(
+            engine,
+            "UPDATE jobs SET run_after = now() - interval '1 second' WHERE id = :i",
+            i=job["id"],
+        )
+        job = await run_digest(rig, outbox, storage, [], job_id=job["id"])
+        assert job["status"] == "succeeded", job["error"]
+        resent = outbox.sent[-1]
+        assert resent.to == people.editor.email
+        assert "Pulse Studio" in resent.text
+        assert await links_of(rig, resent, people.editor, job["id"]) == [a.post_id, b.post_id]
+
+    async def test_fr_g6_19_weekly_footer_names_the_day_quiet_hours_move_it_to(
+        self, rig: Rig, storage: Any
+    ) -> None:
+        engine, ws = rig.engine, rig.c.workspace_id
+        await team(rig.c)
+        post = await needs_review(engine, ws, None, starts_in=timedelta(days=3))
+        await set_brand(
+            engine, post.brand_id, digest="weekly", quiet_start=time(7, 0), quiet_end=time(2, 0)
+        )
+        outbox = Outbox()
+        job = await run_digest(rig, outbox, storage, [post.brand_id])
+        assert job["status"] == "succeeded", job["error"]
+        assert "It comes every Tuesday at 02:00." in outbox.sent[0].text
+
+    async def test_fr_g6_19_the_image_alt_is_the_variants_alt_text(
+        self, rig: Rig, storage: Any
+    ) -> None:
+        engine, ws = rig.engine, rig.c.workspace_id
+        await team(rig.c)
+        post = await seed_post(engine, ws, status="needs_review")  # the asset's alt_text is ""
+        outbox = Outbox()
+        job = await run_digest(rig, outbox, storage, [post.brand_id])
+        assert job["status"] == "succeeded", job["error"]
+        assert 'alt="A bowl of tonkotsu ramen"' in (outbox.sent[0].html or "")
+
+    async def test_fr_g6_18_link_rows_are_written_in_post_id_order(
+        self, rig: Rig, storage: Any
+    ) -> None:
+        engine, ws = rig.engine, rig.c.workspace_id
+        people = await team(rig.c)
+        later = await needs_review(engine, ws, None, starts_in=timedelta(days=3))
+        sooner = await needs_review(engine, ws, later.brand_id, starts_in=timedelta(days=1))
+        outbox = Outbox()
+        job = await run_digest(rig, outbox, storage, [later.brand_id])
+        written = await rows(
+            engine,
+            "SELECT post_id FROM approval_links WHERE job_id = :j AND user_id = :u ORDER BY id",
+            j=job["id"],
+            u=people.owner.id,
+        )
+        # Inserted in the order approve_many locks posts (id); the email keeps the time order.
+        assert [r["post_id"] for r in written] == sorted([later.post_id, sooner.post_id])
+        assert await links_of(rig, outbox.sent[0], people.owner, job["id"]) == [
+            sooner.post_id,
+            later.post_id,
+        ]
 
 
 class TestFR_G6_Template:

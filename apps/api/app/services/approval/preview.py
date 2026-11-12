@@ -71,6 +71,7 @@ def sample() -> Digest:
         going_out=["Nori Kitchen", "Pulse Studio"],
         first_day="Fri 23 Oct",
         cadence="weekly",
+        send_day="Monday",
         send_time="08:00",
         until=f"{until:%a} {until.day} {until:%b}",
         web=web,

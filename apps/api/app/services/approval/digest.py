@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from operator import attrgetter
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +25,7 @@ from app.domain.assets import Asset
 from app.domain.brands import Brand
 from app.domain.calendar import CalendarSlot
 from app.domain.posts import Post, PostVariant
-from app.providers.email.base import Email, EmailProvider
+from app.providers.email.base import Email, EmailError, EmailProvider
 from app.providers.storage.base import MAX_EXPIRES_IN, Storage
 from app.services import brand_profile, publishing, review
 from app.services.approval.links import LIFETIME, brand_name, shown_of, url
@@ -35,6 +36,7 @@ from app.workers.queue import JobContext, JobQueue
 log = structlog.get_logger()
 
 DIGEST_TIME = "08:00"
+WEEKDAYS = ("Monday", "Tuesday")  # a weekly send, or one quiet hours moved to the next day
 DIGEST_MAX = 10  # posts with links in one email
 SEARCH_DAYS = 9  # the day before `after`, then a week and a day: always holds a send
 SKIPPED = {"outcome": "skipped"}
@@ -64,24 +66,30 @@ def next_digest_at(
     Mondays (`weekly`), moved to the end of the quiet window [start, end) when 08:00 falls in
     it; a window that wraps midnight and starts by 08:00 ends the next day."""
     tz = zone(tz_name)
-    planned = time.fromisoformat(DIGEST_TIME)
+    offset, at = send_slot(quiet)
     # From the day before: a wrapping window can put yesterday's send after `after`.
     first = after.astimezone(tz).date() - timedelta(days=1)
     for i in range(SEARCH_DAYS):
         day = first + timedelta(days=i)
         if cadence == "weekly" and day.weekday() != 0:
             continue
-        send_day, at = day, planned
-        if quiet is not None:
-            start, end = quiet
-            if (start < end and start <= planned < end) or (start > end and planned < end):
-                at = end
-            elif start > end and start <= planned:
-                send_day, at = day + timedelta(days=1), end
-        found = to_utc(send_day, at.isoformat(), tz)
+        found = to_utc(day + timedelta(days=offset), at.isoformat(), tz)
         if found > after:
             return found
     raise AssertionError("no digest time in the search window")  # unreachable for daily/weekly
+
+
+def send_slot(quiet: tuple[time, time] | None) -> tuple[int, time]:
+    """When a planned 08:00 send goes out: (days after the planned day, local time)."""
+    planned = time.fromisoformat(DIGEST_TIME)
+    if quiet is None:
+        return 0, planned
+    start, end = quiet
+    if (start < end and start <= planned < end) or (start > end and planned < end):
+        return 0, end
+    if start > end and start <= planned:
+        return 1, end
+    return 0, planned
 
 
 def _quiet(brand: Brand) -> tuple[time, time] | None:
@@ -174,6 +182,7 @@ class Digest:
     going_out: list[str]  # the brands with posts in this email
     first_day: str
     cadence: str
+    send_day: str  # weekly: the weekday it arrives, Monday unless quiet hours move it
     send_time: str
     until: str | None  # when the links expire; None without links
     web: str
@@ -189,24 +198,24 @@ def render(d: Digest) -> Email:
         )
     else:
         subject = (
-            "1 post needs a fix before they can go out"
+            "1 post needs a fix before it can go out"
             if d.blocked == 1
             else f"{d.blocked} posts need a fix before they can go out"
         )
     verb = "has" if len(d.going_out) == 1 else "have"
+    preheader = f"{_names(d.going_out)} {verb} posts going out from {d.first_day}." + (
+        " One tap approves each one." if d.cards else " They need a fix first."
+    )
     values = {
         "d": d,
         "subject": subject,
-        "preheader": (
-            f"{_names(d.going_out)} {verb} posts going out from {d.first_day}."
-            " One tap approves each one."
-        ),
+        "preheader": preheader,
         "more": (
-            "1 more needs a fix before they can go out."
+            "1 more needs a fix before it can go out."
             if d.blocked == 1
             else f"{d.blocked} more need a fix before they can go out."
         ),
-        "every": "every day" if d.cadence == "daily" else "every Monday",
+        "every": "every day" if d.cadence == "daily" else f"every {d.send_day}",
         "brand_names": _names(d.brands),
         "review_url": f"{d.web}/review",
         "settings_url": f"{d.web}/settings/notifications",
@@ -234,24 +243,22 @@ async def send(
     the same rows, so a link in a sent email always exists (NFR-R1)."""
     at = now()
     async with AsyncSession(engine, expire_on_commit=False) as db:
-        brands = list(
+        found_brands = list(
             await db.scalars(
                 select(Brand)
-                .where(
-                    Brand.id.in_(brand_ids),
-                    Brand.workspace_id == ctx.workspace_id,
-                    Brand.digest != "off",
-                )
+                .where(Brand.id.in_(brand_ids), Brand.workspace_id == ctx.workspace_id)
                 .order_by(Brand.id)
             )
         )
+        brands = [b for b in found_brands if b.digest != "off"]
         if not brands:
             return SKIPPED
+        # Every brand of the job: rows from an earlier attempt still render after one goes off.
         names = {
             b.id: brand_name(await brand_profile._current(db, ctx.workspace_id, b.id))
-            for b in brands
+            for b in found_brands
         }
-        zones = {b.id: zone(b.timezone) for b in brands}
+        zones = {b.id: zone(b.timezone) for b in found_brands}
         roles = [r.value for r in MATRIX[Permission.edit]]
         recipients = (
             await db.execute(
@@ -267,7 +274,7 @@ async def send(
                 .join(Post.slot)
                 .options(contains_eager(Post.slot))
                 .where(
-                    Post.brand_id.in_(names),
+                    Post.brand_id.in_([b.id for b in brands]),
                     Post.status == "needs_review",
                     CalendarSlot.starts_at > at,
                 )
@@ -281,8 +288,8 @@ async def send(
         if not posts:
             return SKIPPED
         tz = zones[brands[0].id]  # a job's brands share their zone and cadence
-        local_due = due_at.astimezone(tz)
-        emails = 0
+        offset, send_at = send_slot(_quiet(brands[0]))
+        emails = failed = 0
         for user_id, address in recipients:
             await ctx.raise_if_cancelled()
             links = list(
@@ -310,7 +317,8 @@ async def send(
                     )
                     for p in approvable[:DIGEST_MAX]
                 ]
-                db.add_all(links)
+                # In post id order, the order approve_many locks posts in: the FK checks lock them.
+                db.add_all(sorted(links, key=attrgetter("post_id")))
                 await db.commit()
             links.sort(key=_order)
             found = await db.execute(
@@ -324,29 +332,38 @@ async def send(
             starts = [datetime.fromisoformat(link.shown["starts_at"]) for link in links] or [
                 p.slot.starts_at for p in blocked
             ]
-            await email.send(
-                render(
-                    Digest(
-                        to=address,
-                        total=links[0].total if links else len(approvable),
-                        blocked=links[0].blocked if links else len(blocked),
-                        cards=cards,
-                        brands=list(names.values()),
-                        going_out=list(dict.fromkeys(going_out)),
-                        first_day=_day(min(starts).astimezone(tz)),
-                        cadence=brands[0].digest,
-                        send_time=f"{local_due:%H:%M}",
-                        until=_day(links[0].expires_at.astimezone(tz)) if links else None,
-                        web=get_settings().public_web_url,
-                    )
+            message = render(
+                Digest(
+                    to=address,
+                    total=links[0].total if links else len(approvable),
+                    blocked=links[0].blocked if links else len(blocked),
+                    cards=cards,
+                    brands=[names[b.id] for b in brands],
+                    going_out=list(dict.fromkeys(going_out)),
+                    first_day=_day(min(starts).astimezone(tz)),
+                    cadence=brands[0].digest,
+                    send_day=WEEKDAYS[offset],
+                    send_time=f"{send_at:%H:%M}",
+                    until=_day(links[0].expires_at.astimezone(tz)) if links else None,
+                    web=get_settings().public_web_url,
                 )
             )
+            # One address that can't be reached must not cost the others their email: the job
+            # fails after them, and its retry sends only to whoever is still unsent.
+            try:
+                await email.send(message)
+            except EmailError:
+                failed += 1
+                log.warning("digest_send_failed", job_id=str(ctx.job_id), user_id=str(user_id))
+                continue
             sent = now()
             for link in links:
                 link.sent_at = sent
             await db.commit()
             emails += 1
             log.info("digest_sent", job_id=str(ctx.job_id), user_id=str(user_id), posts=len(links))
+    if failed:
+        raise EmailError(f"{failed} digest emails could not be sent")
     return {"outcome": "sent", "emails": emails, "posts": len(approvable), "blocked": len(blocked)}
 
 
@@ -372,7 +389,7 @@ async def _card(
         if asset is not None and media is not None:
             left = int((link.expires_at - now()).total_seconds())
             photo_url = await storage.signed_url(media.key, max(1, min(MAX_EXPIRES_IN, left)))
-            alt = asset.alt_text
+            alt = shown.get("alt_text") or asset.alt_text  # the variant's, as the landing page
     return Card(
         brand=names[brand_id],
         text=shown["text"],
