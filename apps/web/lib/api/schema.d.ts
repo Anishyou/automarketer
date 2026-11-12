@@ -794,6 +794,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/brands/{brand_id}/social-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Social Accounts */
+        get: operations["list_social_accounts_v1_brands__brand_id__social_accounts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/social-accounts/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Connect Social Accounts */
+        post: operations["connect_social_accounts_v1_brands__brand_id__social_accounts_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/social-accounts/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync Social Accounts */
+        post: operations["sync_social_accounts_v1_brands__brand_id__social_accounts_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/storage/{key}": {
         parameters: {
             query?: never;
@@ -1253,6 +1304,20 @@ export interface components {
             label: string;
         };
         Colours: components["schemas"]["Hex"][];
+        /** ConnectIn */
+        ConnectIn: {
+            /**
+             * Return To
+             * @default settings
+             * @enum {string}
+             */
+            return_to: "settings" | "onboarding";
+        };
+        /** ConnectOut */
+        ConnectOut: {
+            /** Url */
+            url: string;
+        };
         /** CrawledIn */
         CrawledIn: {
             /**
@@ -1867,6 +1932,28 @@ export interface components {
             /** Why Now */
             why_now: string;
             cites: components["schemas"]["CitesOut"];
+        };
+        /** SocialAccountOut */
+        SocialAccountOut: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connected" | "disconnected" | "not_connected";
+            /** Handle */
+            handle: string | null;
+            /** Connected At */
+            connected_at: string | null;
+        };
+        /** SocialAccountsOut */
+        SocialAccountsOut: {
+            /** Items */
+            items: components["schemas"]["SocialAccountOut"][];
         };
         /** StrategyIn */
         StrategyIn: {
@@ -3754,6 +3841,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrandClicksOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_social_accounts_v1_brands__brand_id__social_accounts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SocialAccountsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connect_social_accounts_v1_brands__brand_id__social_accounts_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConnectIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_social_accounts_v1_brands__brand_id__social_accounts_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SocialAccountsOut"];
                 };
             };
             /** @description Validation Error */
