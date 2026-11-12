@@ -38,8 +38,8 @@ async def publish_now(
             "This post can't be published now.",
             {"status": post.status},
         )
-    variants = (await db.scalars(select(PostVariant.id).where(PostVariant.post_id == post_id))).all()
-    if not variants:
+    variant = await db.scalar(select(PostVariant.id).where(PostVariant.post_id == post_id).limit(1))
+    if variant is None:
         raise AppError("nothing_to_publish", 409, "The post has nothing to publish.")
     # clock_timestamp, not now(): a concurrent call waited on the lock after its transaction began.
     clock = await db.scalar(select(func.clock_timestamp()))
