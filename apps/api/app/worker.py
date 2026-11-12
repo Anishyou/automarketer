@@ -18,6 +18,7 @@ from app.providers.storage import build_storage
 from app.providers.storage.base import Storage
 from app.services import retention
 from app.workers import scheduler
+from app.workers.handlers import HANDLERS, Handler
 from app.workers.runner import Worker
 
 log = structlog.get_logger()
@@ -43,7 +44,7 @@ async def tick(
     return out
 
 
-async def main() -> None:
+async def main(*, handlers: Mapping[str, Handler] = HANDLERS, tick_interval: float = 30) -> None:
     settings = get_settings()
     configure_logging(settings.log_level)
     init_sentry(settings, "worker")
@@ -52,7 +53,12 @@ async def main() -> None:
     engine = create_async_engine(settings.database_url, pool_pre_ping=True, hide_parameters=True)
     storage = build_storage(settings)
     publishers = build_publishers(settings, storage)
-    worker = Worker(engine, tick=functools.partial(tick, publishers=publishers, storage=storage))
+    worker = Worker(
+        engine,
+        handlers=handlers,
+        tick=functools.partial(tick, publishers=publishers, storage=storage),
+        tick_interval=tick_interval,
+    )
     loop = asyncio.get_running_loop()
     # SIGTERM/SIGINT: finish the in-flight job, claim nothing new, exit 0 (NFR-R3).
     for sig in (signal.SIGTERM, signal.SIGINT):
