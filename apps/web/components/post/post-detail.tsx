@@ -48,14 +48,17 @@ export function BackLink({ href, children }: { href: string; children: React.Rea
   );
 }
 
-// A danger Banner whose Try again stays mounted (loading) until the reload settles. `onRetry`
-// answers whether it worked; a repeat failure mounts the Banner again so it is announced again.
+// A Banner (danger unless told) whose Try again stays mounted (loading) until the reload settles.
+// `onRetry` answers whether it worked; a repeat failure mounts the Banner again so it is announced
+// again.
 export function TryAgainBanner({
+  variant = "danger",
   title,
   description,
   onRetry,
   onRecovered,
 }: {
+  variant?: "danger" | "warning";
   title: string;
   description: string;
   onRetry: () => Promise<boolean>;
@@ -72,7 +75,7 @@ export function TryAgainBanner({
   return (
     <Banner
       key={round}
-      variant="danger"
+      variant={variant}
       title={title}
       description={description}
       action={
@@ -289,7 +292,7 @@ export function PostDetail({
                         rel="noreferrer"
                         className={cn(
                           problemLink,
-                          "inline-flex w-max items-center gap-1 font-semibold",
+                          "inline-flex min-h-11 w-max items-center gap-1 font-semibold lg:min-h-0",
                         )}
                       >
                         {`View on ${platform(l.platform).short}`}
@@ -318,7 +321,7 @@ export function PostDetail({
                         href={e.url}
                         className={cn(
                           problemLink,
-                          "inline-flex w-max items-center gap-1 font-semibold",
+                          "inline-flex min-h-11 w-max items-center gap-1 font-semibold lg:min-h-0",
                         )}
                       >
                         <Download className="size-4" aria-hidden />
@@ -441,7 +444,9 @@ export function PostDetail({
               )
             ) : publish.attempts.length === 0 ? (
               <p className="text-body text-muted-foreground">
-                {`None yet. The first try is ${when(publish.when.at)}.`}
+                {publish.when.label === "Goes out"
+                  ? `None yet. The first try is ${when(publish.when.at)}.`
+                  : "None yet."}
               </p>
             ) : (
               <ul className="flex flex-col gap-2">

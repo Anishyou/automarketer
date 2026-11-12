@@ -66,6 +66,11 @@ describe("FR-H6 post detail mapping", () => {
     expect(when("exported").label).toBe("Exported");
     expect(when("failed")).toEqual({ label: "Was due", at: "2026-10-22T20:00:00Z" });
     expect(when("scheduled").label).toBe("Goes out");
+    // Round 2: a skipped post (main's new status) was due and never goes out.
+    expect(when("skipped" as AttemptsOut["status"])).toEqual({
+      label: "Was due",
+      at: "2026-10-22T20:00:00Z",
+    });
   });
 
   test("live_and_export_links_are_keyed_on_attempts_and_only_http_urls_pass", () => {

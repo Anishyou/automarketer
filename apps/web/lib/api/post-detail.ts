@@ -133,7 +133,8 @@ export function toPublish(a: AttemptsOut, brandId: string): PublishView {
       ? { label: "Went out", at: a.published_at ?? at }
       : a.status === "exported"
         ? { label: "Exported", at: a.published_at ?? at }
-        : a.status === "failed"
+        : // `skipped` (review.skip) comes with main's schema; a skipped post never goes out.
+          a.status === "failed" || (a.status as string) === "skipped"
           ? { label: "Was due", at: a.scheduled_for }
           : { label: "Goes out", at };
   const lastFail = a.items.filter((i) => i.status === "failed" || i.status === "unknown").at(-1);

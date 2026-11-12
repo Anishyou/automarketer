@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useReturnFocus } from "@/components/brand/return-focus";
 import { platform, type Platform } from "@/components/brand/types";
 import { focusHeading, PostDetail, TryAgainBanner } from "@/components/post/post-detail";
 import type { ResultsView } from "@/components/post/types";
@@ -116,7 +117,8 @@ export function ApiPostDetail({ postId }: { postId: string }) {
     queryKey: ["post", postId, "attempts"],
     queryFn: () => getAttempts(postId),
     retry,
-    refetchInterval: () => poll(post.data?.status),
+    // Its own status (the post's): the two polls settle on their own answers.
+    refetchInterval: (q) => poll(q.state.data?.status),
   });
   const [refocus, setRefocus] = React.useState(false);
 
@@ -130,7 +132,8 @@ export function ApiPostDetail({ postId }: { postId: string }) {
         </Button>
       </div>
     );
-  if (post.isError)
+  // A failed refetch keeps the loaded page; only a first load that failed shows the Banner.
+  if (post.isError && !post.data)
     return <Failed onRetry={() => reload([post])} onRecovered={() => setRefocus(true)} />;
   if (!post.data) return <Loading />;
   return (
@@ -169,7 +172,10 @@ function Loaded({
   // useBrandHeader's query, read from the cache (this component re-renders with it) and
   // refetched with the query function that hook gave it.
   const queryClient = useQueryClient();
-  const profileFailed = () => queryClient.getQueryState(["profile", brandId])?.status === "error";
+  const profileFailed = () => {
+    const s = queryClient.getQueryState(["profile", brandId]);
+    return s?.status === "error" && s.data === undefined;
+  };
   const profile = {
     isError: profileFailed(),
     refetch: async () => {
@@ -224,12 +230,16 @@ function Loaded({
   const photos: Record<string, string | null | undefined> = {};
   assetIds.forEach((id, i) => {
     const u = urls[i];
-    photos[id] = u?.data ?? (u?.isError ? null : undefined);
+    // Only a 404 means the photo is gone; any other failure keeps it loading.
+    photos[id] =
+      u?.data ?? (u?.error instanceof ApiError && u.error.status === 404 ? null : undefined);
   });
 
   const [retrying, setRetrying] = React.useState(false);
   const sending = React.useRef(false);
   const [unknown, setUnknown] = React.useState<Platform[] | null>(null);
+  // The dialog opens from state, so it returns focus to Retry itself.
+  const returnFocus = useReturnFocus();
   const send = async (confirm: boolean) => {
     if (sending.current) return;
     sending.current = true;
@@ -263,7 +273,7 @@ function Loaded({
     });
   };
 
-  const failed = profile.isError || zone.isError;
+  const failed = profile.isError || (zone.isError && !zone.data);
   // The page waits for the attempts' first answer; once a read has failed it shows without them.
   const ready = Boolean(zone.data && brand.name && (attempts.data || attempts.failureCount > 0));
   React.useEffect(() => {
@@ -280,7 +290,7 @@ function Loaded({
   const publish = attempts.data ? toPublish(attempts.data, brandId) : null;
   const results: ResultsView | undefined = !live
     ? undefined
-    : metrics.isError || clicks.isError
+    : (metrics.isError && !metrics.data) || (clicks.isError && !clicks.data)
       ? { state: "error", onRetry: () => reload([metrics, clicks]) }
       : metrics.data && clicks.data
         ? toResults(metrics.data, clicks.data)
@@ -295,16 +305,23 @@ function Loaded({
         publish={publish}
         onReloadAttempts={attempts.isError ? () => reload([attempts]) : undefined}
         results={results}
-        onRetry={post.variants.length > 0 ? () => void send(false) : undefined}
+        onRetry={
+          post.variants.length > 0
+            ? () => {
+                returnFocus.remember();
+                void send(false);
+              }
+            : undefined
+        }
         retrying={retrying}
         canPublish={canPublish}
       />
       <AlertDialog open={unknown !== null} onOpenChange={(o) => !o && setUnknown(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>{`Check ${names(shown)} first`}</AlertDialogTitle>
             <AlertDialogDescription>
-              {`We can't tell whether this post went out on ${names(shown)}. Look for it in the ${names(shown)} app. If it's there, don't publish again.`}
+              {`We can't tell whether this post went out on ${names(shown)}. Look for it in the ${names(shown)} app${shown.length > 1 ? "s" : ""}. If it's there, don't publish again.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

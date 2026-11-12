@@ -941,3 +941,135 @@ describe("FR-I7 post clicks", () => {
     expect(within(results()).queryByText("Clicks")).not.toBeInTheDocument();
   });
 });
+
+describe("Round 2 fixes", () => {
+  const failedPost = () => {
+    given(POST, 200, post({ status: "failed" }));
+    given(
+      ATTEMPTS,
+      200,
+      attempts([failedAttempt("instagram", "Boom.")], {
+        status: "failed",
+        published_at: null,
+        failure_reason: "Boom.",
+      }),
+    );
+  };
+  const retryButton = async () => {
+    await loaded();
+    return within(banner("Couldn't publish to")).getByRole("button", { name: "Retry" });
+  };
+  const unknownDialog = async (platforms = ["facebook"]) => {
+    failedPost();
+    routes[NOW_ROUTE] = () => json(409, err("outcome_unknown", "We can't tell.", { platforms }));
+    await mount();
+    const retry = await retryButton();
+    retry.focus();
+    fireEvent.click(retry);
+    return { retry, dialog: await screen.findByRole("alertdialog", {}, SLOW) };
+  };
+
+  test("ac14_the_attempts_keep_polling_on_their_own_status_after_the_post_settles", async () => {
+    failedPost();
+    let sent = false;
+    let attemptsSince = 0;
+    routes[NOW_ROUTE] = () => {
+      sent = true;
+      return json(200, { status: "scheduled", publish_at: STARTS });
+    };
+    // The post read already says published; the attempts read lags one answer behind.
+    routes[POST] = () => json(200, post({ status: sent ? "published" : "failed" }));
+    routes[ATTEMPTS] = () => {
+      if (!sent)
+        return json(
+          200,
+          attempts([failedAttempt("instagram", "Boom.")], {
+            status: "failed",
+            published_at: null,
+            failure_reason: "Boom.",
+          }),
+        );
+      attemptsSince += 1;
+      return attemptsSince === 1
+        ? json(200, attempts([], { status: "scheduled", published_at: null }))
+        : json(200, attempts([attempt("instagram")]));
+    };
+    await mount();
+    fireEvent.click(await retryButton());
+    await waitFor(() => expect(attemptsSince).toBeGreaterThan(0), SLOW);
+    expect(await screen.findByText("Went out", {}, SLOW)).toBeInTheDocument();
+    expect(hrefs()).toContain(IG_URL);
+  });
+
+  test("ac14_cancel_in_the_unknown_outcome_dialog_returns_focus_to_retry", async () => {
+    const { retry, dialog } = await unknownDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(retry), SLOW);
+  });
+
+  test("ac14_escape_in_the_unknown_outcome_dialog_returns_focus_to_retry", async () => {
+    const { retry, dialog } = await unknownDialog();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(retry), SLOW);
+  });
+
+  test("ac14_the_unknown_outcome_dialog_says_apps_for_two_platforms", async () => {
+    const { dialog } = await unknownDialog(["instagram", "facebook"]);
+    expect(
+      within(dialog).getByText(
+        "We can't tell whether this post went out on Instagram and Facebook. Look for it in the Instagram and Facebook apps. If it's there, don't publish again.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("ac16_a_failed_refetch_keeps_the_loaded_post", async () => {
+    failedPost();
+    routes[NOW_ROUTE] = () => json(409, err("post_not_publishable", "x", { status: "failed" }));
+    await mount();
+    const retry = await retryButton();
+    const posts0 = count(POST);
+    given(POST, 403, err("forbidden"));
+    fireEvent.click(retry);
+    expect(await screen.findByText("This post changed", {}, SLOW)).toBeInTheDocument();
+    await waitFor(() => expect(count(POST)).toBeGreaterThan(posts0), SLOW);
+    await tick(300);
+    expect(screen.queryByText("Couldn't load this post")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Post for Fri 23 Oct");
+    expect(main().getAllByRole("tab")).toHaveLength(2);
+  });
+
+  test("ac12_a_photo_url_that_fails_for_another_reason_is_not_shown_as_no_photo", async () => {
+    routes["GET /v1/assets/a1/url"] = () => json(403, err("forbidden"));
+    await mount();
+    await loaded();
+    await waitFor(() => expect(count("GET /v1/assets/a1/url")).toBeGreaterThan(0), SLOW);
+    await tick(300);
+    expect(main().queryByText("No photo")).not.toBeInTheDocument();
+  });
+
+  test("ac12_a_deleted_photo_404_is_shown_as_no_photo", async () => {
+    routes["GET /v1/assets/a1/url"] = () => json(404, err("asset_not_found"));
+    await mount();
+    await loaded();
+    expect(await main().findByText("No photo", {}, SLOW)).toBeInTheDocument();
+  });
+
+  test("ac12_stacked_live_and_export_links_are_44px_tall_below_lg", async () => {
+    await mount();
+    await loaded();
+    const links = [IG_URL, FB_URL].map((u) => document.querySelector(`main a[href="${u}"]`)!);
+    for (const l of links) expect(l).toHaveClass("min-h-11", "lg:min-h-0");
+  });
+
+  test("ac12_a_skipped_post_was_due_and_promises_no_first_try", async () => {
+    given(POST, 200, post({ status: "skipped" }));
+    given(ATTEMPTS, 200, attempts([], { status: "skipped", publish_at: null, published_at: null }));
+    await mount();
+    const m = await loaded();
+    expect(await m.findByText("Was due", {}, SLOW)).toBeInTheDocument();
+    expect(within(section("Publish attempts")).getByText("None yet.")).toBeInTheDocument();
+    expect(m.queryByText(/The first try is/)).not.toBeInTheDocument();
+  });
+});
