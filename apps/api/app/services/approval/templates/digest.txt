@@ -1,0 +1,28 @@
+AutoMarketer
+
+Hi,
+
+{{ subject }}
+
+{% if d.cards %}Approve and a post goes out exactly as you see it here. Skip and it won't go out.
+
+{% endif %}{% for c in d.cards %}{{ c.brand }}
+{{ c.text }}
+{% if c.hashtags %}{% for h in c.hashtags %}#{{ h }}{% if not loop.last %} {% endif %}{% endfor %}
+{% endif %}Goes out: {{ c.goes_out }}
+Where: {{ c.where }}
+Approve: {{ c.approve_url }}
+Skip: {{ c.skip_url }}
+
+{% endfor %}{% if d.total > max_shown %}Showing the first {{ max_shown }}. The rest are waiting in AutoMarketer.
+
+{% endif %}{% if d.total and d.blocked %}{{ more }}
+{{ review_url }}
+
+{% endif %}Review them all in AutoMarketer: {{ review_url }}
+
+--
+You get this email because you approve posts for {{ brand_names }}. It comes {{ every }} at {{ d.send_time }}.
+{% if d.until %}Each Approve and Skip link works once, until {{ d.until }}.
+{% endif %}Manage notifications: {{ settings_url }}
+Sent by AutoMarketer to {{ d.to }}

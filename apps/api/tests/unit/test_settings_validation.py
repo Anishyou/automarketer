@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from app.core.settings import Settings, get_settings
+from tests.helpers import real_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 ENV_VARS = (
@@ -33,6 +34,7 @@ ENV_VARS = (
     "SMTP_PORT",
     "SMTP_USERNAME",
     "SMTP_PASSWORD",
+    "APPROVAL_LINK_KEY",
 )
 
 
@@ -117,6 +119,7 @@ class TestFR_L1:
 
 
 SECRET = "sk-secret-value"  # noqa: S105
+LINK_KEY = "approval-link-key-" + "x" * 32
 
 
 class TestFR_L1_Providers:
@@ -161,6 +164,7 @@ class TestFR_L1_Providers:
         monkeypatch.setenv("OPENAI_API_KEY", SECRET)
         monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
         monkeypatch.setenv("EMAIL_FROM", "hello@example.com")
+        monkeypatch.setenv("APPROVAL_LINK_KEY", LINK_KEY)
         s: Any = get_settings()
         assert s.providers == "real"
         assert s.openai_api_key is not None
@@ -295,3 +299,44 @@ class TestFR_N1:
         with pytest.raises(config_error()) as exc:
             get_settings()
         assert "PUBLIC_WEB_URL" in str(exc.value)
+
+
+class TestFR_G7_Settings:
+    def real_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("PROVIDERS", "real")
+        monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+        monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+        monkeypatch.setenv("EMAIL_FROM", "hello@example.com")
+
+    @pytest.mark.parametrize("key", [None, "k" * 31], ids=["unset", "31_characters"])
+    def test_fr_g7_19_real_needs_an_approval_link_key_of_32_characters(
+        self, monkeypatch: pytest.MonkeyPatch, key: str | None
+    ) -> None:
+        self.real_env(monkeypatch)
+        if key is not None:
+            monkeypatch.setenv("APPROVAL_LINK_KEY", key)
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        lines = [line.strip() for line in str(exc.value).splitlines()]
+        assert any(line.startswith("APPROVAL_LINK_KEY:") for line in lines), lines
+        assert "k" * 31 not in str(exc.value)
+
+    def test_fr_g7_19_real_with_a_32_character_key_loads(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.real_env(monkeypatch)
+        monkeypatch.setenv("APPROVAL_LINK_KEY", "k" * 32)
+        s: Any = get_settings()
+        assert s.approval_link_key.get_secret_value() == "k" * 32
+        assert "k" * 32 not in repr(s)
+
+    def test_fr_g7_19_fake_without_the_key_loads(self) -> None:
+        s: Any = get_settings()
+        assert s.providers == "fake"
+        assert s.approval_link_key is None
+
+    def test_fr_g7_19_real_settings_helper_builds_valid_real_settings(self) -> None:
+        s: Any = real_settings()
+        assert s.providers == "real"
+        assert len(s.approval_link_key.get_secret_value()) >= 32
+        assert "APPROVAL_LINK_KEY" in ENV_VARS

@@ -1,9 +1,11 @@
 """POST /v1/workspaces/{workspace_id}/brands: a brand from a website URL (FR-B1), and
-/brands/manual: a brand without one (FR-B7). PATCH /v1/brands/{brand_id}: its time zone (FR-H7)
-and the country and region whose holidays its calendar uses (FR-D6)."""
+/brands/manual: a brand without one (FR-B7). PATCH /v1/brands/{brand_id}: its time zone (FR-H7),
+the country and region whose holidays its calendar uses (FR-D6), and its approval email's cadence
+and quiet hours (FR-G6)."""
 
 import uuid
-from typing import Annotated, Self
+from datetime import time
+from typing import Annotated, Self, cast
 
 import holidays
 from dateutil.zoneinfo import get_zonefile_instance
@@ -23,6 +25,7 @@ from app.api.brand_profile import BrandAccess, brand_access
 from app.api.deps import Db, authorize
 from app.api.validation import CONTROL, TEXT_CONTROL, refuse
 from app.core.permissions import Permission
+from app.domain.brands import Digest
 from app.services import brands
 
 router = APIRouter(
@@ -75,13 +78,33 @@ def _holiday_country(code: str) -> str:
     return code
 
 
+HHMM = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+
+
+class QuietHours(BaseModel):
+    """Brand-local [start, end); end before start wraps past midnight."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: HHMM
+    end: HHMM
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.start == self.end:
+            raise ValueError("start and end must differ")
+        return self
+
+
 class BrandSettingsIn(BaseModel):
     """Every key is optional. country and region are set together: country alone clears the
-    region, and country null clears both."""
+    region, and country null clears both. quiet_hours null clears them."""
 
     model_config = ConfigDict(extra="forbid")
 
     timezone: Annotated[str, AfterValidator(_zone_name)] | SkipJsonSchema[None] = None
+    digest: Digest | SkipJsonSchema[None] = None
+    quiet_hours: QuietHours | None = None
     country: (
         Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$"), AfterValidator(_holiday_country)]
         | None
@@ -92,6 +115,8 @@ class BrandSettingsIn(BaseModel):
     def _check(self) -> Self:
         if "timezone" in self.model_fields_set and self.timezone is None:
             raise ValueError("timezone must not be null")
+        if "digest" in self.model_fields_set and self.digest is None:
+            raise ValueError("digest must not be null")
         if "region" in self.model_fields_set and "country" not in self.model_fields_set:
             raise ValueError("region needs country")
         regions = holidays.list_supported_countries().get(self.country or "", [])
@@ -106,6 +131,8 @@ class BrandOut(BaseModel):
     timezone: str
     country: str | None
     region: str | None
+    digest: Digest
+    quiet_hours: QuietHours | None
 
 
 class BrandCreatedOut(BaseModel):
@@ -134,5 +161,20 @@ async def update_brand(
     changes = body.model_dump(exclude_unset=True)
     if "country" in changes:
         changes.setdefault("region", None)
+    if "quiet_hours" in changes:
+        quiet = changes.pop("quiet_hours")
+        changes["quiet_start"] = time.fromisoformat(quiet["start"]) if quiet else None
+        changes["quiet_end"] = time.fromisoformat(quiet["end"]) if quiet else None
     brand = await brands.update_settings(db, member.workspace_id, brand_id, changes)
-    return BrandOut.model_validate(brand, from_attributes=True)
+    start, end = brand.quiet_start, brand.quiet_end
+    return BrandOut(
+        id=brand.id,
+        website_url=brand.website_url,
+        timezone=brand.timezone,
+        country=brand.country,
+        region=brand.region,
+        digest=cast(Digest, brand.digest),
+        quiet_hours=None
+        if start is None or end is None
+        else QuietHours(start=f"{start:%H:%M}", end=f"{end:%H:%M}"),
+    )

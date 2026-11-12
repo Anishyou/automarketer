@@ -1,6 +1,7 @@
 """Brand creation: a brand from a website URL and the crawl job that reads it (FR-B1), a brand
 without a website and the manual_profile job that drafts its profile (FR-B7), and the re-crawl
-that refreshes a profile (FR-B5), and the brand's time zone, country and region (FR-H7, FR-D6)."""
+that refreshes a profile (FR-B5), and the brand's time zone, country and region (FR-H7, FR-D6)
+and approval email settings (FR-G6)."""
 
 import uuid
 from typing import Any
@@ -51,16 +52,20 @@ async def create_manual(
 async def update_settings(
     db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, changes: dict[str, Any]
 ) -> Brand:
-    """Sets the brand's timezone, country and region from `changes` (validated by the router)."""
-    brand = (
-        await db.scalars(
-            select(Brand)
-            .where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
-            .with_for_update()
-        )
-    ).one()
+    """Sets the brand's timezone, country, region, digest and quiet hours from `changes`
+    (validated by the router). A change to when the digest goes out makes the scheduler compute
+    its next send again."""
+    brand = await db.scalar(
+        select(Brand)
+        .where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
+        .with_for_update()
+    )
+    if brand is None:  # deleted after authorize
+        raise AppError("brand_not_found", 404, "Brand not found")
     for name, value in changes.items():
         setattr(brand, name, value)
+    if changes.keys() & {"digest", "quiet_start", "quiet_end", "timezone"}:
+        brand.digest_due_at = None
     await db.commit()
     return brand
 

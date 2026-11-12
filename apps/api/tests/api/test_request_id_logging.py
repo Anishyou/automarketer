@@ -107,3 +107,45 @@ class TestFR_N1_Logs:
         assert TOKEN not in out.out + out.err
         errors = [line for line in log_lines(out.out) if line.get("event") == "unhandled_error"]
         assert [line["path"] for line in errors] == ["/v1/photo-requests/{token}"]
+
+
+LINK_TOKEN = "0190a1b2c3d47e5f8a9b0c1d2e3f4a5b.a.c2VjcmV0LWFwcHJvdmFsLXNpZ25hdHVyZQ"  # noqa: S105
+
+
+class TestFR_G7_Logs:
+    def test_fr_g7_11_uvicorn_access_log_never_prints_the_token(
+        self, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        make_app()
+        caplog.set_level(logging.INFO)
+        for path in (f"/v1/approval-links/{LINK_TOKEN}", f"/v1/approval-links/{LINK_TOKEN}/undo"):
+            logging.getLogger("uvicorn.access").info(
+                '%s - "%s %s HTTP/%s" %d', "1.2.3.4:5", "POST", path, "1.1", 200
+            )
+        out = capsys.readouterr()
+        assert LINK_TOKEN not in caplog.text + out.out + out.err
+        assert "approval-links" not in out.out + out.err  # the record prints nothing at all
+
+    async def test_fr_g7_11_request_and_error_logs_redact_the_token_and_keep_undo(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        async def boom(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("down")
+
+        links = importlib.import_module("app.services.approval.links")
+        router = importlib.import_module("app.api.approval_links")
+        for name in ("tap", "undo"):
+            monkeypatch.setattr(links, name, boom)
+            monkeypatch.setattr(router, name, boom, raising=False)
+        async with client_for(make_app(), raise_app_exceptions=False) as c:
+            tapped = await c.post(f"/v1/approval-links/{LINK_TOKEN}", json={})
+            undone = await c.post(f"/v1/approval-links/{LINK_TOKEN}/undo")
+        assert (tapped.status_code, undone.status_code) == (500, 500)
+        out = capsys.readouterr()
+        assert LINK_TOKEN not in out.out + out.err
+        lines = log_lines(out.out)
+        want = ["/v1/approval-links/{token}", "/v1/approval-links/{token}/undo"]
+        errors = [line["path"] for line in lines if line.get("event") == "unhandled_error"]
+        finished = [line["path"] for line in lines if line.get("event") == "request_finished"]
+        assert errors == want
+        assert finished == want

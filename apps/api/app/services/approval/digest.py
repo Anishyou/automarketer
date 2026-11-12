@@ -1,0 +1,421 @@
+"""The approval digest (FR-G6): when a brand's email is due (`next_digest_at`, daily or on
+Mondays at 08:00 brand-local, held past quiet hours), the scheduler tick's step that enqueues the
+`digest` jobs (`schedule`), and the job itself (`send`): one email per member who may approve,
+each post with its one-tap Approve and Skip links (FR-G7)."""
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from operator import attrgetter
+from pathlib import Path
+from typing import Any
+
+import structlog
+from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.orm import contains_eager
+
+from app.core.permissions import MATRIX, Permission
+from app.core.settings import get_settings
+from app.domain.accounts import Membership, User
+from app.domain.approvals import ApprovalLink
+from app.domain.assets import Asset
+from app.domain.brands import Brand
+from app.domain.calendar import CalendarSlot
+from app.domain.posts import Post, PostVariant
+from app.providers.email.base import Email, EmailError, EmailProvider
+from app.providers.storage.base import MAX_EXPIRES_IN, Storage
+from app.services import brand_profile, publishing, review
+from app.services.approval.links import LIFETIME, brand_name, shown_of, url
+from app.services.publishing import CLAIM_LIMIT
+from app.services.strategy.calendar import to_utc, zone
+from app.workers.queue import JobContext, JobQueue
+
+log = structlog.get_logger()
+
+DIGEST_TIME = "08:00"
+WEEKDAYS = ("Monday", "Tuesday")  # a weekly send, or one quiet hours moved to the next day
+DIGEST_MAX = 10  # posts with links in one email
+SEARCH_DAYS = 9  # the day before `after`, then a week and a day: always holds a send
+SKIPPED = {"outcome": "skipped"}
+PLATFORM_NAMES = {
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+    "gbp": "Google Business",
+    "linkedin": "LinkedIn",
+}
+TEMPLATES = Environment(
+    loader=FileSystemLoader(Path(__file__).with_name("templates")),
+    autoescape=select_autoescape(["html"]),
+    undefined=StrictUndefined,
+    keep_trailing_newline=True,
+)
+
+
+def now() -> datetime:
+    """The current time; tests replace it."""
+    return datetime.now(UTC)
+
+
+def next_digest_at(
+    after: datetime, cadence: str, tz_name: str, quiet: tuple[time, time] | None
+) -> datetime:
+    """The first send strictly after `after`: 08:00 brand-local every day (`daily`) or on
+    Mondays (`weekly`), moved to the end of the quiet window [start, end) when 08:00 falls in
+    it; a window that wraps midnight and starts by 08:00 ends the next day."""
+    tz = zone(tz_name)
+    offset, at = send_slot(quiet)
+    # From the day before: a wrapping window can put yesterday's send after `after`.
+    first = after.astimezone(tz).date() - timedelta(days=1)
+    for i in range(SEARCH_DAYS):
+        day = first + timedelta(days=i)
+        if cadence == "weekly" and day.weekday() != 0:
+            continue
+        found = to_utc(day + timedelta(days=offset), at.isoformat(), tz)
+        if found > after:
+            return found
+    raise AssertionError("no digest time in the search window")  # unreachable for daily/weekly
+
+
+def send_slot(quiet: tuple[time, time] | None) -> tuple[int, time]:
+    """When a planned 08:00 send goes out: (days after the planned day, local time)."""
+    planned = time.fromisoformat(DIGEST_TIME)
+    if quiet is None:
+        return 0, planned
+    start, end = quiet
+    if (start < end and start <= planned < end) or (start > end and planned < end):
+        return 0, end
+    if start > end and start <= planned:
+        return 1, end
+    return 0, planned
+
+
+def _quiet(brand: Brand) -> tuple[time, time] | None:
+    if brand.quiet_start is None or brand.quiet_end is None:
+        return None
+    return brand.quiet_start, brand.quiet_end
+
+
+async def schedule(engine: AsyncEngine) -> int:
+    """The tick's digest step: due times for brands without one, then each due brand moves to
+    its next send (missed periods are not sent twice); due brands with a future post waiting for
+    review get one `digest` job per (workspace, cadence, zone, due time). Returns the jobs."""
+    at = now()
+    async with AsyncSession(engine) as s, s.begin():
+        fresh = await s.scalars(
+            select(Brand)
+            .where(Brand.digest != "off", Brand.digest_due_at.is_(None))
+            .order_by(Brand.id)
+            .limit(CLAIM_LIMIT)
+            .with_for_update(skip_locked=True)
+        )
+        for brand in fresh:
+            brand.digest_due_at = next_digest_at(at, brand.digest, brand.timezone, _quiet(brand))
+        due = list(
+            await s.scalars(
+                select(Brand)
+                .where(Brand.digest != "off", Brand.digest_due_at <= at)
+                .order_by(Brand.digest_due_at, Brand.id)
+                .limit(CLAIM_LIMIT)
+                .with_for_update(skip_locked=True)
+            )
+        )
+        waiting = set(
+            await s.scalars(
+                select(Post.brand_id)
+                .join(CalendarSlot, CalendarSlot.id == Post.slot_id)
+                .where(
+                    Post.brand_id.in_([b.id for b in due]),
+                    Post.status == "needs_review",
+                    CalendarSlot.starts_at > at,
+                )
+                .distinct()
+            )
+        )
+        groups: dict[tuple[uuid.UUID, str, str, datetime], list[str]] = {}
+        for brand in due:
+            was = brand.digest_due_at
+            assert was is not None
+            brand.digest_due_at = next_digest_at(at, brand.digest, brand.timezone, _quiet(brand))
+            if brand.id in waiting:
+                key = (brand.workspace_id, brand.digest, brand.timezone, was)
+                groups.setdefault(key, []).append(str(brand.id))
+        for (workspace_id, _, _, was), ids in groups.items():
+            brand_ids, due_at = sorted(ids), was.isoformat()
+            await JobQueue.enqueue(
+                s,
+                workspace_id=workspace_id,
+                type="digest",
+                payload={"brand_ids": brand_ids, "due_at": due_at},
+                dedupe_key=f"digest:{brand_ids[0]}:{due_at}",
+                max_attempts=3,  # email failures are transient
+            )
+        return len(groups)
+
+
+@dataclass(frozen=True)
+class Card:
+    """One post in the email, with its links."""
+
+    brand: str
+    text: str
+    hashtags: list[str]
+    goes_out: str
+    where: str
+    photo_url: str | None
+    photo_alt: str
+    approve_url: str
+    skip_url: str
+
+
+@dataclass(frozen=True)
+class Digest:
+    """Everything one email says; `render` turns it into the email."""
+
+    to: str
+    total: int  # posts that can be approved
+    blocked: int  # posts that need a fix first
+    cards: list[Card]
+    brands: list[str]  # the job's brands, for the footer
+    going_out: list[str]  # the brands with posts in this email
+    first_day: str
+    cadence: str
+    send_day: str  # weekly: the weekday it arrives, Monday unless quiet hours move it
+    send_time: str
+    until: str | None  # when the links expire; None without links
+    web: str
+
+
+def render(d: Digest) -> Email:
+    """The email: an HTML part and a plain-text part with the same copy and links."""
+    if d.total:
+        subject = (
+            "1 post is ready for your OK"
+            if d.total == 1
+            else f"{d.total} posts are ready for your OK"
+        )
+    else:
+        subject = (
+            "1 post needs a fix before it can go out"
+            if d.blocked == 1
+            else f"{d.blocked} posts need a fix before they can go out"
+        )
+    verb = "has" if len(d.going_out) == 1 else "have"
+    preheader = f"{_names(d.going_out)} {verb} posts going out from {d.first_day}." + (
+        " One tap approves each one." if d.cards else " They need a fix first."
+    )
+    values = {
+        "d": d,
+        "subject": subject,
+        "preheader": preheader,
+        "more": (
+            "1 more needs a fix before it can go out."
+            if d.blocked == 1
+            else f"{d.blocked} more need a fix before they can go out."
+        ),
+        "every": "every day" if d.cadence == "daily" else f"every {d.send_day}",
+        "brand_names": _names(d.brands),
+        "review_url": f"{d.web}/review",
+        "settings_url": f"{d.web}/settings/notifications",
+        "max_shown": DIGEST_MAX,
+    }
+    return Email(
+        to=d.to,
+        subject=subject,
+        text=TEMPLATES.get_template("digest.txt").render(values),
+        html=TEMPLATES.get_template("digest.html").render(values),
+    )
+
+
+async def send(
+    engine: AsyncEngine,
+    email: EmailProvider,
+    storage: Storage,
+    *,
+    ctx: JobContext,
+    brand_ids: Sequence[uuid.UUID],
+    due_at: datetime,
+) -> dict[str, Any]:
+    """The digest job. Per recipient: link rows first (committed), then the email rendered only
+    from them, then sent_at; a retry skips recipients already sent and resends the others with
+    the same rows, so a link in a sent email always exists (NFR-R1)."""
+    at = now()
+    async with AsyncSession(engine, expire_on_commit=False) as db:
+        found_brands = list(
+            await db.scalars(
+                select(Brand)
+                .where(Brand.id.in_(brand_ids), Brand.workspace_id == ctx.workspace_id)
+                .order_by(Brand.id)
+            )
+        )
+        brands = [b for b in found_brands if b.digest != "off"]
+        if not brands:
+            return SKIPPED
+        # Every brand of the job: rows from an earlier attempt still render after one goes off.
+        names = {
+            b.id: brand_name(await brand_profile._current(db, ctx.workspace_id, b.id))
+            for b in found_brands
+        }
+        zones = {b.id: zone(b.timezone) for b in found_brands}
+        roles = [r.value for r in MATRIX[Permission.edit]]
+        recipients = (
+            await db.execute(
+                select(User.id, User.email)
+                .join(Membership, Membership.user_id == User.id)
+                .where(Membership.workspace_id == ctx.workspace_id, Membership.role.in_(roles))
+                .order_by(User.email)
+            )
+        ).all()
+        posts = list(
+            await db.scalars(
+                select(Post)
+                .join(Post.slot)
+                .options(contains_eager(Post.slot))
+                .where(
+                    Post.brand_id.in_([b.id for b in brands]),
+                    Post.status == "needs_review",
+                    CalendarSlot.starts_at > at,
+                )
+                .order_by(CalendarSlot.starts_at, Post.id)
+            )
+        )
+        approvable: list[Post] = []
+        blocked: list[Post] = []
+        for post in posts:
+            (blocked if await review._blocks(db, post) else approvable).append(post)
+        if not posts:
+            return SKIPPED
+        tz = zones[brands[0].id]  # a job's brands share their zone and cadence
+        offset, send_at = send_slot(_quiet(brands[0]))
+        emails = failed = 0
+        for user_id, address in recipients:
+            await ctx.raise_if_cancelled()
+            links = list(
+                await db.scalars(
+                    select(ApprovalLink).where(
+                        ApprovalLink.job_id == ctx.job_id, ApprovalLink.user_id == user_id
+                    )
+                )
+            )
+            if any(link.sent_at is not None for link in links):
+                continue
+            if not links and approvable:
+                expires_at = now() + LIFETIME
+                links = [
+                    ApprovalLink(
+                        workspace_id=ctx.workspace_id,
+                        post_id=p.id,
+                        user_id=user_id,
+                        job_id=ctx.job_id,
+                        post_version=p.version,
+                        shown=shown_of(p),
+                        total=len(approvable),
+                        blocked=len(blocked),
+                        expires_at=expires_at,
+                    )
+                    for p in approvable[:DIGEST_MAX]
+                ]
+                # In post id order, the order approve_many locks posts in: the FK checks lock them.
+                db.add_all(sorted(links, key=attrgetter("post_id")))
+                await db.commit()
+            links.sort(key=_order)
+            found = await db.execute(
+                select(Post.id, Post.brand_id).where(Post.id.in_([link.post_id for link in links]))
+            )
+            brand_of = {post_id: brand_id for post_id, brand_id in found}
+            cards = [await _card(db, storage, link, names, zones, brand_of) for link in links]
+            going_out = [names[brand_of[link.post_id]] for link in links] or [
+                names[p.brand_id] for p in blocked
+            ]
+            starts = [datetime.fromisoformat(link.shown["starts_at"]) for link in links] or [
+                p.slot.starts_at for p in blocked
+            ]
+            message = render(
+                Digest(
+                    to=address,
+                    total=links[0].total if links else len(approvable),
+                    blocked=links[0].blocked if links else len(blocked),
+                    cards=cards,
+                    brands=[names[b.id] for b in brands],
+                    going_out=list(dict.fromkeys(going_out)),
+                    first_day=_day(min(starts).astimezone(tz)),
+                    cadence=brands[0].digest,
+                    send_day=WEEKDAYS[offset],
+                    send_time=f"{send_at:%H:%M}",
+                    until=_day(links[0].expires_at.astimezone(tz)) if links else None,
+                    web=get_settings().public_web_url,
+                )
+            )
+            # One address that can't be reached must not cost the others their email: the job
+            # fails after them, and its retry sends only to whoever is still unsent.
+            try:
+                await email.send(message)
+            except EmailError:
+                failed += 1
+                log.warning("digest_send_failed", job_id=str(ctx.job_id), user_id=str(user_id))
+                continue
+            sent = now()
+            for link in links:
+                link.sent_at = sent
+            await db.commit()
+            emails += 1
+            log.info("digest_sent", job_id=str(ctx.job_id), user_id=str(user_id), posts=len(links))
+    if failed:
+        raise EmailError(f"{failed} digest emails could not be sent")
+    return {"outcome": "sent", "emails": emails, "posts": len(approvable), "blocked": len(blocked)}
+
+
+async def _card(
+    db: AsyncSession,
+    storage: Storage,
+    link: ApprovalLink,
+    names: dict[uuid.UUID, str],
+    zones: dict[uuid.UUID, tzinfo],
+    brand_of: dict[uuid.UUID, uuid.UUID],
+) -> Card:
+    """A post as the link's row recorded it, with an image URL that works as long as the link."""
+    shown, brand_id = link.shown, brand_of[link.post_id]
+    photo_url, alt = None, ""
+    if shown["asset_id"] is not None:
+        asset = await db.scalar(
+            select(Asset).where(
+                Asset.id == uuid.UUID(shown["asset_id"]), Asset.deleted_at.is_(None)
+            )
+        )
+        variant = PostVariant(asset_id=asset.id, platform=shown["platforms"][0]) if asset else None
+        media = await publishing._media(db, variant) if variant is not None else None
+        if asset is not None and media is not None:
+            left = int((link.expires_at - now()).total_seconds())
+            photo_url = await storage.signed_url(media.key, max(1, min(MAX_EXPIRES_IN, left)))
+            alt = shown.get("alt_text") or asset.alt_text  # the variant's, as the landing page
+    return Card(
+        brand=names[brand_id],
+        text=shown["text"],
+        hashtags=shown["hashtags"],
+        goes_out=_when(datetime.fromisoformat(shown["starts_at"]).astimezone(zones[brand_id])),
+        where=", ".join(PLATFORM_NAMES.get(p, p) for p in shown["platforms"]),
+        photo_url=photo_url,
+        photo_alt=alt,
+        approve_url=url(link, "approve"),
+        skip_url=url(link, "skip"),
+    )
+
+
+def _order(link: ApprovalLink) -> tuple[datetime, uuid.UUID]:
+    """The email's order, which is the posts' (starts_at, id)."""
+    return datetime.fromisoformat(link.shown["starts_at"]), link.post_id
+
+
+def _names(names: Sequence[str]) -> str:
+    """ "A", "A and B", "A, B and C"."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _day(at: datetime | date) -> str:
+    return f"{at:%a} {at.day} {at:%b}"  # EEE d MMM
+
+
+def _when(at: datetime) -> str:
+    return f"{_day(at)}, {at:%H:%M}"  # EEE d MMM, HH:mm

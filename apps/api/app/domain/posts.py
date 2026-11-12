@@ -30,6 +30,7 @@ PostStatus = Literal[
     "published",
     "exported",  # every variant done, at least one as an export ZIP left to post by hand
     "failed",
+    "skipped",  # declined from the approval email (FR-G7): this version won't go out
 ]
 VisualSource = Literal["owner", "uploaded", "crawled", "generated", "none"]
 

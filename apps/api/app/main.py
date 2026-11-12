@@ -8,6 +8,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
 
 from app.api import (
+    approval_links,
     assets,
     auth,
     brand_profile,
@@ -100,6 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(publishing.router)
     app.include_router(photo_requests.brand_router)
     app.include_router(photo_requests.router)
+    app.include_router(approval_links.router)
     if settings.storage_backend == "local":
         app.include_router(storage.router)
     return app

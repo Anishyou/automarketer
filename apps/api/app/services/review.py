@@ -43,7 +43,7 @@ ALT_MAX = 250
 # A check retries infrastructure errors (a moderation outage becomes a moderation_failed flag,
 # which retry clears); a regeneration's provider failures are not retryable.
 ATTEMPTS = {"review_check": 3, "post_regeneration": 1}
-UNDOABLE = {"approved": "approve", "scheduled": "approve", "rejected": "reject"}
+UNDOABLE = {"approved": "approve", "scheduled": "approve", "rejected": "reject", "skipped": "skip"}
 EDIT_FIELDS = ("text", "hashtags", "first_comment", "alt_text", "asset_id")
 RECHECK = ReviewFlag(level="block", code=gate.RECHECK_PENDING, message=gate.RECHECK_MESSAGE)
 SKIPPED = {"outcome": "skipped"}
@@ -121,13 +121,39 @@ async def queue(
 
 
 async def approve(
-    db: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, post_id: uuid.UUID, version: int
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    post_id: uuid.UUID,
+    version: int,
+    *,
+    channel: str = "app",
 ) -> Post:
     """FR-G1, FR-G4: approves a post without blocks. It schedules nothing: job 029 picks it up."""
     post = await _lock(db, workspace_id, post_id)
-    await _approve(db, post, user_id, version)
+    await _approve(db, post, user_id, version, channel=channel)
     await db.commit()
-    log.info("post_approved", post_id=str(post_id), version=post.version)
+    log.info("post_approved", post_id=str(post_id), version=post.version, channel=channel)
+    return post
+
+
+async def skip(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    post_id: uuid.UUID,
+    version: int,
+    *,
+    channel: str,
+) -> Post:
+    """FR-G7: this version won't go out. Block flags do not stop a skip."""
+    post = await _lock(db, workspace_id, post_id)
+    _check_open(post, version)
+    post.status = "skipped"
+    post.pending_job_id = None
+    _event(db, post, "skip", user_id, channel=channel)
+    await db.commit()
+    log.info("post_skipped", post_id=str(post_id), version=post.version, channel=channel)
     return post
 
 
@@ -238,9 +264,15 @@ async def edit(
 
 
 async def undo(
-    db: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID, post_id: uuid.UUID
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    post_id: uuid.UUID,
+    *,
+    channel: str = "app",
 ) -> tuple[Post, Job | None]:
-    """Takes an approve or reject back within 10 minutes; a pending regeneration then skips."""
+    """Takes an approve, reject or skip back within 10 minutes; a pending regeneration then
+    skips."""
     post = await _lock(db, workspace_id, post_id)
     latest = await db.scalar(
         select(ReviewEvent)
@@ -257,7 +289,7 @@ async def undo(
             "undo_unavailable", 409, "This can no longer be undone.", {"status": post.status}
         )
     post.status = "needs_review"
-    _event(db, post, "undo", user_id)
+    _event(db, post, "undo", user_id, channel=channel)
     job = await _settle(db, post)
     await db.commit()
     log.info("post_undone", post_id=str(post_id), version=post.version)
@@ -454,7 +486,9 @@ def _check_open(post: Post, version: int) -> None:
         )
 
 
-async def _approve(db: AsyncSession, post: Post, user_id: uuid.UUID, version: int) -> None:
+async def _approve(
+    db: AsyncSession, post: Post, user_id: uuid.UUID, version: int, *, channel: str = "app"
+) -> None:
     _check_open(post, version)
     if blocked := await _blocks(db, post):
         raise AppError(
@@ -462,7 +496,7 @@ async def _approve(db: AsyncSession, post: Post, user_id: uuid.UUID, version: in
         )
     post.status = "approved"
     post.pending_job_id = None
-    _event(db, post, "approve", user_id)
+    _event(db, post, "approve", user_id, channel=channel)
 
 
 async def _blocks(db: AsyncSession, post: Post) -> list[str]:
@@ -480,7 +514,13 @@ async def _blocks(db: AsyncSession, post: Post) -> list[str]:
 
 
 def _event(
-    db: AsyncSession, post: Post, kind: str, actor_id: uuid.UUID | None, **values: Any
+    db: AsyncSession,
+    post: Post,
+    kind: str,
+    actor_id: uuid.UUID | None,
+    *,
+    channel: str = "app",
+    **values: Any,
 ) -> None:
     post.version += 1
     db.add(
@@ -490,6 +530,7 @@ def _event(
             actor_id=actor_id,
             kind=kind,
             version=post.version,
+            channel=channel,
             **values,
         )
     )

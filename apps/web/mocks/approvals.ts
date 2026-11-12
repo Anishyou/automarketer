@@ -12,6 +12,8 @@ export type ApprovalTokenFixture = {
   changedBy?: string;
   // already-approved and used: when the earlier decision happened; expired: when the link ended.
   at?: string;
+  // used: the decision that used the link.
+  decision?: "approve" | "skip";
 };
 
 export const digest = {
@@ -54,6 +56,7 @@ export const approvalTokens: ApprovalTokenFixture[] = [
     token: "pulse-fri-used",
     postId: "post-pulse-fri",
     state: "used",
+    decision: "approve",
     at: "2026-10-21T07:40:00Z",
   },
   {

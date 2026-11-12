@@ -42,6 +42,8 @@ variables.
 Email env (photo requests): `PUBLIC_WEB_URL` (default `http://localhost:5111`, an exact origin; the
 links point there), `EMAIL_FROM` and `SMTP_HOST` (both required with `PROVIDERS=real`), `SMTP_PORT`
 (default 587, STARTTLS), `SMTP_USERNAME`, `SMTP_PASSWORD`; `fake` ignores all but `PUBLIC_WEB_URL`.
+Approval links: `APPROVAL_LINK_KEY` (required with `PROVIDERS=real`, at least 32 characters; the api and the
+worker must share it) signs the approval email's one-tap links; `fake` without it uses a fixed development key.
 
 How a human runs it (design sign-off): `docker compose up web` → http://localhost:5111/prototype
 (hot reload from the worktree; no API needed).
@@ -116,7 +118,9 @@ make build       # docker build api + next build
 - `apps/web/app/(app)/` — the session-gated shell (`GET /v1/me`; 401 → `/auth`, set once in
   `app/providers.tsx`); `apps/web/app/(public)/auth/` — the real sign in / sign up page;
   `apps/web/app/(public)/p/[token]/` — the real public photo request page (`PhotoRequestScreen` on the
-  API; uploads with progress through `lib/api/upload.ts`)
+  API; uploads with progress through `lib/api/upload.ts`); `apps/web/app/(public)/a/[token]/` — the real approval
+  landing page (`ApprovalScreen` in `components/approval/approval-screen.tsx` on `POST /v1/approval-links/{token}`,
+  sent once per page load and only while the page is visible)
 - Real brand screens on the API, each a shared screen in `components/` with data and async
   callbacks as props (the prototype passes fixtures and simulated callbacks):
   `apps/web/app/(public)/onboarding/` — the onboarding wizard (`OnboardingWizard`);
@@ -220,8 +224,10 @@ make build       # docker build api + next build
   (`app/workers/handlers/post_generation.py`, payload `{slot_id}`) writes the post in `needs_review` under the brand
   lock the calendar write takes; router `app/api/posts.py` (`POST /v1/calendar-slots/{calendar_slot_id}/generate`,
   409 `post_exists`; `GET /v1/posts/{post_id}`; `GET /v1/brands/{brand_id}/posts?status=&cursor=&limit=`)
-- Review (FR-G1..G4): model `ReviewEvent` in `app/domain/reviews.py` (`review_events`: `approve|reject|edit|undo|
-  regenerated`, reject `reasons`/`note`, edit `diff`); every event adds 1 to `posts.version`, which approve, reject and
+- Review (FR-G1..G4, FR-G7): model `ReviewEvent` in `app/domain/reviews.py` (`review_events`: `approve|reject|edit|
+  undo|regenerated|skip`, `channel` `app|email`, reject `reasons`/`note`, edit `diff`); `review.skip` moves
+  `needs_review` → `skipped` (this version won't go out; undoable for 10 minutes, final after); every event adds 1
+  to `posts.version`, which approve, reject and
   edit send as `base_version` (409 `post_version_conflict`); `posts.pending_job_id` is the job the post waits for.
   Service `app/services/review.py` (`now()` is the patchable clock; every write locks `with_for_update(of=Post)`),
   routers in `app/api/review.py`: `GET /v1/workspaces/{workspace_id}/review-queue` (keyset on `(starts_at, id)`,
@@ -230,8 +236,19 @@ make build       # docker build api + next build
   (edited variants get the `recheck_pending` block flag and a `review_check` job), `/undo` (10 minutes), `/retry`.
   Jobs `app/workers/handlers/review_check.py` and `post_regeneration.py` (payload `{post_id, version}`; another version
   skips); both run the gate through `post_generation.check_variant`, and regeneration reuses `post_generation.draft`.
-  Review owns the moves into and out of `needs_review` (approve, reject, edit, undo, regeneration); approved → scheduled →
-  publishing → published/exported/failed belongs to the publisher (job 029)
+  Review owns the moves into and out of `needs_review` (approve, reject, edit, undo, regeneration, skip); approved →
+  scheduled → publishing → published/exported/failed belongs to the publisher (job 029)
+- Approval email (FR-G6, FR-G7): `ApprovalLink` in `app/domain/approvals.py` (`approval_links`, one row per post per
+  recipient per digest email; `shown` snapshot, `total`/`blocked` counts, `used_*` the standing decision);
+  `app/services/approval/links.py` (`token`/`url` HMAC-signed from the row, `tap` walks the decision table under a
+  lock on the link then the post and decides through `review.approve`/`review.skip` with `channel="email"`, `undo`;
+  `now()` is the patchable clock), router `app/api/approval_links.py` (public `POST /v1/approval-links/{token}` and
+  `/undo`; the token is redacted from logged paths); `app/services/approval/digest.py` (`next_digest_at` 08:00
+  brand-local daily or Mondays, moved past quiet hours (`send_slot`), `schedule` the tick's fourth step, `send` the job, `render` from
+  `templates/digest.{html,txt}`; `now()` is patchable); the `digest` job in `app/workers/handlers/digest.py`; brand
+  `digest` (`daily|weekly|off`), `quiet_start`/`quiet_end` and `digest_due_at`, set by `PATCH /v1/brands/{brand_id}`
+  (`digest`, `quiet_hours`). `uv run python -m app.services.approval.preview` prints a sample digest's HTML;
+  `--links <post_id> --user <email>` (PROVIDERS=fake only) prints a real Approve and Skip URL
 - Publishing (FR-H2..H4, FR-H6, NFR-R2): publishers in `app/providers/publishers/` (`Publisher`, `PostSpec`,
   `PublishResult`, `PublishError(code, message, retryable)` in `base.py`; `FakePublisher` (fake); `ExportPublisher`, a
   byte-stable ZIP at `storage.keys.export_key`; `build_publishers` maps every platform: fake → one `FakePublisher`,

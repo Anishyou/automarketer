@@ -31,6 +31,18 @@ def make_app(**overrides: Any) -> FastAPI:
     return app
 
 
+def real_settings(**overrides: Any) -> Settings:
+    """A valid PROVIDERS=real Settings (no env file); `overrides` replace any default."""
+    values: dict[str, Any] = {
+        "providers": "real",
+        "openai_api_key": "k",
+        "smtp_host": "smtp.example.com",
+        "email_from": "hi@example.com",
+        "approval_link_key": "approval-link-key-" + "k" * 32,
+    } | overrides
+    return Settings(_env_file=None, **values)
+
+
 def app_error(*args: Any, **kwargs: Any) -> Exception:
     err: Exception = importlib.import_module("app.core.errors").AppError(*args, **kwargs)
     return err
@@ -233,9 +245,11 @@ async def seed_post(
     asset_deleted: bool = False,
     flags: list[dict[str, Any]] | None = None,
     storage: Any = None,
+    brand_id: uuid.UUID | None = None,
 ) -> SeededPost:
     """Commits the rows in order (brand, assets, slot, post, variants: instagram before facebook).
-    With `storage`, every asset row's bytes are stored under its key."""
+    With `storage`, every asset row's bytes are stored under its key; with `brand_id`, the post
+    goes to that brand instead of a new one."""
     mod = importlib.import_module
     brands, assets = mod("app.domain.brands"), mod("app.domain.assets")
     cal, posts = mod("app.domain.calendar"), mod("app.domain.posts")
@@ -243,9 +257,12 @@ async def seed_post(
     compose = mod("app.services.post_generation").compose
     starts_at = datetime.now(UTC).replace(microsecond=0) + starts_in
     async with AsyncSession(engine, expire_on_commit=False) as s:
-        brand = brands.Brand(workspace_id=workspace_id, website_url=None)
-        s.add(brand)
-        await s.commit()
+        if brand_id is None:
+            brand = brands.Brand(workspace_id=workspace_id, website_url=None)
+            s.add(brand)
+            await s.commit()
+        else:
+            brand = await s.get(brands.Brand, brand_id)
         rows: list[Any] = []
         original: Any = None
         if asset:

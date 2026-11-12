@@ -13,11 +13,14 @@ log = structlog.get_logger()
 REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
 # A photo request token in the path is a credential (FR-N1): logged as {token}.
 PHOTO_TOKEN_RE = re.compile(r"^/v1/photo-requests/[^/]+")
+# So is an approval link token (FR-G7); a following /undo stays.
+APPROVAL_TOKEN_RE = re.compile(r"^/v1/approval-links/[^/]+")
 
 
 def redact_path(path: str) -> str:
     """The path as every log line writes it: credentials in it replaced."""
-    return PHOTO_TOKEN_RE.sub("/v1/photo-requests/{token}", path)
+    path = PHOTO_TOKEN_RE.sub("/v1/photo-requests/{token}", path)
+    return APPROVAL_TOKEN_RE.sub("/v1/approval-links/{token}", path)
 
 
 SECURITY_HEADERS = {

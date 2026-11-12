@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
 from tests.conftest import Committed
-from tests.helpers import accounts, add_job, sql
+from tests.helpers import accounts, add_job, real_settings, sql
 
 OK = '{"name": "Nori"}'
 KEY = "sk-test-123"
@@ -350,16 +350,12 @@ class TestFR_E7:
     async def test_fr_e7_7_real_mode_registers_only_openai_with_the_configured_routes(
         self,
     ) -> None:
-        settings = importlib.import_module("app.core.settings").Settings
         engine = create_async_engine("postgresql+asyncpg://u:p@localhost/none")
         try:
             mod = registry_mod()
             registry = mod.build_registry(
-                settings(
-                    _env_file=None,
-                    providers="real",
+                real_settings(
                     openai_api_key="sk-test-123",
-                    smtp_host="smtp.example.com",
                     email_from="hello@example.com",
                     text_fallback_provider="openai",
                     text_fallback_model="gpt-4.1-mini",

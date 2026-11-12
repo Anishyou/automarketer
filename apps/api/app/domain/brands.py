@@ -1,24 +1,52 @@
 import uuid
+from datetime import datetime, time
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    String,
+    Text,
+    Time,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, WorkspaceScoped
+
+Digest = Literal["daily", "weekly", "off"]
 
 
 class Brand(WorkspaceScoped, Base):
     """A brand the workspace markets (FR-B1). Later jobs add the profile columns."""
 
     __tablename__ = "brands"
+    __table_args__ = (
+        CheckConstraint("digest IN ('daily', 'weekly', 'off')", name="digest_valid"),
+        CheckConstraint(
+            "(quiet_start IS NULL AND quiet_end IS NULL)"
+            " OR (quiet_start IS NOT NULL AND quiet_end IS NOT NULL AND quiet_start <> quiet_end)",
+            name="quiet_hours_valid",
+        ),
+    )
 
     website_url: Mapped[str | None] = mapped_column(String(2048))  # NULL for manual brands (FR-B7)
     # Calendar slots are planned in this IANA zone (FR-H7), with the country's holidays (FR-D6).
     timezone: Mapped[str] = mapped_column(String(64), server_default=text("'UTC'"))
     country: Mapped[str | None] = mapped_column(String(2))  # ISO 3166-1 alpha-2
     region: Mapped[str | None] = mapped_column(String(32))  # a holidays subdivision of country
+    # The approval email (FR-G6): its cadence, the brand-local quiet window [start, end) it waits
+    # out, and the next send (NULL until the scheduler computes it).
+    digest: Mapped[str] = mapped_column(String(8), server_default=text("'daily'"))
+    quiet_start: Mapped[time | None] = mapped_column(Time)
+    quiet_end: Mapped[time | None] = mapped_column(Time)
+    digest_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class CrawlPage(WorkspaceScoped, Base):

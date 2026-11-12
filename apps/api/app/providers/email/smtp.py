@@ -25,6 +25,8 @@ class SmtpEmailProvider(EmailProvider):
         message["To"] = email.to
         message["Subject"] = email.subject
         message.set_content(email.text)
+        if email.html is not None:
+            message.add_alternative(email.html, subtype="html")
         try:
             await aiosmtplib.send(
                 message,

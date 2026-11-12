@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{ subject }}</title>
+</head>
+{#- Inline styles only, colours from the DESIGN.md light tokens: background #ffffff, foreground
+#14161a, card #f6f7f9, muted foreground #5f6571, border #eceef1, primary #2448ff, secondary
+#f2f3f5, link #2448ff. -#}
+{%- set font = "font-family:'Schibsted Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;" %}
+<body style="margin:0;padding:0;background-color:#f6f7f9;color:#14161a;{{ font }}">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">{{ preheader }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f6f7f9;">
+<tr><td align="center" style="padding:24px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#ffffff;border:1px solid #eceef1;border-radius:20px;">
+<tr><td style="padding:32px 24px;">
+
+<p style="margin:0 0 32px;font-size:16px;line-height:1.5;font-weight:600;color:#14161a;">AutoMarketer</p>
+<p style="margin:0 0 12px;font-size:16px;line-height:1.5;color:#14161a;">Hi,</p>
+<h1 style="margin:0 0 12px;font-size:34px;line-height:40px;letter-spacing:-0.03em;font-weight:800;color:#14161a;">{{ subject }}</h1>
+{%- if d.cards %}
+<p style="margin:0 0 32px;font-size:16px;line-height:1.5;color:#5f6571;">Approve and a post goes out exactly as you see it here. Skip and it won't go out.</p>
+{%- else %}
+<div style="height:20px;line-height:20px;">&nbsp;</div>
+{%- endif %}
+
+{%- for c in d.cards %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;border:1px solid #eceef1;border-radius:20px;border-collapse:separate;">
+{%- if c.photo_url %}
+<tr><td style="padding:0;">
+<img src="{{ c.photo_url }}" alt="{{ c.photo_alt }}" width="552" style="display:block;width:100%;max-width:552px;height:auto;border:0;border-radius:20px 20px 0 0;background-color:#f6f7f9;">
+</td></tr>
+{%- endif %}
+<tr><td style="padding:16px;">
+<p style="margin:0 0 16px;font-size:20px;line-height:26px;font-weight:700;color:#14161a;">{{ c.brand }}</p>
+<p style="margin:0 0 8px;font-size:16px;line-height:1.5;color:#14161a;white-space:pre-line;">{{ c.text }}</p>
+{%- if c.hashtags %}
+<p style="margin:0 0 16px;font-size:13px;line-height:18px;color:#5f6571;">{% for h in c.hashtags %}#{{ h }}{% if not loop.last %} {% endif %}{% endfor %}</p>
+{%- endif %}
+{#- The two tiles sit side by side and stack on a narrow screen, without media queries. -#}
+<div style="margin:0 0 8px;font-size:0;">
+<div style="display:inline-block;width:100%;max-width:258px;box-sizing:border-box;vertical-align:top;padding:0 4px 8px;">
+<div style="background-color:#f6f7f9;border-radius:20px;padding:12px;">
+<p style="margin:0;font-size:13px;line-height:18px;color:#5f6571;">Goes out</p>
+<p style="margin:0;font-size:16px;line-height:1.5;font-weight:600;color:#14161a;">{{ c.goes_out }}</p>
+</div>
+</div>
+<div style="display:inline-block;width:100%;max-width:258px;box-sizing:border-box;vertical-align:top;padding:0 4px 8px;">
+<div style="background-color:#f6f7f9;border-radius:20px;padding:12px;">
+<p style="margin:0;font-size:13px;line-height:18px;color:#5f6571;">Where</p>
+<p style="margin:0;font-size:16px;line-height:1.5;font-weight:600;color:#14161a;">{{ c.where }}</p>
+</div>
+</div>
+</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td width="50%" style="padding:0 4px 0 0;">
+<a href="{{ c.approve_url }}" style="display:block;padding:14px 16px;background-color:#2448ff;color:#ffffff;border-radius:9999px;text-align:center;font-size:16px;line-height:20px;font-weight:500;text-decoration:none;">Approve</a>
+</td>
+<td width="50%" style="padding:0 0 0 4px;">
+<a href="{{ c.skip_url }}" style="display:block;padding:14px 16px;background-color:#f2f3f5;color:#14161a;border-radius:9999px;text-align:center;font-size:16px;line-height:20px;font-weight:500;text-decoration:none;">Skip</a>
+</td>
+</tr>
+</table>
+</td></tr>
+</table>
+{%- endfor %}
+
+{%- if d.total > max_shown %}
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#5f6571;">Showing the first {{ max_shown }}. The rest are waiting in AutoMarketer.</p>
+{%- endif %}
+{%- if d.total and d.blocked %}
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#5f6571;"><a href="{{ review_url }}" style="color:#2448ff;text-decoration:underline;">{{ more }}</a></p>
+{%- endif %}
+
+<a href="{{ review_url }}" style="display:block;margin:8px 0 32px;padding:14px 16px;background-color:#f2f3f5;color:#14161a;border-radius:9999px;text-align:center;font-size:16px;line-height:20px;font-weight:500;text-decoration:none;">Review them all in AutoMarketer</a>
+
+<div style="border-top:1px solid #eceef1;padding-top:24px;font-size:13px;line-height:18px;color:#5f6571;">
+<p style="margin:0 0 8px;">You get this email because you approve posts for {{ brand_names }}. It comes {{ every }} at {{ d.send_time }}.</p>
+{%- if d.until %}
+<p style="margin:0 0 8px;">Each Approve and Skip link works once, until {{ d.until }}.</p>
+{%- endif %}
+<p style="margin:0 0 8px;"><a href="{{ settings_url }}" style="display:inline-block;padding:12px 0;color:#2448ff;text-decoration:underline;">Manage notifications</a></p>
+<p style="margin:0;">Sent by AutoMarketer to {{ d.to }}</p>
+</div>
+
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>

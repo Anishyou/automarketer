@@ -1,6 +1,7 @@
 # Imported for the side effect: registers every model on Base.metadata.
 from app.domain import (  # noqa: F401
     accounts,
+    approvals,
     assets,
     brands,
     calendar,

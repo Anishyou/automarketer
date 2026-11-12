@@ -34,6 +34,7 @@ const links: ApprovalLink[] = approvalTokens.map((t) => {
     changedBy: t.changedBy ?? null,
     at: t.at ? f(t.at, "EEE d MMM, HH:mm") : null,
     undoUntil: f(addMinutes(new Date(NOW), UNDO_MINUTES).toISOString(), "HH:mm"),
+    decision: t.decision ?? null,
   };
 });
 
