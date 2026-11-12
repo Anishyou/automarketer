@@ -17,7 +17,10 @@ shadcn/ui, TanStack Query), `infra/` (Docker, compose), `docs/`.
 make setup            # uv sync (apps/api) + pnpm install --frozen-lockfile (apps/web)
 docker compose up -d postgres minio
 make migrate          # alembic upgrade head
+make seed             # demo workspace on PROVIDERS=fake (python -m app.seed; refuses PROVIDERS=real)
 ```
+`make seed` prints the sign-in URL and the demo login, `app.seed.DEMO_EMAIL` / `app.seed.DEMO_PASSWORD`
+(public, so only local or throwaway stacks). Operators: `docs/RUNBOOK.md`.
 
 ## Dev server
 ```bash
@@ -54,6 +57,8 @@ required with `PROVIDERS=real` and format-checked whenever set. `fake` publishes
 `FakeAggregator` and, with `TOKEN_ENCRYPTION_KEY` unset, uses a fixed fake-mode key. With `PROVIDERS=real` and
 `STORAGE_BACKEND=local` the aggregator fetches media from signed URLs, so `STORAGE_SIGNING_KEY` is required and
 `PUBLIC_API_URL` must be a public https origin (not `localhost`, `127.0.0.1` or `[::1]`).
+Daily caps per workspace per UTC day (FR-L3), each 1 to 100000: `CAP_POSTS_PER_DAY` (default 50),
+`CAP_RENDERS_PER_DAY` (20), `CAP_REQUESTS_PER_DAY` (1000).
 
 How a human runs it (design sign-off): `docker compose up web` → http://localhost:5111/prototype
 (hot reload from the worktree; no API needed).
@@ -96,6 +101,10 @@ make build       # docker build api + next build
   call `ctx.raise_if_cancelled()` between steps.
 - Call LLMs only through `ProviderRegistry.structured()` (this is the `TextProvider.structured()`
   FR-B4 refers to); it records a `UsageRecord` per call; add a model to `PRICES` before using it.
+- Caps (FR-L3): charge them only through `quotas.charge(engine, workspace_id, kind, limit)`; a job
+  that raises `quota_exceeded` goes `dead` without a retry. A job that renders a video calls
+  `quotas.charge(engine, workspace_id, "renders", get_settings().cap_renders_per_day)` before
+  `VideoProvider.render`.
 - Logging: `log.info("event_name", key=value)` (structlog); never log secrets or payloads.
 - Outbound HTTP: fetch every external URL with `SafeHttpClient` (SSRF guard on every hop, ≤ 5
   redirects, size/time caps, per-host rate); never import `httpx` or another HTTP client elsewhere
@@ -119,6 +128,7 @@ make build       # docker build api + next build
 ## Important paths
 - `docs/PRODUCT.md` — requirements, architecture, backlog (read first)
 - `docs/DESIGN.md` — the approved design system and screens (binding for web changes)
+- `docs/RUNBOOK.md` — the operator guide (run, deploy, env table, limits and retention, backups, incidents)
 - `apps/web/app/prototype/`, `apps/web/mocks/` — clickable prototype and its fixtures
 - `apps/web/components/shell/` — the app shell (data in as props); `/prototype/styleguide` — the living styleguide
 - `apps/web/lib/api/` — the typed API client (`api` in `client.ts`; the only way the web calls the API).
@@ -190,7 +200,14 @@ make build       # docker build api + next build
   `source="generated"` assets with `prompt_used`/provider/model/seed only when every call succeeded
 - `apps/api/app/providers/email/` — `EmailProvider`, `Email`, `EmailError` (base), `FakeEmailProvider` (fake,
   keeps `sent`), `SmtpEmailProvider` (aiosmtplib, STARTTLS), `build_email`; `app.state.email`
-- `apps/api/app/workers/queue.py` — job queue semantics (`JobQueue`, `JobContext`, `backoff_seconds`)
+- `apps/api/app/services/quotas.py` — daily caps (`charge`, `Kind`, `QUOTA_EXCEEDED`: 429 `quota_exceeded`) on
+  `rate_limit.take_daily`/`daily_count` (keys `quota:{kind}:{workspace_id}` in `rate_limits`, UTC day); charged in
+  `post_generation.draft` (posts) and in the registry before each text or image call (requests)
+- `apps/api/app/services/retention.py` — NFR-S8 cleanup: `purge` (crawl pages, finished jobs and soft-deleted assets
+  after 30 d, rate limits after 7 d; `SKIP LOCKED` batches) and `run_daily` (once per UTC day, marker
+  `retention:daily`), run after `scheduler.tick` by the worker's `tick` in `app/worker.py`
+- `apps/api/app/seed.py` — the demo seed (`seed`, `main`; `make seed`): runs the real handlers on jobs it holds
+- `apps/api/app/workers/queue.py` — job queue semantics (`JobQueue`, `JobContext`, `backoff_seconds`; `fail(..., retry=False)` ends a job `dead`)
 - `apps/api/app/workers/runner.py` — the worker loop (`Worker`: claim, heartbeat, retry, graceful stop)
 - `apps/api/app/workers/handlers/` — job handlers by type (`HANDLERS`; `noop` is the reference)
 - `apps/api/app/services/brand_intake/crawl.py` — the crawler (`crawl`), raw page store (`store_pages`)
