@@ -14,7 +14,7 @@
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">{{ preheader }}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f6f7f9;">
 <tr><td align="center" style="padding:24px 16px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#ffffff;border:1px solid #eceef1;border-radius:16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#ffffff;border:1px solid #eceef1;border-radius:20px;">
 <tr><td style="padding:32px 24px;">
 
 <p style="margin:0 0 32px;font-size:16px;line-height:1.5;font-weight:600;color:#14161a;">AutoMarketer</p>
@@ -27,10 +27,10 @@
 {%- endif %}
 
 {%- for c in d.cards %}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;border:1px solid #eceef1;border-radius:16px;border-collapse:separate;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;border:1px solid #eceef1;border-radius:20px;border-collapse:separate;">
 {%- if c.photo_url %}
 <tr><td style="padding:0;">
-<img src="{{ c.photo_url }}" alt="{{ c.photo_alt }}" width="552" style="display:block;width:100%;max-width:552px;height:auto;border:0;border-radius:16px 16px 0 0;background-color:#f6f7f9;">
+<img src="{{ c.photo_url }}" alt="{{ c.photo_alt }}" width="552" style="display:block;width:100%;max-width:552px;height:auto;border:0;border-radius:20px 20px 0 0;background-color:#f6f7f9;">
 </td></tr>
 {%- endif %}
 <tr><td style="padding:16px;">
@@ -39,29 +39,28 @@
 {%- if c.hashtags %}
 <p style="margin:0 0 16px;font-size:13px;line-height:18px;color:#5f6571;">{% for h in c.hashtags %}#{{ h }}{% if not loop.last %} {% endif %}{% endfor %}</p>
 {%- endif %}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;">
-<tr>
-<td width="50%" style="padding:0 4px 0 0;vertical-align:top;">
-<div style="background-color:#f6f7f9;border-radius:12px;padding:12px;">
+{#- The two tiles sit side by side and stack on a narrow screen, without media queries. -#}
+<div style="margin:0 0 8px;font-size:0;">
+<div style="display:inline-block;width:100%;max-width:258px;box-sizing:border-box;vertical-align:top;padding:0 4px 8px;">
+<div style="background-color:#f6f7f9;border-radius:20px;padding:12px;">
 <p style="margin:0;font-size:13px;line-height:18px;color:#5f6571;">Goes out</p>
 <p style="margin:0;font-size:16px;line-height:1.5;font-weight:600;color:#14161a;">{{ c.goes_out }}</p>
 </div>
-</td>
-<td width="50%" style="padding:0 0 0 4px;vertical-align:top;">
-<div style="background-color:#f6f7f9;border-radius:12px;padding:12px;">
+</div>
+<div style="display:inline-block;width:100%;max-width:258px;box-sizing:border-box;vertical-align:top;padding:0 4px 8px;">
+<div style="background-color:#f6f7f9;border-radius:20px;padding:12px;">
 <p style="margin:0;font-size:13px;line-height:18px;color:#5f6571;">Where</p>
 <p style="margin:0;font-size:16px;line-height:1.5;font-weight:600;color:#14161a;">{{ c.where }}</p>
 </div>
-</td>
-</tr>
-</table>
+</div>
+</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr>
 <td width="50%" style="padding:0 4px 0 0;">
-<a href="{{ c.approve_url }}" style="display:block;padding:14px 16px;background-color:#2448ff;color:#ffffff;border-radius:10px;text-align:center;font-size:16px;line-height:20px;font-weight:600;text-decoration:none;">Approve</a>
+<a href="{{ c.approve_url }}" style="display:block;padding:14px 16px;background-color:#2448ff;color:#ffffff;border-radius:9999px;text-align:center;font-size:16px;line-height:20px;font-weight:500;text-decoration:none;">Approve</a>
 </td>
 <td width="50%" style="padding:0 0 0 4px;">
-<a href="{{ c.skip_url }}" style="display:block;padding:14px 16px;background-color:#f2f3f5;color:#14161a;border-radius:10px;text-align:center;font-size:16px;line-height:20px;font-weight:600;text-decoration:none;">Skip</a>
+<a href="{{ c.skip_url }}" style="display:block;padding:14px 16px;background-color:#f2f3f5;color:#14161a;border-radius:9999px;text-align:center;font-size:16px;line-height:20px;font-weight:500;text-decoration:none;">Skip</a>
 </td>
 </tr>
 </table>
@@ -76,7 +75,7 @@
 <p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#5f6571;"><a href="{{ review_url }}" style="color:#2448ff;text-decoration:underline;">{{ more }}</a></p>
 {%- endif %}
 
-<a href="{{ review_url }}" style="display:block;margin:8px 0 32px;padding:14px 16px;background-color:#f2f3f5;color:#14161a;border-radius:10px;text-align:center;font-size:16px;line-height:20px;font-weight:600;text-decoration:none;">Review them all in AutoMarketer</a>
+<a href="{{ review_url }}" style="display:block;margin:8px 0 32px;padding:14px 16px;background-color:#f2f3f5;color:#14161a;border-radius:9999px;text-align:center;font-size:16px;line-height:20px;font-weight:500;text-decoration:none;">Review them all in AutoMarketer</a>
 
 <div style="border-top:1px solid #eceef1;padding-top:24px;font-size:13px;line-height:18px;color:#5f6571;">
 <p style="margin:0 0 8px;">You get this email because you approve posts for {{ brand_names }}. It comes {{ every }} at {{ d.send_time }}.</p>
