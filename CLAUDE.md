@@ -80,7 +80,12 @@ make build       # docker build api + next build
 - No network in tests (`pytest-socket`); every provider has a `Fake*` in `app/providers/*/fake.py`.
 - Web: `apps/web/**/*.test.tsx` (vitest, in `make test`), `apps/web/e2e/*.spec.ts` (playwright, `make test-e2e`, CI only).
   Playwright also starts the API (port 5110) for `e2e/auth-smoke.spec.ts`, so Postgres must be up
-  and migrated (`make migrate`) first.
+  and migrated (`make migrate`) first. `e2e/v0-journey.spec.ts` is the V0 journey (NFR-T3).
+  Playwright now also starts `tests.e2e.worker`: the real worker with HTTP handlers on the
+  `example.com` fixture site, digests written to the `E2E_OUTBOX` JSONL, and a 1 s tick.
+  `tests.e2e.ctl` offers `digest-due`, `publish-due` and `short-link`. Both tools run only with
+  `PROVIDERS=fake` and a loopback `DATABASE_URL`. Locally, stop `make dev-worker` before
+  `make test-e2e`, or it claims the journey's jobs without the fixture site.
 - Name tests after the acceptance criterion: `test_fr_b2_rejects_private_ip`.
 
 ## Conventions
@@ -130,6 +135,7 @@ make build       # docker build api + next build
 - `docs/DESIGN.md` — the approved design system and screens (binding for web changes)
 - `docs/RUNBOOK.md` — the operator guide (run, deploy, env table, limits and retention, backups, incidents)
 - `apps/web/app/prototype/`, `apps/web/mocks/` — clickable prototype and its fixtures
+- `apps/api/tests/e2e/` — the V0 journey's e2e worker launcher (`worker.py`, `OutboxEmail`) and control CLI (`ctl.py`)
 - `apps/web/components/shell/` — the app shell (data in as props); `/prototype/styleguide` — the living styleguide
 - `apps/web/lib/api/` — the typed API client (`api` in `client.ts`; the only way the web calls the API).
   `openapi.json` and `schema.d.ts` are generated: run `pnpm gen:api` in `apps/web` after any API
