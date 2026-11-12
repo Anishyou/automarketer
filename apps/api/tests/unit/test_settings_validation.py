@@ -578,6 +578,8 @@ class TestNFR_S6:
             "AGGREGATOR_API_KEY: Value error, must be printable ASCII with no spaces or line breaks"
         ) in error_lines(exc)
         assert value.strip() not in str(exc.value)
+
+
 CAPS = {
     "CAP_POSTS_PER_DAY": ("cap_posts_per_day", "CAP_POSTS_DEFAULT", 50),
     "CAP_RENDERS_PER_DAY": ("cap_renders_per_day", "CAP_RENDERS_DEFAULT", 20),

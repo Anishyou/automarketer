@@ -90,6 +90,11 @@ the demo user and its `Demo workspace` first.
 | `SMTP_PASSWORD` | none | no | SMTP password |
 | `APPROVAL_LINK_KEY` | fixed development key with `fake` | with `PROVIDERS=real` | signs the approval email's one-tap links, at least 32 characters; api and worker share it |
 | `APP_LINK_DOMAIN` | `PUBLIC_API_URL` | no | origin of published short links (`<origin>/l/<code>`); an exact origin that must reach the API |
+| `TOKEN_ENCRYPTION_KEY` | fixed fake-mode key with `fake` | with `PROVIDERS=real` | 32 bytes in strict standard base64 (`openssl rand -base64 32`); encrypts stored aggregator profile keys |
+| `AGGREGATOR_API_URL` | none | with `PROVIDERS=real` | the publishing aggregator's exact `https://host[:port]` origin |
+| `AGGREGATOR_API_KEY` | none | with `PROVIDERS=real` | aggregator API key (printable ASCII, no spaces or line breaks) |
+| `AGGREGATOR_DOMAIN` | none | with `PROVIDERS=real` | aggregator domain |
+| `AGGREGATOR_PRIVATE_KEY` | none | with `PROVIDERS=real` | aggregator private key |
 | `CAP_POSTS_PER_DAY` | `50` | no | daily cap on post generations per workspace (1 to 100000) |
 | `CAP_RENDERS_PER_DAY` | `20` | no | daily cap on video renders per workspace (1 to 100000) |
 | `CAP_REQUESTS_PER_DAY` | `1000` | no | daily cap on provider requests per workspace (1 to 100000) |
