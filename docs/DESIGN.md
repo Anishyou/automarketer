@@ -1024,7 +1024,7 @@ Purpose: approve, edit or reject each post waiting for you, fastest path first.
   the draft). Any block disables Approve inside `DisabledReason` "Fix the blocking flags before
   approving.".
 - Decided posts: the actions give way to the status Badge ("Needs review", "Draft", "Writing",
-  "Approved", "Rejected", "Scheduled", "Publishing", "Published", "Exported", "Failed") and, for 10
+  "Approved", "Rejected", "Skipped", "Scheduled", "Publishing", "Published", "Exported", "Failed") and, for 10
   minutes after a decision made in this visit, a secondary "Undo".
 - Reject: R or Reject opens Dialog "Reject this post": the label "What's wrong?" names a multiple
   ToggleGroup of chips "Off brand", "Wrong facts", "Bad image", "Wrong tone", "Other" (the first
