@@ -189,7 +189,7 @@ Workspace 1─* Brand ──1 BrandProfile (versioned)
 Brand 1─* Asset (image/video/logo/font; source: crawled|uploaded|generated; versions)
 Brand 1─* SocialAccount (platform, external id, encrypted tokens, scopes, expiry, status)
 Brand 1─* Strategy (pillars, cadence, platforms, objective, tone, language) 1─* CalendarSlot
-CalendarSlot 1─1 Post (status: draft|generating|needs_review|approved|rejected|scheduled|publishing|published|exported|failed)
+CalendarSlot 1─1 Post (status: draft|generating|needs_review|approved|rejected|scheduled|publishing|published|exported|failed|skipped)
   publishing: approved→scheduled (tick; an export-only post becomes due 10 min after that, or at its
   slot if sooner, so the approval can still be undone); scheduled→publishing (claim);
   publishing→scheduled (retry or recovery) only when nothing can be live (no attempt succeeded or in
@@ -197,7 +197,8 @@ CalendarSlot 1─1 Post (status: draft|generating|needs_review|approved|rejected
   Published, exported and failed are final until a publish-now route exists. Metrics are pulled
   only for `published`.
 Post 1─* PostVariant (platform-specific copy + media + hashtags)  1─* Asset
-Post 1─* ReviewEvent (approve/reject/edit, actor, feedback)
+Post 1─* ReviewEvent (approve/reject/edit/undo/regenerated/skip, actor, feedback, channel app|email)
+Post 1─* ApprovalLink (one per post per recipient per approval email; signed Approve/Skip tokens, single use)
 Post 1─* PublishAttempt (platform, idempotency key, remote post id, error)
 Post 1─* MetricSnapshot (impressions, reach, likes, comments, shares, saves, clicks, fetched_at)
 Brand 1─* CampaignPlan (paid; objective, audience, budget, placements, reach)
@@ -631,6 +632,7 @@ POST   /v1/brands/{id}/campaign-plans  GET …     POST /v1/campaign-plans/{id}/
 GET    /v1/brands/{id}/analytics/overview | /posts | /export.csv   GET/PATCH /v1/brands/{id}/learnings
 GET    /v1/jobs/{id}   GET /v1/jobs/{id}/events (SSE)   POST /v1/jobs/{id}/cancel   GET /v1/admin/jobs
 GET    /v1/review-links/{token}  POST /v1/review-links/{token}/posts/{id}/approve
+POST   /v1/approval-links/{token}  POST /v1/approval-links/{token}/undo   (public: the signed token)
 GET    /health   GET /ready   GET /metrics
 ```
 

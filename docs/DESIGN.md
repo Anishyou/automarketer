@@ -1034,6 +1034,39 @@ Post skipped, This post changed after we emailed you (what changed, Approve this
 already approved this post, This link has expired, This link has already been used, and This link
 doesn't work.
 
+The real landing page is `/a/[token]` (`ApprovalScreen` in `components/approval/approval-screen.tsx`,
+shared with the prototype; the masthead is the `bg-card` band with the brand monogram until brands
+have a logo and colour). It POSTs the tap once the page is visible. States and lines added in job 031
+(same layout and components; reached from the prototype pill's second select, "More"):
+
+- **This post needs a look in AutoMarketer** (`Info`, muted), bar "Review in AutoMarketer", one line
+  by reason: being rewritten "`{by}` asked for a new version on `{at}`, so there's nothing to approve
+  yet." (without a name: "A new version is being written, so there's nothing to approve yet."); needs
+  a fix "Something in it has to be fixed before it can go out, so it can't be approved from the
+  email."; time passed "Its time (`{at}`) has passed, so it can't be approved from the email.";
+  couldn't publish "It couldn't be published. Open it in AutoMarketer to see why."
+- **This link has already been used:** after an approve "Each link works once. This post was
+  approved on `{at}`." + "To change that, open it in AutoMarketer.", bar "Open in AutoMarketer";
+  after a skip "Each link works once. This post was skipped on `{at}`, so it won't go out." with no
+  second line, bar "Open the calendar".
+- **This post changed after we emailed you:** "In the email" / "Now" per caption or goes-out change;
+  "The photo changed."; "Other parts of this post changed. Check them in AutoMarketer." The line is
+  "`{by}` edited the caption on `{at}`. Check the new version before it goes out." for a caption,
+  "`{by}` changed this post on `{at}`. Check the new version before it goes out." otherwise, and "We
+  wrote a new version on `{at}`. Check it before it goes out." for a regeneration.
+- **You already approved this post** whose time has passed: "You approved it on `{at}`." only.
+- **This link has expired:** the "still waiting for you" line only while the post waits for review.
+- **Loading:** skeletons in the shape of the heading and preview, `aria-busy`.
+- **Load error:** "Couldn't reach AutoMarketer" / "Check your connection and try again.", primary
+  "Try again". Undo that is too late toasts "This can no longer be undone."
+
+The real email (`app/services/approval/templates/`) departs from the prototype: "Hi," (users have no
+name), no Unsubscribe link (no opt-out exists yet; "Manage notifications" stays), "`{m}` more need a
+fix before they can go out." linking to the review queue for blocked posts, which get no buttons,
+"Showing the first 10. The rest are waiting in AutoMarketer." past 10 posts, and the footer says
+"every day" or "every Monday" at the brand-local send time. An email with only blocked posts has the
+subject "`{m}` posts need a fix before they can go out" and no intro line or link-expiry line.
+
 ### Journeys (D2)
 
 Every hop is a link or button; nothing calls the network.
