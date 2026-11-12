@@ -29,10 +29,10 @@ from app.domain.reviews import ReviewEvent
 from app.domain.strategy import Platform
 from app.providers.registry import ProviderRegistry
 from app.providers.storage.base import Storage
-from app.services import brand_profile, post_generation
+from app.services import brand_profile, links, post_generation
 from app.services.compliance import gate
 from app.services.compliance.gate import ReviewFlag
-from app.services.post_generation import HASHTAG, PLATFORM_RULES, compose
+from app.services.post_generation import HASHTAG, PLATFORM_RULES
 from app.workers.queue import JobContext, JobQueue
 
 log = structlog.get_logger()
@@ -605,15 +605,15 @@ async def _variant_values(
             ai_generated=asset.source == "generated",
             visual_reason="Chosen by a reviewer.",
         )
-    caption = compose(
+    length = links.published_length(
         platform, values.get("text", variant.text), values.get("hashtags", variant.hashtags)
     )
-    if len(caption) > rule.limit:
+    if length > rule.limit:  # each link counted as the short URL it is sent as
         raise AppError(
             "caption_too_long",
             422,
             f"The {platform} caption is over {rule.limit} characters.",
-            {"limit": rule.limit, "length": len(caption)},
+            {"limit": rule.limit, "length": length},
         )
     return values
 

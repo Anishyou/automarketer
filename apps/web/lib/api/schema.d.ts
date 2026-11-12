@@ -743,6 +743,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/l/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Follow */
+        get: operations["follow_l__code__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/posts/{post_id}/clicks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Post Clicks */
+        get: operations["post_clicks_v1_posts__post_id__clicks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/clicks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Brand Clicks */
+        get: operations["brand_clicks_v1_brands__brand_id__clicks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/storage/{key}": {
         parameters: {
             query?: never;
@@ -1014,6 +1065,32 @@ export interface components {
              * @default false
              */
             logo: boolean;
+        };
+        /** BrandClicksOut */
+        BrandClicksOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /** Timezone */
+            timezone: string;
+            /**
+             * From
+             * Format: date
+             */
+            from: string;
+            /**
+             * To
+             * Format: date
+             */
+            to: string;
+            /** Total */
+            total: number;
+            /** Platforms */
+            platforms: components["schemas"]["PlatformClicksOut"][];
+            /** Posts */
+            posts: components["schemas"]["PostCountOut"][];
         };
         /** BrandCreatedOut */
         BrandCreatedOut: {
@@ -1430,6 +1507,50 @@ export interface components {
         PinIn: {
             /** Pin */
             pin: string;
+        };
+        /** PlatformClicksOut */
+        PlatformClicksOut: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /** Clicks */
+            clicks: number;
+        };
+        /** PlatformLinksOut */
+        PlatformLinksOut: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /** Links */
+            links: number;
+            /** Clicks */
+            clicks: number;
+        };
+        /** PostClicksOut */
+        PostClicksOut: {
+            /**
+             * Post Id
+             * Format: uuid
+             */
+            post_id: string;
+            /** Total */
+            total: number;
+            /** Platforms */
+            platforms: components["schemas"]["PlatformLinksOut"][];
+        };
+        /** PostCountOut */
+        PostCountOut: {
+            /**
+             * Post Id
+             * Format: uuid
+             */
+            post_id: string;
+            /** Clicks */
+            clicks: number;
         };
         /** PostEditIn */
         PostEditIn: {
@@ -3539,6 +3660,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    follow_l__code__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_clicks_v1_posts__post_id__clicks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostClicksOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    brand_clicks_v1_brands__brand_id__clicks_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandClicksOut"];
                 };
             };
             /** @description Validation Error */

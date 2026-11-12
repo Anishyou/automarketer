@@ -2,7 +2,7 @@ import importlib
 import io
 import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.conftest import Committed
 from tests.helpers import as_, client_for, job_row, make_app, make_worker, sql
 from tests.integration.test_brand_profile import profile, seed
-from tests.integration.test_brand_safety_gate import Net
+from tests.integration.test_brand_safety_gate import PUB, Net
 from tests.integration.test_calendar import MARKER, Env, rows, scalar, strategy_body
 from tests.integration.test_crawl_job import HOME, make_brand, other_workspace
 
@@ -712,3 +712,40 @@ class TestFR_N2:
         second = (await variants(env))[-1]
         assert second["asset_id"] == owner
         assert second["ai_generated"] is False
+
+
+# FR-I7: the generated caption must fit once its links are shortened.
+LINK_ORIGIN = "http://localhost:5110"  # the default link origin: a short URL is 35 characters
+
+
+@pytest.fixture
+def link_origin(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    get_settings = importlib.import_module("app.core.settings").get_settings
+    monkeypatch.delenv("APP_LINK_DOMAIN", raising=False)
+    monkeypatch.setenv("PUBLIC_API_URL", LINK_ORIGIN)
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+class TestFR_I7:
+    async def test_fr_i7_6_draft_counts_links_at_their_shortened_length(
+        self, committed: Committed, tmp_path: Path, env: Env, link_origin: None
+    ) -> None:
+        await seed(env.c, env.brand_id, profile(hashtags=[]))  # only the copy's hashtags
+        await env.save_strategy()
+        rule = pg().PLATFORM_RULES["instagram"]
+        body = "http://a.co " + "b" * (pg().body_cap(rule) - len("http://a.co "))
+        hook, cta = "H" * pg().HOOK_MAX, "C" * pg().CTA_MAX
+        tags = [c * pg().TAG_MAX for c in "abcdefghijklmno"]
+        copy = canned_copy("instagram", hook=hook, body=body, cta=cta, hashtags=tags)
+        # The worst case fits as written, so only the shortened length can refuse it.
+        caption = pg().compose("instagram", f"{hook}\n\n{body}\n\n{cta}", tags)
+        assert len(caption) == rule.limit == 2200
+        rig = Rig(committed, tmp_path, json.dumps(copy))
+        slot = await add_slot(env)
+        net = Net(hosts={"a.co": [PUB]})  # the gate may check the link
+        row = await go(env, rig, slot, net, ok=False)
+        assert row["status"] in ("failed", "dead")
+        assert row["error"]["code"] == "provider_invalid_output"
+        assert await variants(env) == []

@@ -2,10 +2,12 @@ import asyncio
 import hashlib
 import importlib
 import io
+import json
+import re
 import uuid
 import zipfile
-from collections.abc import AsyncIterator, Callable, Coroutine, Mapping, Sequence
-from datetime import datetime, timedelta
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from functools import cached_property, partial
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from structlog.testing import capture_logs
 
+from app.providers.publishers.base import PostSpec, PublishResult
+from app.providers.publishers.fake import FakePublisher
 from tests.api.test_storage_route import request_target
 from tests.conftest import Committed
 from tests.helpers import (
@@ -31,6 +35,8 @@ from tests.helpers import (
     sql,
     wait_for_status,
 )
+from tests.integration.test_brand_profile import profile
+from tests.integration.test_brand_profile import seed as seed_profile
 from tests.integration.test_crawl_job import other_workspace
 
 PLATFORMS = ("instagram", "facebook", "gbp", "linkedin")
@@ -1127,3 +1133,430 @@ class TestFR_H6:
                 response = await client.attempts(ident)
                 assert response.status_code == 404, ident
                 assert response.json()["error"]["code"] == "post_not_found"
+
+
+# FR-I7: short links in published posts.
+ORIGIN = "http://localhost:5110"  # the default link origin in tests
+SHORT = r"[A-Za-z0-9_-]{11}"
+TAGS = ["ramen", "tonkotsu"]  # seed_post's hashtags
+UNREWRITABLE = [
+    "https://[link",
+    "https://ex.com:99999/",
+    "https:///p",
+    "https://u:p@ex.com/",
+    "https://a..b/",
+    "https://other.example/l/abcdefghijk",
+]
+
+
+class Recording(FakePublisher):
+    """A FakePublisher that keeps (key, spec) for every publish call, not only the first per key."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.sent: list[tuple[str, PostSpec]] = []
+
+    async def publish(self, spec: PostSpec, idempotency_key: str) -> PublishResult:
+        self.sent.append((idempotency_key, spec))
+        return await super().publish(spec, idempotency_key)
+
+
+def sha(url: str) -> str:
+    return hashlib.sha256(url.encode()).hexdigest()
+
+
+def compose(platform: str, text: str, hashtags: list[str] | None = None) -> str:
+    tags = TAGS if hashtags is None else hashtags
+    out: str = mod("app.services.post_generation").compose(platform, text, tags)
+    return out
+
+
+def content(spec: PostSpec) -> tuple[str, str | None, str | None]:
+    return spec.caption, spec.first_comment, spec.link
+
+
+async def set_variant(engine: AsyncEngine, variant_id: uuid.UUID, **values: Any) -> None:
+    assigns = ", ".join(f"{k} = :{k}" for k in values)
+    statement = f"UPDATE post_variants SET {assigns} WHERE id = :i"  # noqa: S608
+    await sql(engine, statement, i=variant_id, **values)
+
+
+async def short_links(engine: AsyncEngine, variant_id: uuid.UUID) -> list[dict[str, Any]]:
+    async with engine.connect() as conn:
+        result = await conn.execute(
+            text("SELECT * FROM short_links WHERE post_variant_id = :v ORDER BY created_at, id"),
+            {"v": variant_id},
+        )
+        return [dict(r._mapping) for r in result]
+
+
+def recording_rig(c: Committed, storage: Any, **kwargs: Any) -> tuple[Rig, Recording]:
+    rec = Recording(**kwargs)
+    return Rig(c, storage).route(**{p: rec for p in PLATFORMS}), rec
+
+
+def short(prefix: str = "", suffix: str = "", origin: str = ORIGIN) -> str:
+    """A full-match pattern for prefix + a short URL on `origin` + suffix."""
+    return f"{re.escape(prefix)}{re.escape(origin)}/l/{SHORT}{re.escape(suffix)}"
+
+
+@pytest.fixture
+def link_domain(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
+    """The default origin now; link_domain(value) sets APP_LINK_DOMAIN for what follows."""
+    get_settings = mod("app.core.settings").get_settings
+    monkeypatch.delenv("APP_LINK_DOMAIN", raising=False)
+    monkeypatch.setenv("PUBLIC_API_URL", ORIGIN)
+    get_settings.cache_clear()
+
+    def change(value: str) -> None:
+        monkeypatch.setenv("APP_LINK_DOMAIN", value)
+        get_settings.cache_clear()
+
+    yield change
+    get_settings.cache_clear()
+
+
+Domain = Callable[[str], None]
+NEAR_LIMIT = "y" * (2200 - len("\n\n#ramen #tonkotsu") - len(" http://a.co")) + " http://a.co"
+
+
+class TestFR_I7:
+    # AC 1: the target, pinned
+    async def test_fr_i7_1_targets_are_built_exactly(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, rec = recording_rig(committed, storage)
+        s, _ = await claimed(r, platforms=("facebook",), asset=False)
+        await seed_profile(committed, s.brand_id, profile(name="Café Zoë & Co."))
+        await sql(
+            r.engine, "UPDATE brands SET timezone = 'Europe/Berlin' WHERE id = :i", i=s.brand_id
+        )
+        await sql(
+            r.engine,
+            "UPDATE calendar_slots SET starts_at = :t WHERE id = :i",
+            t=datetime(2026, 1, 31, 23, 30, tzinfo=UTC),
+            i=s.slot_id,
+        )
+        cases = {
+            "https://ex.com/menu?a=1&utm_source=x#top": "https://ex.com/menu?a=1&{U}#top",
+            "https://ex.com/p?a=&flag&b=a%2Bb+c&a=2&UTM_SOURCE=k&utm_medium=x#f": (
+                "https://ex.com/p?a=&flag&b=a%2Bb+c&a=2&UTM_SOURCE=k&{U}#f"
+            ),
+            "https://ex.com": "https://ex.com?{U}",
+            "https://ex.com/a\x7fb": "https://ex.com/a%7Fb?{U}",
+            "https://café.example/menü": "https://xn--caf-dma.example/men%C3%BC?{U}",
+            "https://ex.com:8443/x": "https://ex.com:8443/x?{U}",
+            "HTTPS://EX.COM/A": "https://ex.com/A?{U}",
+        }
+        body = "\n".join(cases)
+        fb = s.variants["facebook"]
+        await set_variant(r.engine, fb, text=body, link=None)
+        await r.run_once()
+        utm = (
+            "utm_source=facebook&utm_medium=social&utm_campaign=cafe-zoe-co-202602"
+            f"&utm_content={s.post_id}"
+        )
+        found = {row["url_hash"]: row for row in await short_links(r.engine, fb)}
+        assert len(found) == len(cases)
+        for url, want in cases.items():
+            assert found[sha(url)]["target_url"] == want.format(U=utm), url
+        [(_, spec)] = rec.sent
+        shortened = "\n".join(found[sha(url)]["short_url"] for url in cases)
+        assert spec.caption == compose("facebook", shortened)
+        assert spec.link is None
+
+    # AC 2: what is left alone
+    async def test_fr_i7_2_unrewritable_urls_stay_as_written(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, rec = recording_rig(committed, storage)
+        s, _ = await claimed(r, platforms=("facebook",), asset=False)
+        fb = s.variants["facebook"]
+        body = "Try " + " ".join(UNREWRITABLE) + " or www.ex.com."
+        await set_variant(r.engine, fb, text=body, link=None)
+        with capture_logs() as logs:
+            await r.run_once()
+        assert (await post_row(r.engine, s.post_id))["status"] == "published"
+        [(_, spec)] = rec.sent
+        assert spec.caption == compose("facebook", body)
+        assert await short_links(r.engine, fb) == []
+        skipped = [e for e in logs if e["event"] == "link_not_shortened"]
+        assert skipped
+        assert {str(e["post_variant_id"]) for e in skipped} == {str(fb)}
+        assert leaks(logs, *UNREWRITABLE) == []
+
+    @pytest.mark.parametrize("name", [None, "東京ラーメン", "!!! --- ???"])
+    async def test_fr_i7_2_slug_falls_back_to_brand(
+        self, name: str | None, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, _ = recording_rig(committed, storage)
+        s, _ = await claimed(r, platforms=("facebook",), asset=False)
+        if name is not None:
+            await seed_profile(committed, s.brand_id, profile(name=name))
+        fb = s.variants["facebook"]
+        await set_variant(r.engine, fb, link="https://ex.com/a")
+        await r.run_once()
+        [row] = await short_links(r.engine, fb)
+        month = s.starts_at.astimezone(UTC).strftime("%Y%m")  # the brand zone is UTC
+        assert row["target_url"] == (
+            "https://ex.com/a?utm_source=facebook&utm_medium=social"
+            f"&utm_campaign=brand-{month}&utm_content={s.post_id}"
+        )
+
+    # AC 3: one code per (variant, URL)
+    async def test_fr_i7_3_every_url_and_the_link_share_one_code_per_variant(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, rec = recording_rig(committed, storage)
+        s, _ = await claimed(r, platforms=("instagram", "facebook"), asset=False)
+        ig, fb = s.variants["instagram"], s.variants["facebook"]
+        fb_text = "See https://ex.com/a. And https://ex.com/a!"
+        await set_variant(r.engine, fb, text=fb_text, link="https://ex.com/a")
+        await set_variant(r.engine, ig, first_comment="More: https://ex.com/a", link=None)
+        await r.run_once()
+        assert (await post_row(r.engine, s.post_id))["status"] == "published"
+        [fb_row] = await short_links(r.engine, fb)
+        [ig_row] = await short_links(r.engine, ig)
+        assert fb_row["code"] != ig_row["code"]
+        for row, platform, variant_id in ((fb_row, "facebook", fb), (ig_row, "instagram", ig)):
+            assert re.fullmatch(short(), row["short_url"])
+            assert row["short_url"] == f"{ORIGIN}/l/{row['code']}"
+            assert row["url_hash"] == sha("https://ex.com/a")
+            assert (row["platform"], row["post_variant_id"]) == (platform, variant_id)
+            assert (row["post_id"], row["brand_id"]) == (s.post_id, s.brand_id)
+            assert row["workspace_id"] == committed.workspace_id
+        specs = {spec.platform: spec for _, spec in rec.sent}
+        u = fb_row["short_url"]
+        assert specs["facebook"].caption == compose("facebook", f"See {u}. And {u}!")
+        assert specs["facebook"].link == u
+        assert specs["instagram"].first_comment == f"More: {ig_row['short_url']}"
+        assert specs["instagram"].caption == compose("instagram", s.texts["instagram"])
+        assert specs["instagram"].link is None
+        # The stored variants keep the original URLs.
+        stored = await one(r.engine, "SELECT text, link FROM post_variants WHERE id = :i", i=fb)
+        assert stored == {"text": fb_text, "link": "https://ex.com/a"}
+
+    async def test_fr_i7_3_a_link_is_taken_whole(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, rec = recording_rig(committed, storage)
+        s, _ = await claimed(r, platforms=("facebook",), asset=False)
+        fb = s.variants["facebook"]
+        await set_variant(r.engine, fb, link="https://en.wikipedia.org/wiki/Foo_(bar)")
+        await r.run_once()
+        [row] = await short_links(r.engine, fb)
+        assert row["url_hash"] == sha("https://en.wikipedia.org/wiki/Foo_(bar)")
+        assert row["target_url"].startswith("https://en.wikipedia.org/wiki/Foo_(bar)?utm_source=")
+        [(_, spec)] = rec.sent
+        assert spec.link == row["short_url"]
+        assert spec.caption == s.captions["facebook"]
+
+    # AC 4: determinism
+    async def test_fr_i7_4_resend_retry_and_export_send_the_same_content(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        slow = publish_error("rate_limited", "Slow down.", True)
+        r, rec = recording_rig(committed, storage, fail_before=[slow])
+        s, _ = await claimed(r)  # instagram, with an image
+        ig = s.variants["instagram"]
+        await set_variant(
+            r.engine,
+            ig,
+            text="Book at https://ex.com/book?x=1.",
+            first_comment="More: https://ex.com/menu",
+            link="https://ex.com/a",
+        )
+        await r.run_once()  # attempt 1: a retryable error, so a retry later
+        assert len(await short_links(r.engine, ig)) == 3
+        await make_due(r.engine, s.post_id)
+        assert (await r.tick())["claimed"] == 1
+        rec.fail_after.append(RuntimeError())
+        await r.run_once()  # attempt 2: accepted, then the worker crashed (in doubt)
+        assert len(await short_links(r.engine, ig)) == 3
+        rec.fail_before.append(slow)
+        await requeue_now(r.engine, (await post_row(r.engine, s.post_id))["publish_job_id"])
+        await r.run_once()  # the re-send of key :2 is rate limited
+        assert len(await short_links(r.engine, ig)) == 3
+        r.route(instagram=export_publisher(storage))
+        await requeue_now(r.engine, (await post_row(r.engine, s.post_id))["publish_job_id"])
+        await r.run_once()  # the re-send of key :2 goes to the export
+        assert (await post_row(r.engine, s.post_id))["status"] == "exported"
+        assert len(await short_links(r.engine, ig)) == 3
+        assert [key for key, _ in rec.sent] == [f"{ig}:1", f"{ig}:2", f"{ig}:2"]
+        first = content(rec.sent[0][1])
+        assert all(content(spec) == first for _, spec in rec.sent)
+        caption, first_comment, link = first
+        assert re.fullmatch(short("Book at ", ".\n\n#ramen #tonkotsu"), caption)
+        assert first_comment is not None
+        assert re.fullmatch(short("More: "), first_comment)
+        assert link is not None
+        assert re.fullmatch(short(), link)
+        keys = mod("app.providers.storage.keys")
+        data = await storage.get(keys.export_key(committed.workspace_id, s.brand_id, ig))
+        zf = zipfile.ZipFile(io.BytesIO(data))
+        assert zf.read("caption.txt") == caption.encode()
+        settings = json.loads(zf.read("post.json"))
+        assert (settings["first_comment"], settings["link"]) == (first_comment, link)
+
+    async def test_fr_i7_4_a_domain_change_keeps_stored_links(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, rec = recording_rig(committed, storage, fail_after=[RuntimeError()])
+        s, job_id = await claimed(r)
+        ig = s.variants["instagram"]
+        await set_variant(r.engine, ig, text="Book https://ex.com/book", link=None)
+        await r.run_once()  # in doubt
+        link_domain("https://go.example.com")
+        await requeue_now(r.engine, job_id)
+        await r.run_once()  # the re-send
+        assert (await post_row(r.engine, s.post_id))["status"] == "published"
+        assert [key for key, _ in rec.sent] == [f"{ig}:1", f"{ig}:1"]
+        assert content(rec.sent[0][1]) == content(rec.sent[1][1])
+        [row] = await short_links(r.engine, ig)
+        assert row["short_url"].startswith(f"{ORIGIN}/l/")
+        assert rec.sent[1][1].caption == compose("instagram", f"Book {row['short_url']}")
+        # A new post afterwards uses the new origin: the change took effect.
+        later, _ = await claimed(r)
+        await set_variant(r.engine, later.variants["instagram"], text="Book https://ex.com/book")
+        await r.run_once()
+        caption = rec.sent[-1][1].caption
+        pattern = short("Book ", "\n\n#ramen #tonkotsu", origin="https://go.example.com")
+        assert re.fullmatch(pattern, caption)
+
+    async def test_fr_i7_4_a_resend_from_before_short_links_sends_the_original(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, rec = recording_rig(committed, storage)
+        s, job_id = await claimed(r, asset=False)
+        ig = s.variants["instagram"]
+        # 2200 characters as written, so over the limit once shortened: still never refused.
+        original = {
+            "text": NEAR_LIMIT,
+            "first_comment": "More: https://ex.com/menu",
+            "link": "https://ex.com/a",
+        }
+        await set_variant(r.engine, ig, **original)
+        assert len(compose("instagram", NEAR_LIMIT)) == 2200
+        attempt = mod("app.domain.publishing").PublishAttempt(
+            workspace_id=committed.workspace_id,
+            post_id=s.post_id,
+            post_variant_id=ig,
+            platform="instagram",
+            attempt_no=1,
+            round=1,
+            status="publishing",
+            job_id=job_id,
+            idempotency_key=f"{ig}:1",
+        )
+        async with AsyncSession(r.engine) as session:
+            session.add(attempt)
+            await session.commit()
+        await r.run_once()  # the in-doubt attempt was sent before this job existed
+        assert [key for key, _ in rec.sent] == [f"{ig}:1"]
+        assert content(rec.sent[0][1]) == (
+            compose("instagram", NEAR_LIMIT),
+            original["first_comment"],
+            original["link"],
+        )
+        assert await short_links(r.engine, ig) == []
+        assert (await post_row(r.engine, s.post_id))["status"] == "published"
+
+    async def test_fr_i7_4_a_short_link_in_the_text_is_kept(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        link_domain("https://go.example.com")
+        r, rec = recording_rig(committed, storage)
+        s, _ = await claimed(r, asset=False)
+        ig = s.variants["instagram"]
+        body = "Seen at http://localhost:5110/l/abcdefghijk today."
+        await set_variant(r.engine, ig, text=body, link=None)
+        await r.run_once()
+        [(_, spec)] = rec.sent
+        assert spec.caption == compose("instagram", body)
+        assert await short_links(r.engine, ig) == []
+
+    # AC 5: the rig's publishers receive the rewritten spec
+    async def test_fr_i7_5_export_receives_the_rewritten_spec(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r = Rig(committed, storage).route(**{p: export_publisher(storage) for p in PLATFORMS})
+        s, _ = await claimed(r, platforms=("facebook",))
+        fb = s.variants["facebook"]
+        await set_variant(r.engine, fb, text="Menu: https://ex.com/menu", link="https://ex.com/a")
+        await r.run_once()
+        assert (await post_row(r.engine, s.post_id))["status"] == "exported"
+        by_url = {row["url_hash"]: row["short_url"] for row in await short_links(r.engine, fb)}
+        menu, home = by_url[sha("https://ex.com/menu")], by_url[sha("https://ex.com/a")]
+        keys = mod("app.providers.storage.keys")
+        data = await storage.get(keys.export_key(committed.workspace_id, s.brand_id, fb))
+        zf = zipfile.ZipFile(io.BytesIO(data))
+        assert zf.read("caption.txt") == compose("facebook", f"Menu: {menu}").encode()
+        assert json.loads(zf.read("post.json"))["link"] == home
+
+    async def test_fr_i7_5_fake_publisher_receives_the_rewritten_spec(
+        self, rig: Rig, link_domain: Domain
+    ) -> None:
+        s, _ = await claimed(rig, platforms=("gbp",), asset=False)
+        gbp = s.variants["gbp"]
+        await set_variant(rig.engine, gbp, text="Order https://ex.com/order")
+        await rig.run_once()
+        [(spec, _)] = rig.fake.published.values()
+        by_url = {row["url_hash"]: row["short_url"] for row in await short_links(rig.engine, gbp)}
+        assert spec.caption == compose("gbp", f"Order {by_url[sha('https://ex.com/order')]}")
+        assert spec.link == by_url[sha(s.links["gbp"])]
+
+    # AC 6: the publish backstop
+    async def test_fr_i7_6_a_caption_over_the_limit_once_shortened_is_refused(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, rec = recording_rig(committed, storage)
+        s, _ = await claimed(r, asset=False)  # review_flags=[], visual_source="none"
+        await set_variant(r.engine, s.variants["instagram"], text=NEAR_LIMIT)
+        assert len(compose("instagram", NEAR_LIMIT)) == 2200  # fits as written
+        await r.run_once()
+        message = "The Instagram caption is over 2200 characters once its links are shortened."
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["error_code"]) == ("failed", "validation_failed")
+        assert attempt["error_message"] == message
+        post = await post_row(r.engine, s.post_id)
+        assert (post["status"], post["failure_reason"]) == ("failed", message)
+        assert rec.sent == []
+
+
+class TestFR_I7Round2:
+    async def test_fr_i7_3_text_around_a_url_is_kept_and_targets_are_whole(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, rec = recording_rig(committed, storage)
+        s, _ = await claimed(r, platforms=("facebook",), asset=False)
+        fb = s.variants["facebook"]
+        lines = [
+            ("メニューはこちら", "https://ex.com/menu", "。ご予約を"),
+            ("Read ", "https://en.wikipedia.org/wiki/Foo_(bar)", " today"),
+            ("(see ", "https://ex.com/a", ")."),
+            ("Go ", "https://a.co/it's-here", " now"),
+            ("Book ", "https://ex.com/book", "—it's quick"),
+        ]
+        body = "\n".join("".join(parts) for parts in lines)
+        await set_variant(r.engine, fb, text=body + "\nhttps://straße.de/x", link=None)
+        await r.run_once()
+        found = {row["url_hash"]: row for row in await short_links(r.engine, fb)}
+        assert len(found) == len(lines)  # straße.de is left as written
+        for _, url, _ in lines:
+            assert found[sha(url)]["target_url"].startswith(url + "?utm_source=facebook&"), url
+        shortened = "\n".join(f"{a}{found[sha(url)]['short_url']}{b}" for a, url, b in lines)
+        [(_, spec)] = rec.sent
+        assert spec.caption == compose("facebook", shortened + "\nhttps://straße.de/x")
+
+    async def test_fr_i7_6_a_refused_variant_keeps_no_short_links(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, rec = recording_rig(committed, storage)
+        s, _ = await claimed(r, asset=False)
+        ig = s.variants["instagram"]
+        await set_variant(r.engine, ig, text=NEAR_LIMIT, first_comment="More: https://ex.com/menu")
+        await r.run_once()
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["error_code"]) == ("failed", "validation_failed")
+        assert rec.sent == []
+        assert await short_links(r.engine, ig) == []  # never sent, so nothing is tracked

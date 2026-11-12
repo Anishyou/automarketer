@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     storage_local_root: Path = Path(tempfile.gettempdir()) / "automarketer-storage"
     storage_signing_key: SecretStr | None = Field(None, min_length=32)
     public_api_url: str = "http://localhost:5110"
+    app_link_domain: str | None = None  # the short-link origin (FR-I7); PUBLIC_API_URL when unset
     s3_bucket: str = Field("", validate_default=True)
     s3_endpoint_url: str | None = None
     s3_region: str = "us-east-1"
@@ -82,10 +83,10 @@ class Settings(BaseSettings):
             )
         return value
 
-    @field_validator("public_api_url", "public_web_url")
+    @field_validator("public_api_url", "public_web_url", "app_link_domain")
     @classmethod
-    def _exact_public_origin(cls, value: str) -> str:
-        if not ORIGIN_RE.fullmatch(value):
+    def _exact_public_origin(cls, value: str | None) -> str | None:
+        if value is not None and not ORIGIN_RE.fullmatch(value):
             raise ValueError("must be http(s)://host[:port], with no path or trailing slash")
         return value
 

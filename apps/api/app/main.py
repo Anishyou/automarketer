@@ -16,6 +16,7 @@ from app.api import (
     calendar,
     health,
     jobs,
+    links,
     metrics,
     photo_requests,
     posts,
@@ -102,6 +103,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(photo_requests.brand_router)
     app.include_router(photo_requests.router)
     app.include_router(approval_links.router)
+    app.include_router(links.router)
+    app.include_router(links.post_router)
+    app.include_router(links.brand_router)
     if settings.storage_backend == "local":
         app.include_router(storage.router)
     return app

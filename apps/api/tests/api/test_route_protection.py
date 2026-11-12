@@ -21,6 +21,7 @@ PUBLIC = {
     ("POST", "/v1/photo-requests/{token}/files"),
     ("POST", "/v1/approval-links/{token}"),
     ("POST", "/v1/approval-links/{token}/undo"),
+    ("GET", "/l/{code}"),  # the short-link redirect (FR-I7)
 }
 SESSION_ONLY = {("POST", "/v1/auth/logout"), ("GET", "/v1/me")}
 
@@ -86,3 +87,17 @@ class TestNFR_S1:
 class TestNFR_O3:
     def test_nfr_o3_13_metrics_is_in_openapi_without_a_token(self) -> None:
         assert ("GET", "/metrics") in operations(make_app())
+
+
+class TestFR_I7:
+    def test_fr_i7_15_redirect_is_public_and_click_reads_are_not(self) -> None:
+        ops = operations(app)
+        assert ("GET", "/l/{code}") in ops
+        assert ("GET", "/l/{code}") in PUBLIC
+        for read in (
+            ("GET", "/v1/posts/{post_id}/clicks"),
+            ("GET", "/v1/brands/{brand_id}/clicks"),
+        ):
+            assert read in ops
+            assert read not in PUBLIC
+            assert ops[read].get("security")
