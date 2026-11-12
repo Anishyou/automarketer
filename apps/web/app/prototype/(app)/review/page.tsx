@@ -1,17 +1,222 @@
-import type { Metadata } from "next";
+"use client";
+
+import * as React from "react";
+import { fromZonedTime } from "date-fns-tz";
+import { compose } from "@/components/post/edit-form";
+import { ReviewQueue } from "@/components/post/review-queue";
+import type {
+  Changed,
+  ReviewBrand,
+  ReviewFlag,
+  ReviewPost,
+  ReviewStatus,
+} from "@/components/post/types";
+import { PrototypeShow, PrototypeStates } from "@/components/prototype/prototype-states";
+import { assets } from "@/mocks/assets";
 import { brands } from "@/mocks/brands";
+import { NOW } from "@/mocks/now";
 import { reviewPosts } from "@/mocks/review";
-import { ReviewQueue } from "./review-queue";
 
-export const metadata: Metadata = { title: "Review · AutoMarketer" };
+type Show = "queue" | "done" | "loading" | "error" | "blocked";
 
-export default function ReviewPage() {
-  const posts = reviewPosts.map(({ brandId, ...p }) => {
-    const b = brands.find((x) => x.id === brandId)!;
-    return {
-      ...p,
-      brand: { id: b.id, name: b.name, logo: b.logo, colour: b.colour, timezone: b.timezone },
-    };
+const reviewBrands: ReviewBrand[] = brands.map((b) => ({
+  id: b.id,
+  name: b.name,
+  logo: b.logo,
+  colour: b.colour,
+  timezone: b.timezone,
+}));
+// Fixture photos are library assets; one not in the library is its own id.
+const photos: Record<string, string> = Object.fromEntries([
+  ...assets.flatMap((a) => (a.src ? [[a.id, a.src]] : [])),
+  ...reviewPosts.map((p) => [p.photo.src, p.photo.src]),
+]);
+const assetOf = (src: string) => assets.find((a) => a.src === src)?.id ?? src;
+const RECHECK: ReviewFlag = {
+  level: "block",
+  code: "recheck_pending",
+  message: "Checking your changes. Try again in a moment.",
+  match: null,
+};
+const BANNED: ReviewFlag = {
+  level: "block",
+  code: "banned_word",
+  message: "Uses a banned word.",
+  match: "nothing to prove",
+};
+
+const fixtures = (show: Show): ReviewPost[] =>
+  reviewPosts.map((p, i) => ({
+    id: p.id,
+    brand: reviewBrands.find((b) => b.id === p.brandId)!,
+    status: "needs_review",
+    version: 1,
+    pendingJobId: null,
+    startsAt: p.at,
+    pillar: p.pillar,
+    whyNow: p.why,
+    variants: p.platforms.map((platform) => ({
+      platform,
+      text: p.caption,
+      hashtags: p.hashtags,
+      caption: compose(p.caption, p.hashtags),
+      altText: p.altText ?? p.photo.alt,
+      firstComment: platform === "instagram" ? (p.firstComment ?? null) : null,
+      assetId: assetOf(p.photo.src),
+      visualSource: p.visualSource ?? "owner",
+      aiGenerated: p.aiGenerated ?? false,
+      visualReason: p.visualReason ?? "",
+      flags: [...(p.flags ?? []), ...(show === "blocked" && i === 0 ? [BANNED] : [])],
+    })),
+  }));
+
+// A check finishes 1.5 s after it starts.
+function JobWatch({ onDone }: { jobId: string; onDone: () => void }) {
+  const done = React.useRef(onDone);
+  React.useEffect(() => {
+    done.current = onDone;
   });
-  return <ReviewQueue posts={posts} />;
+  React.useEffect(() => {
+    const t = setTimeout(() => done.current(), 1500);
+    return () => clearTimeout(t);
+  }, []);
+  return null;
+}
+
+// The review queue on fixtures: decisions and edits succeed locally, a saved change is checked
+// for 1.5 s, and the Prototype states pill shows the other states.
+export default function ReviewPage() {
+  const [show, setShow] = React.useState<Show>("queue");
+  const [posts, setPostsState] = React.useState(() => fixtures("queue"));
+  const [filter, setFilter] = React.useState<string | null>(null);
+  const latest = React.useRef(posts);
+  const jobs = React.useRef(0);
+  const setPosts = (next: ReviewPost[]) => {
+    latest.current = next;
+    setPostsState(next);
+  };
+  // Changes one post and answers with it, as the API would.
+  const change = async (id: string, f: (p: ReviewPost) => ReviewPost) => {
+    const next = f(latest.current.find((p) => p.id === id)!);
+    setPosts(latest.current.map((p) => (p.id === id ? next : p)));
+    return next;
+  };
+  const decide = (status: ReviewStatus) => async (p: ReviewPost) => ({
+    ok: true as const,
+    value: await change(p.id, (x) => ({ ...x, status, version: x.version + 1 })),
+  });
+  // A change the brand-safety check looks at again.
+  const checked = async (id: string, f: (p: ReviewPost) => ReviewPost) => {
+    const jobId = `check-${++jobs.current}`;
+    const post = await change(id, (x) => {
+      const y = f(x);
+      return {
+        ...y,
+        version: x.version + 1,
+        pendingJobId: jobId,
+        variants: y.variants.map((v) => ({
+          ...v,
+          flags: [...v.flags.filter((g) => g.code !== "moderation_failed"), RECHECK],
+        })),
+      };
+    });
+    return { ok: true as const, value: { post, jobId } as Changed };
+  };
+
+  const listed = show === "done" ? [] : posts.filter((p) => !filter || p.brand.id === filter);
+  const waiting = reviewBrands.map((b) => ({
+    brandId: b.id,
+    count:
+      show === "done"
+        ? 0
+        : posts.filter((p) => p.brand.id === b.id && p.status === "needs_review").length,
+  }));
+
+  return (
+    <ReviewQueue
+      posts={listed}
+      brands={reviewBrands}
+      waiting={waiting}
+      filter={filter}
+      onFilter={setFilter}
+      load={show === "loading" ? "loading" : show === "error" ? "error" : "ready"}
+      onRetry={() => setShow("queue")}
+      more={null}
+      now={() => Date.parse(NOW)}
+      approve={decide("approved")}
+      reject={decide("rejected")}
+      undo={async (p) => ({
+        ok: true,
+        value: {
+          post: await change(p.id, (x) => ({
+            ...x,
+            status: "needs_review",
+            version: x.version + 1,
+          })),
+          jobId: null,
+        },
+      })}
+      save={(p, opened, draft) =>
+        checked(p.id, (x) => ({
+          ...x,
+          startsAt:
+            draft.date === opened.date && draft.time === opened.time
+              ? x.startsAt
+              : fromZonedTime(`${draft.date}T${draft.time}:00`, x.brand.timezone).toISOString(),
+          variants: x.variants.map((v) => {
+            if (v.platform !== draft.platform) return v;
+            const text = draft.text.trim();
+            return {
+              ...v,
+              text,
+              hashtags: draft.hashtags,
+              caption: compose(text, draft.hashtags),
+              firstComment: draft.firstComment?.trim() || null,
+              assetId: draft.assetId,
+              altText: draft.altText,
+            };
+          }),
+        }))
+      }
+      retryCheck={(p) => checked(p.id, (x) => x)}
+      refetch={async (id) => {
+        // The check passed, so its flag goes.
+        await change(id, (x) => ({
+          ...x,
+          pendingJobId: null,
+          variants: x.variants.map((v) => ({
+            ...v,
+            flags: v.flags.filter((f) => f.code !== "recheck_pending"),
+          })),
+        }));
+      }}
+      JobWatch={JobWatch}
+      photos={photos}
+      wantPhoto={() => {}}
+      loadPhotos={async (brandId) => ({
+        items: assets.filter((a) => a.brandId === brandId),
+        next: null,
+      })}
+      basePath="/prototype"
+      brandsHref="/prototype/brands"
+    >
+      <PrototypeStates hint="See the queue with posts waiting, every post decided, loading, a load error, or a post the brand-safety check blocked.">
+        <PrototypeShow
+          value={show}
+          options={[
+            { value: "queue", label: "3 posts waiting" },
+            { value: "done", label: "All caught up" },
+            { value: "loading", label: "Loading" },
+            { value: "error", label: "Load error" },
+            { value: "blocked", label: "A blocked post" },
+          ]}
+          onChange={(v) => {
+            setShow(v);
+            setFilter(null);
+            setPosts(fixtures(v));
+          }}
+        />
+      </PrototypeStates>
+    </ReviewQueue>
+  );
 }
