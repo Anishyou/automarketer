@@ -42,6 +42,9 @@ ENV_VARS = (
     "AGGREGATOR_API_KEY",
     "AGGREGATOR_DOMAIN",
     "AGGREGATOR_PRIVATE_KEY",
+    "CAP_POSTS_PER_DAY",
+    "CAP_RENDERS_PER_DAY",
+    "CAP_REQUESTS_PER_DAY",
 )
 
 
@@ -575,3 +578,39 @@ class TestNFR_S6:
             "AGGREGATOR_API_KEY: Value error, must be printable ASCII with no spaces or line breaks"
         ) in error_lines(exc)
         assert value.strip() not in str(exc.value)
+CAPS = {
+    "CAP_POSTS_PER_DAY": ("cap_posts_per_day", "CAP_POSTS_DEFAULT", 50),
+    "CAP_RENDERS_PER_DAY": ("cap_renders_per_day", "CAP_RENDERS_DEFAULT", 20),
+    "CAP_REQUESTS_PER_DAY": ("cap_requests_per_day", "CAP_REQUESTS_DEFAULT", 1000),
+}
+
+
+class TestFR_L3:
+    def test_fr_l3_1_defaults(self) -> None:
+        s: Any = get_settings()
+        mod = importlib.import_module("app.core.settings")
+        assert mod.CAP_MAX == 100000
+        for _, (attr, constant, default) in CAPS.items():
+            assert getattr(s, attr) == default
+            assert getattr(mod, constant) == default
+
+    @pytest.mark.parametrize("name", list(CAPS))
+    @pytest.mark.parametrize("value", ["0", "100001", "ten", "-1", "1.5"])
+    def test_fr_l3_1_rejects_bad_values_and_names_the_variable(
+        self, monkeypatch: pytest.MonkeyPatch, name: str, value: str
+    ) -> None:
+        monkeypatch.setenv(name, value)
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        lines = str(exc.value).splitlines()
+        assert lines[0] == "Invalid configuration:"
+        assert [line for line in lines[1:] if line.strip().startswith(name)], str(exc.value)
+
+    @pytest.mark.parametrize("name", list(CAPS))
+    @pytest.mark.parametrize("value", [1, 100000])
+    def test_fr_l3_1_accepts_the_bounds(
+        self, monkeypatch: pytest.MonkeyPatch, name: str, value: int
+    ) -> None:
+        monkeypatch.setenv(name, str(value))
+        s: Any = get_settings()
+        assert getattr(s, CAPS[name][0]) == value
