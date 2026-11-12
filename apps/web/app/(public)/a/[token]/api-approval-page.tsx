@@ -10,7 +10,12 @@ import { api } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 type LinkOut = components["schemas"]["ApprovalLinkOut"];
-type ExpiredDetails = { brand_name: string; expired_at: string; waiting: boolean };
+type ExpiredDetails = {
+  brand_name: string;
+  expired_at: string;
+  waiting: boolean;
+  timezone?: string;
+};
 type Answer = { data?: LinkOut; error?: unknown; response: Response };
 
 const WHEN = "EEE d MMM, HH:mm";
@@ -22,6 +27,23 @@ const UNREACHABLE = {
 // The tap of each token, sent once per page load: StrictMode's second effect and any remount
 // share the request in flight instead of sending another. Only "Try again" sends a new one.
 const taps = new Map<string, Promise<ApprovalScreenView>>();
+
+// An undo outlives a reload: a bare tap after it would decide the post again.
+const UNDONE = "approval-undone:";
+const undone = (token: string): LinkOut | null => {
+  try {
+    const saved = sessionStorage.getItem(UNDONE + token);
+    return saved ? (JSON.parse(saved) as LinkOut) : null;
+  } catch {
+    return null;
+  }
+};
+
+// The API sends the caption as published: the text, a blank line, then the hashtags.
+const textOf = (caption: string, hashtags: string[]) => {
+  const tail = `\n\n${hashtags.map((h) => `#${h}`).join(" ")}`;
+  return hashtags.length > 0 && caption.endsWith(tail) ? caption.slice(0, -tail.length) : caption;
+};
 
 function toView(out: LinkOut): ApprovalScreenView {
   const f = (at: string, fmt = WHEN) => formatInTimeZone(at, out.timezone, fmt);
@@ -46,9 +68,8 @@ function toView(out: LinkOut): ApprovalScreenView {
         // Brands have no logo or colour yet: the band is bg-card with the monogram.
         brand: { name: out.brand.name, logo: null, colour: null },
         photo: post.photo_url ? { src: post.photo_url, alt: post.photo_alt ?? "" } : null,
-        // The caption is the one that goes out, hashtags included.
-        caption: post.caption,
-        hashtags: [],
+        caption: textOf(post.caption, post.hashtags),
+        hashtags: post.hashtags,
         goesOut: f(post.starts_at),
         // The API calls Google Business Profile `gbp`.
         platforms: post.platforms.map((p) => (p === "gbp" ? "google_business" : p)),
@@ -70,7 +91,9 @@ async function viewOf(request: () => Promise<Answer>): Promise<ApprovalScreenVie
       return {
         kind: "expired",
         brand: { name: details.brand_name, logo: null, colour: null },
-        endedOn: format(new Date(details.expired_at), WHEN),
+        endedOn: details.timezone
+          ? formatInTimeZone(details.expired_at, details.timezone, WHEN)
+          : format(new Date(details.expired_at), WHEN),
         waiting: details.waiting,
       };
   } catch {}
@@ -95,7 +118,8 @@ export function ApiApprovalPage({ token }: { token: string }) {
       document.removeEventListener("visibilitychange", onVisible);
       let sent = taps.get(token);
       if (!sent) {
-        sent = tap(token);
+        const saved = undone(token);
+        sent = saved ? Promise.resolve(toView(saved)) : tap(token);
         taps.set(token, sent);
       }
       void sent.then((v) => live && setView(v));
@@ -112,8 +136,10 @@ export function ApiApprovalPage({ token }: { token: string }) {
   // Decisions send the version on screen, never a refetched one.
   const decide = async (action: ApprovalAction, version: number) => {
     const next = await tap(token, { action, version });
-    if (next.kind === "load-error") toast({ variant: "error", ...UNREACHABLE });
-    else setView(next);
+    if (next.kind === "load-error") return toast({ variant: "error", ...UNREACHABLE });
+    sessionStorage.removeItem(UNDONE + token);
+    taps.set(token, Promise.resolve(next));
+    setView(next);
   };
 
   const undo = async () => {
@@ -121,7 +147,12 @@ export function ApiApprovalPage({ token }: { token: string }) {
       const { data, response } = await api.POST("/v1/approval-links/{token}/undo", {
         params: { path: { token } },
       });
-      if (data) return setView(toView(data));
+      if (data) {
+        const next = toView(data);
+        sessionStorage.setItem(UNDONE + token, JSON.stringify(data));
+        taps.set(token, Promise.resolve(next));
+        return setView(next);
+      }
       if (response.status === 409)
         return toast({ variant: "error", title: "This can no longer be undone." });
       if (response.status === 404) return setView({ kind: "unknown" });

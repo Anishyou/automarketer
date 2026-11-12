@@ -338,6 +338,64 @@ describe("FR-G7 approval landing page", () => {
     expect(sent).toHaveLength(2);
   });
 
+  // Round 2 regressions.
+  test("fr_g7_20_a_reload_after_undo_shows_undone_and_decides_nothing", async () => {
+    route = (s) =>
+      s.path.endsWith("/undo")
+        ? json(200, out("undone", { current_version: 3 }))
+        : json(200, APPROVED);
+    await mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await h1("Undone")).toBeInTheDocument();
+    cleanup();
+    // A reload: fresh modules, so no tap is held in memory, only what the page stored.
+    vi.resetModules();
+    const [page, layout] = await Promise.all([import("./page"), import("../../layout")]);
+    render(
+      createElement(
+        StrictMode,
+        null,
+        await node(layout.default as unknown as Comp<{ children: ReactNode }>, {
+          children: await node(page.default as unknown as Comp<TokenProps>, {
+            params: Promise.resolve({ token }),
+          }),
+        }),
+      ),
+    );
+    expect(await h1("Undone")).toBeInTheDocument();
+    await settle();
+    expect(sent).toHaveLength(2);
+  });
+
+  test("fr_g7_20_expired_date_is_in_the_brands_timezone", async () => {
+    route = () =>
+      fail(410, "approval_link_expired", "m", {
+        brand_name: "Nori Kitchen",
+        expired_at: "2026-10-26T12:00:00Z",
+        waiting: true,
+        timezone: "Pacific/Auckland",
+      });
+    await mount();
+    expect(await h1("This link has expired")).toBeInTheDocument();
+    expect(screen.getByText(/this one ended on Tue 27 Oct, 01:00/)).toBeInTheDocument();
+  });
+
+  test("fr_g7_20_hashtags_show_apart_from_the_caption", async () => {
+    const post = { ...POST, caption: `${POST.caption}\n\n#ramen #tonkotsu` };
+    route = () => json(200, { ...APPROVED, post });
+    await mount();
+    expect(await h1("Post approved")).toBeInTheDocument();
+    expect(screen.getByText(POST.caption)).toBeInTheDocument();
+    expect(screen.getByText("#ramen #tonkotsu")).toBeInTheDocument();
+  });
+
+  test("fr_g7_20_heading_lines_wrap_long_addresses", async () => {
+    const by = "christopher.alexander.montgomery@restaurantgroupholdings.example.com";
+    route = () => json(200, out("open_in_app", { reason: "rewriting", by, at: APPROVED.at }));
+    await mount();
+    expect(await screen.findByText(new RegExp(by))).toHaveClass("break-words");
+  });
+
   test("fr_g7_20_metadata_is_noindex_and_no_referrer", () => {
     const metadata = PageModule.metadata as {
       title?: unknown;

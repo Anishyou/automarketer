@@ -171,7 +171,7 @@ export function ApprovalScreen({
         {title}
       </h1>
       {lines.map((l) => (
-        <p key={l} className="text-body text-muted-foreground">
+        <p key={l} className="text-body text-muted-foreground break-words">
           {l}
         </p>
       ))}
@@ -317,14 +317,16 @@ export function ApprovalScreen({
               "This post changed after we emailed you",
               changedLine(link.changes, link.at, link.by),
             )}
-            <section aria-labelledby="changes" className="flex flex-col gap-3">
-              <h2 id="changes" className="text-headline">
-                What changed
-              </h2>
-              {link.changes.map((c) => (
-                <Change key={c.field} change={c} />
-              ))}
-            </section>
+            {link.changes.length > 0 && (
+              <section aria-labelledby="changes" className="flex flex-col gap-3">
+                <h2 id="changes" className="text-headline">
+                  What changed
+                </h2>
+                {link.changes.map((c) => (
+                  <Change key={c.field} change={c} />
+                ))}
+              </section>
+            )}
             {preview}
           </>
         );
