@@ -554,6 +554,8 @@ class TestFR_H7:
             "timezone": "Europe/Berlin",
             "country": "DE",
             "region": "BY",
+            "digest": "daily",
+            "quiet_hours": None,
         }
         assert await env.brand_row() == {
             "timezone": "Europe/Berlin",
