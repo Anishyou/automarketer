@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.errors import AppError
 from app.domain.jobs import Job, JobStatus
+from app.services.quotas import QUOTA_EXCEEDED
 from app.workers.handlers import HANDLERS, Handler
 from app.workers.queue import JobCancelled, JobContext, JobQueue
 
@@ -131,7 +132,9 @@ class Worker:
                 tags = {k: fields[k] for k in ("job_id", "job_type", "workspace_id")}
                 sentry_sdk.capture_exception(exc, tags=tags)
             error = error_of(exc)
-            status = await self.queue.fail(job, error)
+            # A daily cap (FR-L3) cannot clear on a retry within minutes, so the job ends now.
+            retry = not (isinstance(exc, AppError) and exc.code == QUOTA_EXCEEDED)
+            status = await self.queue.fail(job, error, retry=retry)
         else:
             ok = await self.queue.finish(job.id, JobStatus.succeeded, result=result)
             status = JobStatus.succeeded if ok else None

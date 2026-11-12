@@ -153,9 +153,11 @@ class JobQueue:
             values["error"] = error
         return await self._update(job_id, **values)
 
-    async def fail(self, job: Job, error: dict[str, str]) -> JobStatus | None:
+    async def fail(
+        self, job: Job, error: dict[str, str], *, retry: bool = True
+    ) -> JobStatus | None:
         """Records a failed attempt: cancelled if a cancel was requested, queued again after the
-        backoff while attempts remain, else dead. None if the lease was lost."""
+        backoff while attempts remain and `retry` is set, else dead. None if the lease was lost."""
         async with self.engine.begin() as conn:
             cancel = await conn.scalar(
                 select(Job.cancel_requested)
@@ -171,7 +173,7 @@ class JobQueue:
             values: dict[str, Any] = {"error": error, "locked_by": None, "locked_until": None}
             if cancel:
                 values["status"] = JobStatus.cancelled
-            elif job.attempts < job.max_attempts:
+            elif retry and job.attempts < job.max_attempts:
                 delay = timedelta(seconds=backoff_seconds(job.attempts))
                 values |= {"status": JobStatus.queued, "run_after": func.now() + delay}
             else:
