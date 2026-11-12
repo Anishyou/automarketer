@@ -15,6 +15,8 @@ from app.providers.pricing import PRICES
 
 # scheme://host[:port] with nothing after it: no path, trailing slash, query or wildcard.
 ORIGIN_RE = re.compile(r"https?://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*(:\d{1,5})?")
+# An HTTP header value with no whitespace: a stray newline would fail every request unsent.
+HEADER_TOKEN_RE = re.compile(r"[\x21-\x7e]+")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}  # urlsplit hostnames, no brackets
 
 
@@ -102,6 +104,13 @@ class Settings(BaseSettings):
             key = b""
         if len(key) != 32:
             raise ValueError("must be 32 bytes, base64-encoded")
+        return value
+
+    @field_validator("aggregator_api_key")
+    @classmethod
+    def _header_safe(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not HEADER_TOKEN_RE.fullmatch(value.get_secret_value()):
+            raise ValueError("must be printable ASCII with no spaces or line breaks")
         return value
 
     @field_validator("aggregator_api_url")

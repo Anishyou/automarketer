@@ -554,3 +554,24 @@ class TestNFR_S6:
         assert s.aggregator_api_key is None
         assert s.aggregator_domain is None
         assert s.aggregator_private_key is None
+
+    @pytest.mark.parametrize(
+        "value",
+        ["test-api-key" + chr(10), "test api key", "test-api-k" + chr(0xE9) + "y"],
+        ids=["trailing_newline", "space", "non_ascii"],
+    )
+    @pytest.mark.parametrize("providers", ["fake", "real"])
+    def test_nfr_s6_16_aggregator_api_key_must_be_header_safe(
+        self, monkeypatch: pytest.MonkeyPatch, value: str, providers: str
+    ) -> None:
+        """A key that can't go into the Authorization header fails at startup, not on every
+        publish (where h11 refuses it unsent and the post would be left in doubt)."""
+        if providers == "real":
+            set_real(monkeypatch)
+        monkeypatch.setenv("AGGREGATOR_API_KEY", value)
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert (
+            "AGGREGATOR_API_KEY: Value error, must be printable ASCII with no spaces or line breaks"
+        ) in error_lines(exc)
+        assert value.strip() not in str(exc.value)
