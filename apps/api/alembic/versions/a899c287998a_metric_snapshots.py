@@ -1,7 +1,7 @@
 """metric_snapshots
 
 Revision ID: a899c287998a
-Revises: 6ef3730d5aa5
+Revises: 529cf232e5fe
 Create Date: 2026-11-12 13:00:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "a899c287998a"
-down_revision: Union[str, Sequence[str], None] = "6ef3730d5aa5"
+down_revision: Union[str, Sequence[str], None] = "529cf232e5fe"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
