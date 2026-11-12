@@ -2,13 +2,14 @@
 the publishing partner. A variant without a connected account, or whose media breaks
 MEDIA_RULES, is exported instead, as before this publisher existed."""
 
+import uuid
 from dataclasses import dataclass
 
 import structlog
 
 from app.core.security import SecretBox, SecretUnreadable
 from app.domain.social_accounts import read_profile_key
-from app.domain.strategy import PLATFORM_NAMES
+from app.domain.strategy import PLATFORM_NAMES, Platform
 from app.providers.aggregator.client import AggregatorClient, AggregatorError, facebook_text
 from app.providers.publishers.base import (
     Media,
@@ -52,6 +53,7 @@ MESSAGES = {
     "rate_limited": "Our publishing partner is busy.",
     "aggregator_auth": "Our publishing partner refused our credentials.",
     "aggregator_unavailable": "Our publishing partner could not be reached.",
+    "metrics_unavailable": "{name} has no results for this post.",
 }
 UNREADABLE = "This brand's publishing connection can't be read."
 
@@ -148,5 +150,25 @@ class AggregatorPublisher(Publisher):
             raise PublishError(exc.code, message, exc.retryable) from None
         return PublishResult(posted.remote_id, posted.url, None)
 
-    async def fetch_metrics(self, remote_id: str) -> PostMetrics | None:
-        return None
+    async def fetch_metrics(
+        self,
+        remote_id: str,
+        *,
+        brand_id: uuid.UUID,
+        platform: Platform,
+        aggregator_profile_key: bytes | None,
+    ) -> PostMetrics | None:
+        if aggregator_profile_key is None:
+            return None
+        try:
+            key = read_profile_key(self.box, aggregator_profile_key, brand_id)
+        except SecretUnreadable:
+            raise PublishError("profile_key_unreadable", UNREADABLE, True) from None
+        try:
+            result = await self.client.post_analytics(key, platform=platform, remote_id=remote_id)
+        except AggregatorError as exc:
+            message = MESSAGES[exc.code].format(name=PLATFORM_NAMES[platform])
+            raise PublishError(exc.code, message, exc.retryable) from None
+        if all(v is None for v in result.values()):
+            return None
+        return PostMetrics(**result)
