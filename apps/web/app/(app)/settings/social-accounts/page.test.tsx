@@ -377,4 +377,57 @@ describe("FR-H8 social accounts settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await rows()).toHaveLength(3);
   });
+
+  // ---- Round 2: every Try again moves focus on success and re-announces a repeat failure ----
+  test("ac22_try_again_on_the_list_moves_focus_to_the_h1_once_the_rows_show", async () => {
+    let broken = true;
+    routes[LIST] = () => (broken ? json(500, err("internal_error")) : json(200, ACCOUNTS));
+    await mount();
+    expect(await screen.findByText("Couldn't load social accounts", {}, LONG)).toBeInTheDocument();
+    broken = false;
+    const button = screen.getByRole("button", { name: "Try again" });
+    button.focus();
+    fireEvent.click(button);
+    await rows();
+    await waitFor(
+      () =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("heading", { level: 1, name: "Social accounts" }),
+        ),
+      SLOW,
+    );
+  });
+
+  test("ac20_a_repeat_502_sync_mounts_the_banner_again_and_success_focuses_the_h1", async () => {
+    let answer = 502;
+    routes[SYNC] = () =>
+      answer === 200
+        ? json(200, ACCOUNTS)
+        : json(502, err("aggregator_unavailable", "Partner is down."));
+    await mount();
+    await rows();
+    const status = () =>
+      screen
+        .queryAllByRole("status")
+        .find((b) => b.textContent?.includes("Couldn't check with our publishing partner"));
+    await waitFor(() => expect(status()).toBeDefined(), LONG);
+    const first = status()!;
+    const button = within(first).getByRole("button", { name: "Try again" });
+    button.focus();
+    fireEvent.click(button);
+    // A new Banner element is announced again, and focus is back on its Try again.
+    await waitFor(() => expect(status()).not.toBe(first), SLOW);
+    const again = within(status()!).getByRole("button", { name: "Try again" });
+    await waitFor(() => expect(document.activeElement).toBe(again), SLOW);
+    answer = 200;
+    fireEvent.click(again);
+    await waitFor(() => expect(status()).toBeUndefined(), SLOW);
+    await waitFor(
+      () =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("heading", { level: 1, name: "Social accounts" }),
+        ),
+      SLOW,
+    );
+  });
 });

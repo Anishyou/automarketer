@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Platform } from "@/components/brand/types";
-import { TryAgainBanner } from "@/components/post/post-detail";
+import { focusHeading, TryAgainBanner } from "@/components/post/post-detail";
 import { SettingsHeader } from "@/components/settings/section";
 import {
   SocialAccountsSettings,
@@ -70,7 +70,8 @@ function Accounts({ brandId }: { brandId: string }) {
   });
   const brand = useBrandHeader(brandId);
   // useBrandHeader's query, read from the cache (this component re-renders with it).
-  const profileFailed = queryClient.getQueryState(["profile", brandId])?.status === "error";
+  const profileState = queryClient.getQueryState(["profile", brandId]);
+  const profileFailed = profileState?.status === "error" && profileState.data === undefined;
   const params = { params: { path: { brand_id: brandId } } };
   const list = useQuery({
     queryKey: ["social-accounts", brandId],
@@ -86,9 +87,9 @@ function Accounts({ brandId }: { brandId: string }) {
   });
 
   const [problem, setProblem] = React.useState<SyncProblem | null>(null);
-  const [syncing, setSyncing] = React.useState(false);
+  // Answers false when the sync left a problem worth trying again.
   const sync = React.useCallback(async () => {
-    setSyncing(true);
+    const again = { message: "These may be out of date. Try again in a minute.", retry: true };
     try {
       const { data, error, response } = await api.POST(
         "/v1/brands/{brand_id}/social-accounts/sync",
@@ -103,11 +104,15 @@ function Accounts({ brandId }: { brandId: string }) {
           message: (error as { error?: { message?: string } })?.error?.message ?? "",
           retry: false,
         });
-      else setProblem({ message: "These may be out of date. Try again in a minute.", retry: true });
+      else {
+        setProblem(again);
+        return false;
+      }
+      return true;
     } catch {
-      setProblem({ message: "These may be out of date. Try again in a minute.", retry: true });
+      setProblem(again);
+      return false;
     }
-    setSyncing(false);
   }, [brandId, queryClient]);
   const loaded = Boolean(list.data);
   const synced = React.useRef(false);
@@ -116,6 +121,16 @@ function Accounts({ brandId }: { brandId: string }) {
     synced.current = true;
     void sync();
   }, [loaded, sync]);
+
+  // After a Try again that worked, focus the h1 of the page it led to (the rows' own header).
+  const [refocus, setRefocus] = React.useState(false);
+  const ready = Boolean(list.data && (brand.name || profileFailed));
+  React.useEffect(() => {
+    if (refocus && ready) {
+      setRefocus(false);
+      focusHeading();
+    }
+  }, [refocus, ready]);
 
   const [pending, setPending] = React.useState<{ brandId: string; platform: Platform } | null>(
     null,
@@ -158,7 +173,8 @@ function Accounts({ brandId }: { brandId: string }) {
 
   if (list.error instanceof ApiError && [404, 422].includes(list.error.status))
     return <OpenBrand />;
-  if (list.isError)
+  // A failed refetch keeps the loaded rows; only a first load that failed shows the Banner.
+  if (list.isError && !list.data)
     return (
       <>
         <SettingsHeader title="Social accounts" lead={lead} />
@@ -166,10 +182,11 @@ function Accounts({ brandId }: { brandId: string }) {
           title="Couldn't load social accounts"
           description="Check your connection and try again."
           onRetry={async () => !(await list.refetch()).isError}
+          onRecovered={() => setRefocus(true)}
         />
       </>
     );
-  if (!list.data || !(brand.name || profileFailed))
+  if (!ready || !list.data)
     return (
       <>
         <SettingsHeader title="Social accounts" lead={lead} />
@@ -197,26 +214,18 @@ function Accounts({ brandId }: { brandId: string }) {
       pending={pending}
       onConnect={(_, platform) => void connect(platform)}
       notice={
-        problem && (
-          <Banner
+        problem &&
+        (problem.retry ? (
+          <TryAgainBanner
             variant="warning"
             title={PARTNER}
             description={problem.message}
-            action={
-              problem.retry && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="w-max"
-                  loading={syncing}
-                  onClick={() => void sync()}
-                >
-                  Try again
-                </Button>
-              )
-            }
+            onRetry={sync}
+            onRecovered={() => setRefocus(true)}
           />
-        )
+        ) : (
+          <Banner variant="warning" title={PARTNER} description={problem.message} />
+        ))
       }
     />
   );
