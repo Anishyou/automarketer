@@ -178,6 +178,10 @@ async def committed(migrated_database_url: str) -> AsyncIterator[Committed]:
         finally:
             async with engine.begin() as conn:
                 await conn.execute(text("DELETE FROM workspaces WHERE id = :i"), {"i": ws.id})
+                # Daily cap counters (FR-L3) have no workspace FK.
+                await conn.execute(
+                    text("DELETE FROM rate_limits WHERE key LIKE :k"), {"k": f"quota:%:{ws.id}"}
+                )
                 await conn.execute(text("DELETE FROM users WHERE email LIKE '%@committed.test'"))
     finally:
         await engine.dispose()

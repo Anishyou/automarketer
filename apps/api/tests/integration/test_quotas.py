@@ -691,10 +691,17 @@ class TestFR_L3_PerWorkspace:
     async def test_fr_l3_8_a_call_for_one_workspace_is_not_charged_to_another(
         self, committed: Committed, workspaces: list[uuid.UUID]
     ) -> None:
+        # A real workspace: the UsageRecord of the call has a workspace FK.
         other = uuid.uuid4()
+        await sql(
+            committed.engine, "INSERT INTO workspaces (id, name) VALUES (:i, 'Other')", i=other
+        )
         workspaces.append(other)
-        registry, calls, _ = text_registry(committed.engine, (OK, OK), per_day=1)
-        await structured(registry, committed.workspace_id)
-        await structured(registry, other)
-        assert len(calls) == 2
-        assert await counter(committed.engine, f"quota:requests:{other}") == 1
+        try:
+            registry, calls, _ = text_registry(committed.engine, (OK, OK), per_day=1)
+            await structured(registry, committed.workspace_id)
+            await structured(registry, other)
+            assert len(calls) == 2
+            assert await counter(committed.engine, f"quota:requests:{other}") == 1
+        finally:
+            await sql(committed.engine, "DELETE FROM workspaces WHERE id = :i", i=other)
