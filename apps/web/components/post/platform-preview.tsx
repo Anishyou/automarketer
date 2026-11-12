@@ -41,21 +41,22 @@ function Caption({ id, text, lead }: { id: Platform; text: string; lead?: string
   const [open, setOpen] = React.useState(false);
   // Apps count characters, not UTF-16 units, so an emoji is one.
   const chars = Array.from(text);
-  const cut = !open && chars.length > rule.shows;
+  const long = chars.length > rule.shows;
   return (
     <p className="text-body whitespace-pre-line">
       {lead && <span className="font-semibold">{lead} </span>}
-      {cut ? `${chars.slice(0, rule.shows).join("").trimEnd()}…` : text}
-      {cut && (
+      {long && !open ? `${chars.slice(0, rule.shows).join("").trimEnd()}…` : text}
+      {/* The button stays once open, as "less", so focus is not lost. */}
+      {long && (
         <>
           {" "}
           <button
             type="button"
-            aria-expanded={false}
-            onClick={() => setOpen(true)}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
             className="rounded-sm text-muted-foreground hover:underline"
           >
-            {rule.more}
+            {open ? "less" : rule.more}
           </button>
         </>
       )}
@@ -105,17 +106,15 @@ export function PlatformPreview({
       className="rounded-full"
     />
   );
+  // The crop the API posts: 4:5 on Instagram, square elsewhere (PLATFORM_RULES aspect).
+  const crop = id === "instagram" ? "aspect-[4/5]" : "aspect-square";
   const image = photo ? (
     <div className="relative">
       {photo.src ? (
         // eslint-disable-next-line @next/next/no-img-element -- a fixture or signed URL
-        <img
-          src={photo.src}
-          alt={photo.alt}
-          className="aspect-[4/5] w-full bg-muted object-cover"
-        />
+        <img src={photo.src} alt={photo.alt} className={`${crop} w-full bg-muted object-cover`} />
       ) : (
-        <div className="aspect-[4/5] w-full bg-muted" />
+        <div className={`${crop} w-full bg-muted`} />
       )}
       {ai && (
         <Badge className="absolute top-2 left-2 border bg-popover text-popover-foreground">
@@ -125,7 +124,9 @@ export function PlatformPreview({
       )}
     </div>
   ) : (
-    <div className="flex aspect-[4/5] w-full flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">
+    <div
+      className={`flex ${crop} w-full flex-col items-center justify-center gap-2 bg-muted text-muted-foreground`}
+    >
       <ImageOff className="size-8" aria-hidden />
       <span className="text-caption">No photo</span>
     </div>
