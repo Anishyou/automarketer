@@ -339,7 +339,7 @@ describe("FR-G7 approval landing page", () => {
   });
 
   // Round 2 regressions.
-  test("fr_g7_20_a_reload_after_undo_shows_undone_and_decides_nothing", async () => {
+  test.each([false, true])("fr_g7_20_undo_then_remount_reload_%s_shows_undone", async (reload) => {
     route = (s) =>
       s.path.endsWith("/undo")
         ? json(200, out("undone", { current_version: 3 }))
@@ -348,9 +348,12 @@ describe("FR-G7 approval landing page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
     expect(await h1("Undone")).toBeInTheDocument();
     cleanup();
-    // A reload: fresh modules, so no tap is held in memory, only what the page stored.
-    vi.resetModules();
-    const [page, layout] = await Promise.all([import("./page"), import("../../layout")]);
+    // A reload gets fresh modules, so no tap is held in memory, only what the page stored;
+    // a client-side navigation back keeps the module and its last answer.
+    if (reload) vi.resetModules();
+    const [page, layout] = reload
+      ? await Promise.all([import("./page"), import("../../layout")])
+      : [PageModule, LayoutModule];
     render(
       createElement(
         StrictMode,
