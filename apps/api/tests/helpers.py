@@ -30,7 +30,7 @@ REAL_ENV: dict[str, str] = {
     "PROVIDERS": "real",
     "OPENAI_API_KEY": "sk-test-123",
     "SMTP_HOST": "smtp.example.com",
-    "EMAIL_FROM": "hello@example.com",
+    "EMAIL_FROM": "hi@example.com",
     "TOKEN_ENCRYPTION_KEY": base64.b64encode(b"t" * 32).decode(),
     "AGGREGATOR_API_URL": "https://aggregator.example",
     "AGGREGATOR_API_KEY": "test-api-key",
