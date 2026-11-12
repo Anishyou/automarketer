@@ -5,7 +5,7 @@ import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -54,12 +54,13 @@ class BrandClicksOut(BaseModel):
 
 
 @router.get("/l/{code}", status_code=302, response_class=RedirectResponse)
-async def follow(code: str, request: Request, db: Db) -> RedirectResponse:
+async def follow(code: str, request: Request, db: Db) -> Response:
     # client is None only off a TCP socket (e.g. a unix socket); those share one bucket.
     ip = request.client.host if request.client else "unknown"
     headers = request.headers
     target = await links.follow(db, code, ip, headers.get("user-agent"), headers.get("referer"))
-    return RedirectResponse(target, status_code=302, headers={"Cache-Control": "no-store"})
+    # Not RedirectResponse: it re-quotes the URL, and Location must be the stored target as is.
+    return Response(status_code=302, headers={"Location": target, "Cache-Control": "no-store"})
 
 
 @post_router.get("/{post_id}/clicks")
