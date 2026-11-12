@@ -17,11 +17,12 @@ from app.core.errors import AppError
 from app.domain.assets import Asset
 from app.domain.posts import Post, PostVariant
 from app.domain.publishing import PublishAttempt
+from app.domain.strategy import PLATFORM_NAMES as PLATFORM_NAMES  # moved; still importable here
 from app.domain.strategy import Platform
 from app.providers.publishers.base import Media, PostSpec, Publisher, PublishError
 from app.providers.registry import _release_slots
 from app.providers.storage.keys import CONTENT_TYPES, asset_key
-from app.services import links, post_generation
+from app.services import links, post_generation, social_accounts
 from app.services.post_generation import PLATFORM_RULES
 from app.workers.queue import JobContext, JobQueue
 
@@ -33,12 +34,6 @@ MAX_RECOVERIES = 3  # per round; also indexes RETRY_DELAYS for in-doubt re-sends
 # owner can still undo the approval (job 028: within 10 minutes) before the export runs.
 UNDO_WINDOW = timedelta(minutes=10)
 CLAIM_LIMIT = 100  # posts per tick step
-PLATFORM_NAMES = {
-    "instagram": "Instagram",
-    "facebook": "Facebook",
-    "gbp": "Google Business Profile",
-    "linkedin": "LinkedIn",
-}
 IN_DOUBT = "Publishing stopped before it finished. Check {name} before you publish this post again."
 RECOVERY_FAILED = "Publishing stopped and could not be resumed."
 CANCELLED = "Publishing was cancelled."
@@ -209,7 +204,9 @@ async def _publish(
                 exported |= latest.export_key is not None  # live: never sent again
                 continue
             resend = latest is not None and latest.status == "publishing"  # in doubt
-            spec = await _spec(s, v, brand_id, scheduled_for, resend)
+            # A re-send keeps its first call's route (NFR-C1); a new attempt takes today's.
+            resend_via = latest.via_aggregator if latest is not None and resend else None
+            spec = await _spec(s, v, brand_id, scheduled_for, resend_via)
             if latest is not None and resend:
                 attempt = latest
                 # Never re-sent once refused, or without a key the platform deduplicates.
@@ -230,6 +227,7 @@ async def _publish(
                     round=round_,
                     status="publishing",
                     job_id=ctx.job_id,
+                    via_aggregator=spec.aggregator_profile_key is not None,
                 )
                 attempt.idempotency_key = f"{v.id}:{attempt.attempt_no}"
                 problem = _refusal(v, name, spec) or "; ".join(await publisher.validate(spec))
@@ -329,10 +327,20 @@ async def _finish(
 
 
 async def _spec(
-    s: AsyncSession, v: PostVariant, brand_id: uuid.UUID, scheduled_for: datetime, resend: bool
+    s: AsyncSession,
+    v: PostVariant,
+    brand_id: uuid.UUID,
+    scheduled_for: datetime,
+    resend_via: bool | None,
 ) -> PostSpec:
+    """`resend_via` is the in-doubt attempt's via_aggregator; None for a new attempt."""
     platform = cast(Platform, v.platform)
+    resend = resend_via is not None
     text, first_comment, link = await links.rewrite(s, v, brand_id, scheduled_for, resend=resend)
+    if resend_via is None:
+        profile_key = await social_accounts.publish_key(s, brand_id, platform)
+    else:
+        profile_key = await social_accounts.profile_key(s, brand_id) if resend_via else None
     return PostSpec(
         workspace_id=v.workspace_id,
         brand_id=brand_id,
@@ -346,6 +354,7 @@ async def _spec(
         ai_generated=v.ai_generated,
         scheduled_for=scheduled_for,
         media=await _media(s, v),
+        aggregator_profile_key=profile_key,
     )
 
 
@@ -365,7 +374,9 @@ async def _media(s: AsyncSession, v: PostVariant) -> Media | None:
     )
     asset = rendition or original
     key = asset_key(asset.workspace_id, asset.brand_id, asset.id, asset.ext)
-    return Media(key, CONTENT_TYPES[asset.ext], asset.ext)
+    return Media(
+        key, CONTENT_TYPES[asset.ext], asset.ext, asset.width, asset.height, asset.size_bytes
+    )
 
 
 def _refusal(v: PostVariant, name: str, spec: PostSpec) -> str | None:

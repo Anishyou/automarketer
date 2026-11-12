@@ -1,16 +1,20 @@
-"""Publishers (FR-H2). build_publishers routes every platform by Settings.PROVIDERS; no platform
-has a live publisher until the aggregator (V0-30)."""
+"""Publishers (FR-H2, FR-H8). build_publishers routes Instagram, Facebook and Google Business
+Profile through one AggregatorPublisher in both modes (over the FakeAggregator in fake mode); it
+exports what it can't send. LinkedIn always exports (the aggregator covers it in V1)."""
 
-from typing import get_args
-
+from app.core.security import secret_box
 from app.core.settings import Settings
 from app.domain.strategy import Platform
+from app.providers.aggregator import build_aggregator
+from app.providers.publishers.aggregator import AggregatorPublisher
 from app.providers.publishers.base import Publisher
 from app.providers.publishers.export import ExportPublisher
-from app.providers.publishers.fake import FakePublisher
 from app.providers.storage.base import Storage
 
 
 def build_publishers(settings: Settings, storage: Storage) -> dict[Platform, Publisher]:
-    publisher = FakePublisher() if settings.providers == "fake" else ExportPublisher(storage)
-    return dict.fromkeys(get_args(Platform), publisher)
+    export = ExportPublisher(storage)
+    aggregator = AggregatorPublisher(
+        build_aggregator(settings), secret_box(settings), storage, ExportPublisher(storage)
+    )
+    return {"instagram": aggregator, "facebook": aggregator, "gbp": aggregator, "linkedin": export}

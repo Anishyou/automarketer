@@ -3,7 +3,7 @@ idempotency key where the platform allows it (NFR-R2)."""
 
 import uuid
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.domain.strategy import Platform
@@ -14,6 +14,9 @@ class Media:
     key: str  # a storage key
     content_type: str
     ext: str
+    width: int | None = None
+    height: int | None = None
+    size_bytes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,8 @@ class PostSpec:
     ai_generated: bool
     scheduled_for: datetime  # the slot's UTC starts_at
     media: Media | None
+    # The brand's SecretBox-encrypted profile key when the platform is connected (FR-H8).
+    aggregator_profile_key: bytes | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
