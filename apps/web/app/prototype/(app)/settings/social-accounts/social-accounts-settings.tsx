@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { formatInTimeZone } from "date-fns-tz";
-import { BrandMark } from "@/components/brand/brand-mark";
 import { platform, platforms, type Platform, type SocialAccount } from "@/components/brand/types";
 import { PrototypeShow, PrototypeStates } from "@/components/prototype/prototype-states";
+import {
+  SocialAccountsSettings as SharedSettings,
+  type AccountStatus,
+  type SocialBrand as SharedBrand,
+} from "@/components/settings/social-accounts-settings";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -20,17 +21,8 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { initials } from "@/lib/utils";
-import { Rows, SettingsHeader } from "../settings-frame";
 
-export type SocialBrand = {
-  id: string;
-  name: string;
-  logo: string | null;
-  colour: string | null;
-  timezone: string;
-  workspaceName: string;
-};
-type Status = SocialAccount["status"] | "disconnected" | "none";
+export type SocialBrand = SharedBrand & { workspaceName: string };
 type Show = "expiring" | "expired" | "fine";
 type Target = { brand: SocialBrand; platform: Platform };
 
@@ -49,7 +41,7 @@ export function SocialAccountsSettings({
   const initial = React.useMemo(
     () => Object.fromEntries(accounts.map((a) => [key(a.brandId, a.platform), a.status])),
     [accounts],
-  ) as Record<string, Status>;
+  ) as Record<string, AccountStatus>;
   const [show, setShow] = React.useState<Show>("expiring");
   const [status, setStatus] = React.useState(initial);
   const [target, setTarget] = React.useState<Target | null>(null);
@@ -60,128 +52,30 @@ export function SocialAccountsSettings({
     accounts.find((a) => a.brandId === b && a.platform === p);
   const handleOf = (b: SocialBrand, p: Platform) =>
     account(b.id, p)?.handle ?? handles[b.id]?.[p] ?? b.name;
-  const expires = (b: SocialBrand, p: Platform) => {
-    const at = account(b.id, p)?.expiresAt;
-    return at ? formatInTimeZone(at, b.timezone, "d MMM") : "soon";
-  };
   const open = (t: Target) => {
     from.current = document.activeElement as HTMLElement | null;
     setTarget(t);
   };
 
-  const problems = brands.flatMap((b) =>
-    platforms
-      .filter((p) => ["expiring", "disconnected"].includes(statusOf(b.id, p.id)))
-      .map((p) => ({ brand: b, platform: p.id, status: statusOf(b.id, p.id) })),
-  );
   const verb =
     target && statusOf(target.brand.id, target.platform) !== "none" ? "Reconnect" : "Connect";
 
   return (
     <>
-      <SettingsHeader
-        title="Social accounts"
-        lead="We post to these accounts through our publishing partner. Each brand connects its own."
+      <SharedSettings
+        brands={brands.map((b) => ({
+          brand: b,
+          rows: platforms.map((p) => ({
+            platform: p.id,
+            status: statusOf(b.id, p.id),
+            handle: handleOf(b, p.id),
+            expiresAt: account(b.id, p.id)?.expiresAt,
+          })),
+        }))}
+        onConnect={(brand, p) =>
+          open({ brand: brands.find((x) => x.id === brand.id)!, platform: p })
+        }
       />
-
-      {problems.map((x) => {
-        const p = platform(x.platform);
-        const expiring = x.status === "expiring";
-        return (
-          <Banner
-            key={key(x.brand.id, x.platform)}
-            variant={expiring ? "warning" : "danger"}
-            title={
-              expiring
-                ? `${x.brand.name}'s ${p.short} connection ends on ${expires(x.brand, x.platform)}`
-                : `${x.brand.name}'s ${p.short} is disconnected`
-            }
-            description={
-              expiring
-                ? `Reconnect it so posts keep going out on ${p.short}.`
-                : `Posts to ${p.short} are paused until you reconnect.`
-            }
-            action={
-              <Button
-                size="sm"
-                className="w-max"
-                onClick={() => open({ brand: x.brand, platform: x.platform })}
-              >
-                {`Reconnect ${p.short}`}
-              </Button>
-            }
-          />
-        );
-      })}
-
-      {brands.map((b) => (
-        <section key={b.id} aria-labelledby={`social-${b.id}`} className="flex flex-col gap-3">
-          <div className="flex items-center gap-3">
-            <BrandMark
-              name={b.name}
-              logo={b.logo}
-              colour={b.colour}
-              size={32}
-              className="rounded-full"
-            />
-            <div className="flex min-w-0 flex-col">
-              <h2 id={`social-${b.id}`} className="truncate text-headline">
-                {b.name}
-              </h2>
-              <span className="text-caption text-muted-foreground">{b.workspaceName}</span>
-            </div>
-          </div>
-          <Rows label={`${b.name} accounts`}>
-            {platforms.map((p) => {
-              const s = statusOf(b.id, p.id);
-              return (
-                <li key={p.id} className="flex flex-wrap items-center gap-3 p-4">
-                  <span
-                    aria-hidden
-                    className="flex size-10 shrink-0 items-center justify-center rounded-md bg-secondary"
-                  >
-                    <p.Icon className="size-5" />
-                  </span>
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-body font-medium">{p.name}</span>
-                    <span className="truncate text-caption text-muted-foreground">
-                      {s === "none" ? "Not connected" : handleOf(b, p.id)}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {s === "connected" && (
-                      <span className="text-caption text-muted-foreground">Connected</span>
-                    )}
-                    {s === "expiring" && (
-                      <Badge variant="warning">{`Token expiring ${expires(b, p.id)}`}</Badge>
-                    )}
-                    {s === "disconnected" && <Badge variant="danger">Disconnected</Badge>}
-                    {s === "none" && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        aria-label={`Connect ${p.short} for ${b.name}`}
-                        onClick={() => open({ brand: b, platform: p.id })}
-                      >
-                        Connect
-                      </Button>
-                    )}
-                    {(s === "expiring" || s === "disconnected") && (
-                      <Button
-                        size="sm"
-                        aria-label={`Reconnect ${p.short} for ${b.name}`}
-                        onClick={() => open({ brand: b, platform: p.id })}
-                      >
-                        Reconnect
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </Rows>
-        </section>
-      ))}
 
       <Dialog open={target !== null} onOpenChange={(o) => !o && setTarget(null)}>
         {target && (
@@ -251,7 +145,7 @@ export function SocialAccountsSettings({
           ]}
           onChange={(v) => {
             setShow(v);
-            const next: Record<string, Status> = { ...initial };
+            const next: Record<string, AccountStatus> = { ...initial };
             for (const a of accounts)
               if (a.status === "expiring")
                 next[key(a.brandId, a.platform)] =
