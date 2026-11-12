@@ -114,6 +114,9 @@ async def connect(
     await _lock(db, brand_id)
     profile = await _profile(db, brand_id)
     if profile is None:
+        # shortcut: a create whose answer is lost (timeout, reset, a 5xx after the write) leaves an
+        # unused partner profile, and the retry creates another (or fails if titles must be
+        # unique); look it up by its title (the brand id) once the contract has a profile list call
         key = await _partner(aggregator.create_profile(str(brand_id)))
         profile = AggregatorProfile(
             workspace_id=member.workspace_id,

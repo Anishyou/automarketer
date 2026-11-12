@@ -48,7 +48,8 @@ Short links: `APP_LINK_DOMAIN` (optional, an exact origin; defaults to `PUBLIC_A
 published links look like `<origin>/l/<code>`.
 Publishing env (FR-H8, NFR-S6): `TOKEN_ENCRYPTION_KEY` (exactly 32 bytes in strict standard base64, e.g.
 `openssl rand -base64 32`; encrypts stored aggregator profile keys), `AGGREGATOR_API_URL` (an exact
-`https://host[:port]` origin), `AGGREGATOR_API_KEY`, `AGGREGATOR_DOMAIN`, `AGGREGATOR_PRIVATE_KEY`: all five
+`https://host[:port]` origin), `AGGREGATOR_API_KEY` (header-safe: printable ASCII, no spaces or line breaks),
+`AGGREGATOR_DOMAIN`, `AGGREGATOR_PRIVATE_KEY`: all five
 required with `PROVIDERS=real` and format-checked whenever set. `fake` publishes to the in-process
 `FakeAggregator` and, with `TOKEN_ENCRYPTION_KEY` unset, uses a fixed fake-mode key. With `PROVIDERS=real` and
 `STORAGE_BACKEND=local` the aggregator fetches media from signed URLs, so `STORAGE_SIGNING_KEY` is required and
@@ -149,7 +150,8 @@ make build       # docker build api + next build
 - `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
 - `apps/api/app/core/safe_http.py` — `SafeHttpClient`, `FetchError`, `FetchResponse`, `is_public_ip`;
-  the only outbound HTTP client
+  the only outbound HTTP client; `post()` and `get(follow_redirects=False)` never follow a redirect (a 3xx is
+  returned), so credential headers stay on the vetted host
 - `apps/api/app/core/logging.py` — structlog JSON logging (`configure_logging`)
 - `apps/api/app/core/sentry.py` — `init_sentry` (api and worker) and `scrub_event` (request reduced to
   its method, user to its id, emails and URL credentials masked; `AppError` is never reported)
@@ -262,8 +264,10 @@ make build       # docker build api + next build
 - Publishing (FR-H2..H4, FR-H6, NFR-R2): publishers in `app/providers/publishers/` (`Publisher`, `PostSpec`,
   `PublishResult`, `PublishError(code, message, retryable)` in `base.py`; `FakePublisher` (fake); `ExportPublisher`, a
   byte-stable ZIP at `storage.keys.export_key`; `build_publishers` maps IG/FB/GBP to one `AggregatorPublisher` in both
-  modes and LinkedIn to `ExportPublisher`; unlinked platforms and media outside `MEDIA_RULES` export too; the route is
-  recorded at write-ahead as `publish_attempts.via_aggregator` and a re-send keeps it; `PLATFORM_NAMES` lives in
+  modes and LinkedIn to `ExportPublisher`; unlinked platforms and media outside `MEDIA_RULES` export too; the whole
+  route (connection and `MEDIA_RULES`, `publishers.aggregator.route_key`) is decided once in `publishing._spec` before
+  the write-ahead, recorded as `publish_attempts.via_aggregator`, and kept by a re-send (`PostSpec.route_fixed`: the
+  publisher never derives it again); `PLATFORM_NAMES` lives in
   `app/domain/strategy.py`); the state machine and its constants (`RETRY_DELAYS`, `MAX_RECOVERIES`, the
   failure reasons, `UNDO_WINDOW`) in `app/services/publishing.py` (`publish_post`: per-post advisory lock,
   write-ahead attempts, guarded writes; an in-doubt attempt is only ever re-sent with its own key; a post that is or
