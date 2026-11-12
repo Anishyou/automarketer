@@ -1,11 +1,11 @@
-"""Publish attempt history (FR-H6) under /v1/posts/{post_id}/attempts."""
+"""Publish attempt history and publish now (FR-H6) under /v1/posts/{post_id}/…"""
 
 import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Body, Depends
+from pydantic import BaseModel, ConfigDict
 
 from app.api.assets import Store
 from app.api.deps import Db, authorize
@@ -14,7 +14,7 @@ from app.domain.accounts import Membership
 from app.domain.posts import Post, PostStatus
 from app.domain.publishing import AttemptStatus
 from app.domain.strategy import Platform
-from app.services import publishing
+from app.services import publish_now, publishing
 
 access = authorize(read=Permission.view, write=Permission.edit, resource=Post)
 # The same callable as the router dependency, so FastAPI runs it once.
@@ -90,3 +90,25 @@ async def list_attempts(post_id: uuid.UUID, db: Db, member: Access, storage: Sto
             "items": items,
         }
     )
+
+
+class PublishNowIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm_unknown: bool = False  # send again although a platform's outcome is unknown
+
+
+class PublishNowOut(BaseModel):
+    status: PostStatus
+    publish_at: datetime | None
+
+
+@router.post("/{post_id}/publish-now")
+async def publish_post_now(
+    post_id: uuid.UUID,
+    db: Db,
+    member: Access,
+    body: Annotated[PublishNowIn | None, Body()] = None,
+) -> PublishNowOut:
+    confirm = body.confirm_unknown if body is not None else False
+    post = await publish_now.publish_now(db, member.workspace_id, post_id, confirm)
+    return PublishNowOut.model_validate(post, from_attributes=True)
