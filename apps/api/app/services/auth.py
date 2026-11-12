@@ -34,6 +34,11 @@ def _new_session(db: AsyncSession, user: User) -> str:
     return token
 
 
+def add_owner(db: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """The owner membership of a new workspace (signup, the demo seed); no flush or commit."""
+    db.add(Membership(workspace_id=workspace_id, user_id=user_id, role=Role.owner))
+
+
 async def signup(db: AsyncSession, email: str, password: str) -> tuple[User, str]:
     """Creates a workspace, its owner and a session; returns the user and the raw token."""
     workspace = Workspace(name="My workspace")
@@ -45,7 +50,7 @@ async def signup(db: AsyncSession, email: str, password: str) -> tuple[User, str
         # Also catches a concurrent signup that lost the race on uq_users_email.
         await db.rollback()
         raise AppError("email_taken", 409, "There's already an account with this email.") from None
-    db.add(Membership(workspace_id=workspace.id, user_id=user.id, role=Role.owner))
+    add_owner(db, workspace.id, user.id)
     token = _new_session(db, user)
     await db.commit()
     log.info("signup_succeeded", user_id=str(user.id))

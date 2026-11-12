@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 from app.core.errors import AppError
 from app.core.security import hash_password
 from app.core.settings import ConfigError, Settings, get_settings
-from app.domain.accounts import Membership, Role, User, Workspace, normalize_email
+from app.domain.accounts import Membership, User, Workspace, normalize_email
 from app.domain.brands import Brand
 from app.domain.calendar import CalendarSlot
 from app.domain.jobs import Job, JobStatus
@@ -26,7 +26,7 @@ from app.domain.posts import Post, PostVariant
 from app.domain.strategy import StrategyFields, StrategyIn
 from app.providers.registry import _release_slots, build_registry
 from app.providers.storage import build_storage
-from app.services import brand_profile
+from app.services import auth, brand_profile
 from app.services.strategy import calendar, strategies
 from app.workers.handlers import (
     calendar_generation,
@@ -93,7 +93,6 @@ async def _seed(engine: AsyncEngine, settings: Settings, email: str, password: s
             .join(Membership, Membership.workspace_id == Workspace.id)
             .where(
                 Membership.user_id == user.id,
-                Membership.role == Role.owner,
                 Workspace.name == DEMO_WORKSPACE,
             )
             .order_by(Workspace.created_at, Workspace.id)
@@ -103,7 +102,7 @@ async def _seed(engine: AsyncEngine, settings: Settings, email: str, password: s
             workspace = Workspace(name=DEMO_WORKSPACE)
             db.add(workspace)
             await db.flush()
-            db.add(Membership(workspace_id=workspace.id, user_id=user.id, role=Role.owner))
+            auth.add_owner(db, workspace.id, user.id)
             await db.commit()
             workspace_id = workspace.id
         brand = await db.scalar(
