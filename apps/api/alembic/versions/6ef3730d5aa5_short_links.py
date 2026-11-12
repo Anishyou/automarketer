@@ -1,7 +1,7 @@
 """short_links
 
 Revision ID: 6ef3730d5aa5
-Revises: cf10ee0d0ccd
+Revises: b7d41e9a2c63
 Create Date: 2026-11-11 22:40:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "6ef3730d5aa5"
-down_revision: Union[str, Sequence[str], None] = "cf10ee0d0ccd"
+down_revision: Union[str, Sequence[str], None] = "b7d41e9a2c63"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
