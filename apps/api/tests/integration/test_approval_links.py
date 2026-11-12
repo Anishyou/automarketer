@@ -360,6 +360,7 @@ class TestFR_G7_TapTable:
         assert details["brand_name"] == "Your brand"
         assert at(details["expired_at"]) == link.expires_at
         assert details["waiting"] is True
+        assert details["timezone"] == "UTC"
         assert await rig.snapshot(link, post.post_id) == before
 
     async def test_fr_g7_4_row_b_reload_within_the_window_keeps_the_decision(
@@ -475,12 +476,26 @@ class TestFR_G7_TapTable:
         post = await rig.post()
         link = await rig.link(post, await rig.member())
         other = await rig.member()
-        await rig.app_approve(other, post.post_id, 1)
-        await rig.app_undo(other, post.post_id)
+        await rig.app_edit(other, post.post_id, 1, "instagram", "Edited after the page, zx7q")
         before = await rig.snapshot(link, post.post_id)
         body = ok(await rig.tap(link.approve, {"action": "approve", "version": 1}), "changed")
-        assert body["current_version"] == 3
+        assert body["current_version"] == 2
+        assert body["by"] == other.email
+        assert body["at"] is not None
         assert await rig.snapshot(link, post.post_id) == before
+
+    async def test_fr_g7_4_row_i_no_content_change_since_the_shown_version_decides(
+        self, rig: Rig
+    ) -> None:
+        # Round 2: approve and undo change no content, so the version the page showed holds.
+        post = await rig.post()
+        link = await rig.link(post, await rig.member())
+        other = await rig.member()
+        await rig.app_approve(other, post.post_id, 1)
+        await rig.app_undo(other, post.post_id)
+        ok(await rig.tap(link.approve, {"action": "approve", "version": 1}), "approved")
+        p = await rig.post_row(post.post_id)
+        assert (p["status"], p["version"]) == ("approved", 4)
 
     async def test_fr_g7_4_row_j_caption_edit_of_the_slot_platform(self, rig: Rig) -> None:
         post = await rig.post(platforms=("instagram", "facebook"))

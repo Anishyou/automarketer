@@ -88,6 +88,7 @@ def shown_of(post: Post) -> dict[str, Any]:
         "starts_at": post.slot.starts_at.isoformat(),
         "platforms": platforms(post),
         "asset_id": str(v.asset_id) if v.asset_id is not None else None,
+        "alt_text": v.alt_text,
     }
 
 
@@ -110,7 +111,7 @@ async def tap(
     mine = link.used_version is not None and link.used_version == current
 
     def answer(state: str, **values: Any) -> dict[str, Any]:
-        log.info("approval_link_tapped", **ids, state=values.get("reason") or state)
+        log.info("approval_link_tapped", **ids, state=state, reason=values.get("reason"))
         return {**_blank(state, current), **view, **values}
 
     if at >= link.expires_at:
@@ -119,6 +120,7 @@ async def tap(
             "brand_name": view["brand"]["name"],
             "expired_at": link.expires_at.isoformat(),
             "waiting": post.status == "needs_review",
+            "timezone": view["timezone"],
         }
         raise AppError("approval_link_expired", 410, "This link has expired.", details)
     if mine and link.used_at is not None and at < link.used_at + UNDO_WINDOW:
@@ -147,24 +149,29 @@ async def tap(
         )
     if post.slot.starts_at <= at:
         return answer("open_in_app", reason="past", at=post.slot.starts_at)
+    # Version-bound: content changes (edits, regenerations) after what the reader saw, the email
+    # or, with `version`, the page; approve, skip, reject and undo change no content.
+    seen = link.post_version if version is None else version
     edits = list(
         await db.scalars(
             select(ReviewEvent)
             .where(
                 ReviewEvent.post_id == post.id,
                 ReviewEvent.kind.in_(["edit", "regenerated"]),
-                ReviewEvent.version > link.post_version,
+                ReviewEvent.version > min(seen, link.post_version),
             )
             .order_by(ReviewEvent.id)
         )
     )
-    if (version is not None and version != current) or (version is None and edits):
-        latest = edits[-1] if edits else None
+    unseen = [e for e in edits if e.version > seen]
+    if unseen:
+        latest = unseen[-1]
+        since_email = [e for e in edits if e.version > link.post_version]
         return answer(
             "changed",
-            changes=_changes(link, post, edits),
-            at=latest.created_at if latest else None,
-            by=await _email(db, latest.actor_id) if latest else None,
+            changes=_changes(link, post, since_email),
+            at=latest.created_at,
+            by=await _email(db, latest.actor_id),
         )
 
     # used_at is the transaction's time, which the review event's created_at gets too.
