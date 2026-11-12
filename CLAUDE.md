@@ -46,6 +46,13 @@ Approval links: `APPROVAL_LINK_KEY` (required with `PROVIDERS=real`, at least 32
 worker must share it) signs the approval email's one-tap links; `fake` without it uses a fixed development key.
 Short links: `APP_LINK_DOMAIN` (optional, an exact origin; defaults to `PUBLIC_API_URL` and must reach the API);
 published links look like `<origin>/l/<code>`.
+Publishing env (FR-H8, NFR-S6): `TOKEN_ENCRYPTION_KEY` (exactly 32 bytes in strict standard base64, e.g.
+`openssl rand -base64 32`; encrypts stored aggregator profile keys), `AGGREGATOR_API_URL` (an exact
+`https://host[:port]` origin), `AGGREGATOR_API_KEY`, `AGGREGATOR_DOMAIN`, `AGGREGATOR_PRIVATE_KEY`: all five
+required with `PROVIDERS=real` and format-checked whenever set. `fake` publishes to the in-process
+`FakeAggregator` and, with `TOKEN_ENCRYPTION_KEY` unset, uses a fixed fake-mode key. With `PROVIDERS=real` and
+`STORAGE_BACKEND=local` the aggregator fetches media from signed URLs, so `STORAGE_SIGNING_KEY` is required and
+`PUBLIC_API_URL` must be a public https origin (not `localhost`, `127.0.0.1` or `[::1]`).
 
 How a human runs it (design sign-off): `docker compose up web` → http://localhost:5111/prototype
 (hot reload from the worktree; no API needed).
@@ -150,7 +157,8 @@ make build       # docker build api + next build
   `automarketer_jobs{type,status}`, `automarketer_queue_depth{type}`, `automarketer_queue_oldest_age_seconds`;
   one registry per app in `app/core/metrics.py`
 - `apps/api/app/core/permissions.py` — the permission matrix (`Permission`, `MATRIX`, `allows`)
-- Auth: `apps/api/app/core/security.py` (password hashing, session tokens), `apps/api/app/db/session.py` (`get_db`), `apps/api/app/api/deps.py` (`current_user`, `authorize`, `auth_ip_limit`), `apps/api/app/services/auth.py` / `rate_limit.py`
+- Auth: `apps/api/app/core/security.py` (password hashing, session tokens, `SecretBox`/`secret_box`/
+  `SecretUnreadable`: AES-256-GCM for stored secrets), `apps/api/app/db/session.py` (`get_db`), `apps/api/app/api/deps.py` (`current_user`, `authorize`, `auth_ip_limit`), `apps/api/app/services/auth.py` / `rate_limit.py`
 - `apps/api/app/db/base.py` — `Base` (UUIDv7 ids, timestamps) and the `WorkspaceScoped` mixin
 - `apps/api/app/domain/` — models per aggregate; import new model modules in `app/domain/__init__.py`
 - `apps/api/app/providers/*/base.py` — provider interfaces
@@ -253,8 +261,10 @@ make build       # docker build api + next build
   `--links <post_id> --user <email>` (PROVIDERS=fake only) prints a real Approve and Skip URL
 - Publishing (FR-H2..H4, FR-H6, NFR-R2): publishers in `app/providers/publishers/` (`Publisher`, `PostSpec`,
   `PublishResult`, `PublishError(code, message, retryable)` in `base.py`; `FakePublisher` (fake); `ExportPublisher`, a
-  byte-stable ZIP at `storage.keys.export_key`; `build_publishers` maps every platform: fake → one `FakePublisher`,
-  real → `ExportPublisher` until V0-30); the state machine and its constants (`RETRY_DELAYS`, `MAX_RECOVERIES`, the
+  byte-stable ZIP at `storage.keys.export_key`; `build_publishers` maps IG/FB/GBP to one `AggregatorPublisher` in both
+  modes and LinkedIn to `ExportPublisher`; unlinked platforms and media outside `MEDIA_RULES` export too; the route is
+  recorded at write-ahead as `publish_attempts.via_aggregator` and a re-send keeps it; `PLATFORM_NAMES` lives in
+  `app/domain/strategy.py`); the state machine and its constants (`RETRY_DELAYS`, `MAX_RECOVERIES`, the
   failure reasons, `UNDO_WINDOW`) in `app/services/publishing.py` (`publish_post`: per-post advisory lock,
   write-ahead attempts, guarded writes; an in-doubt attempt is only ever re-sent with its own key; a post that is or
   may be live (`possibly_live`) never returns to `scheduled`, it stays `publishing` under a new job from `requeue`);
@@ -277,6 +287,18 @@ make build       # docker build api + next build
   host. Router `app/api/links.py`: public `GET /l/{code}` (302 `no-store`, 404 `link_not_found`),
   `GET /v1/posts/{post_id}/clicks`, `GET /v1/brands/{brand_id}/clicks?from=&to=` (local dates, 28 days by default).
   The `link_*` rows in `rate_limits` are never purged yet
+- Aggregator (FR-H8, NFR-C1, NFR-S6): `app/providers/aggregator/` — `AggregatorClient` (`client.py`: the
+  Ayrshare-compatible contract over `SafeHttpClient.post`/`get(follow_redirects=False)`; `AggregatorError(code,
+  retryable)`, `AggregatorInDoubt`, `ERROR_CODES`, `facebook_text`), `FakeAggregator` (`fake.py`: in-process server,
+  `linked`, `fail_next`, `fail_after_record`), `build_aggregator` (`app.state.aggregator`; `.fake` in fake mode);
+  `app/providers/publishers/aggregator.py` — `AggregatorPublisher` (`MEDIA_RULES`, `MESSAGES`, the export fallback);
+  `app/domain/social_accounts.py` — `AggregatorProfile` (`aggregator_profiles`, the profile key as a `SecretBox` blob
+  under `profile_key_aad(brand_id)`), `SocialAccount` (`social_accounts`, one row per connection, the consent record);
+  `app/services/social_accounts.py` — `connect`, `sync`, `list_accounts`, `publish_key`, `profile_key` (advisory
+  `lock_key(brand_id)`); `app/api/social_accounts.py` — `GET /v1/brands/{brand_id}/social-accounts`, `POST
+  …/connect` (`return_to`), `POST …/sync`; contract fixtures in `apps/api/tests/fixtures/aggregator/` (the single
+  source of truth for the client and the fake); log values under `REDACTED_KEYS` (`app/core/logging.py`) print
+  `"[redacted]"`
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
   `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
   in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,
