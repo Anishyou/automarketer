@@ -17,7 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from app.core.errors import AppError
-from app.core.settings import Settings
+from app.core.settings import CAP_REQUESTS_DEFAULT, Settings
 from app.domain.usage import UsageRecord
 from app.providers.image.base import GeneratedImage, ImageProvider, PromptSpec, build_prompt
 from app.providers.image.fake import FakeImageProvider
@@ -29,6 +29,7 @@ from app.providers.pricing import IMAGE_PRICES, PRICES, cost_usd
 from app.providers.text.base import ProviderError, TextCompletion, TextProvider
 from app.providers.text.fake import FakeTextProvider
 from app.providers.text.openai import OpenAITextProvider
+from app.services import quotas
 
 log = structlog.get_logger()
 
@@ -73,6 +74,7 @@ class ProviderRegistry:
         image_workspace_limit: int = 2,
         image_provider_limit: int = 4,
         moderation: ModerationProvider | None = None,
+        requests_per_day: int = CAP_REQUESTS_DEFAULT,
     ) -> None:
         self.engine = engine
         self.text_providers = text_providers
@@ -83,6 +85,7 @@ class ProviderRegistry:
         self.image_workspace_limit = image_workspace_limit
         self.image_provider_limit = image_provider_limit
         self.moderation = moderation
+        self.requests_per_day = requests_per_day
 
     async def structured(
         self,
@@ -171,7 +174,7 @@ class ProviderRegistry:
             {"provider": route.provider, "model": route.model, "error": error.code},
         )
 
-    def _text_call(
+    async def _text_call(
         self,
         route: Route,
         output: type[BaseModel],
@@ -179,11 +182,13 @@ class ProviderRegistry:
         job_id: UUID | None,
         system: str,
         prompt: str,
-    ) -> Awaitable[TextCompletion]:
+    ) -> TextCompletion:
+        # Charged before the coroutine exists, so a refused request never reaches the provider.
+        await quotas.charge(self.engine, workspace_id, "requests", self.requests_per_day)
         request = self.text_providers[route.provider].complete_json(
             model=route.model, system=system, prompt=prompt, output=output
         )
-        return self._call(route, workspace_id, job_id, request, PRICES)
+        return await self._call(route, workspace_id, job_id, request, PRICES)
 
     async def images(
         self, spec: PromptSpec, *, workspace_id: UUID, job_id: UUID | None = None
@@ -219,6 +224,7 @@ class ProviderRegistry:
                 await _take_slot(
                     conn, f"image:provider:{route.provider}", self.image_provider_limit
                 )
+                await quotas.charge(self.engine, workspace_id, "requests", self.requests_per_day)
                 request = provider.generate(
                     model=route.model, prompt=prompt, aspect=spec.aspect, n=spec.n, seed=spec.seed
                 )
@@ -340,6 +346,7 @@ def build_registry(settings: Settings, engine: AsyncEngine) -> ProviderRegistry:
             image_providers={"fake": FakeImageProvider()},
             image_route=Route("fake", "fake"),
             moderation=FakeModerationProvider(),
+            requests_per_day=settings.cap_requests_per_day,
         )
     key = settings.openai_api_key
     client = openai.AsyncOpenAI(
@@ -356,4 +363,5 @@ def build_registry(settings: Settings, engine: AsyncEngine) -> ProviderRegistry:
         image_providers={"openai": OpenAIImageProvider(client)},
         image_route=Route("openai", "gpt-image-1"),
         moderation=OpenAIModerationProvider(client),
+        requests_per_day=settings.cap_requests_per_day,
     )
