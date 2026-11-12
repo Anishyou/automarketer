@@ -537,7 +537,14 @@ describe("FR-H6 real post detail", () => {
     const polled = count(POST);
     await waitFor(() => expect(count(POST)).toBeGreaterThan(polled), SLOW);
     setStatus("published");
-    await waitFor(() => expect(main().getAllByText("Published").length).toBeGreaterThan(0), SLOW);
+    // The title's Badge: the attempts list already shows "Published" while it is scheduled.
+    await waitFor(
+      () =>
+        expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent(
+          "Published",
+        ),
+      SLOW,
+    );
     await tick(300);
     const settled = count(POST);
     await tick(2600);
