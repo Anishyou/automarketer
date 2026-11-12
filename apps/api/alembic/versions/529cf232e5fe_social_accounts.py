@@ -1,7 +1,7 @@
 """social accounts
 
 Revision ID: 529cf232e5fe
-Revises: cf10ee0d0ccd
+Revises: 6ef3730d5aa5
 Create Date: 2026-11-11 23:00:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "529cf232e5fe"
-down_revision: Union[str, Sequence[str], None] = "cf10ee0d0ccd"
+down_revision: Union[str, Sequence[str], None] = "6ef3730d5aa5"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
