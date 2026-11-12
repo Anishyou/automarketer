@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import Committed
@@ -323,3 +324,48 @@ class TestNFR_R2_publish_now:
                 assert error(r) == (409, "post_not_publishable")
         assert (await env.post(s.post_id))["publish_round"] == 2
         assert len(await publish_jobs(env.c.engine, env.c.workspace_id)) <= 1
+
+    async def test_nfr_r2_7_a_call_whose_transaction_began_first_sees_the_round_as_due(
+        self, env: Env
+    ) -> None:
+        """Round 2: the waiter's now() predates the winner's publish_at; only the wall clock
+        tells it the post is already due."""
+        s = await env.failed()
+        publish_now = mod("app.services.publish_now").publish_now
+        async with AsyncSession(env.c.engine, expire_on_commit=False) as late:
+            await late.execute(sql_text("SELECT now()"))  # its transaction (and now()) start here
+            await asyncio.sleep(0.05)
+            r = await env.call(s.post_id)
+            assert r.status_code == 200, r.text
+            once = await env.post(s.post_id)
+            assert once["publish_round"] == 2
+            await publish_now(late, env.c.workspace_id, s.post_id, False)
+        assert await env.post(s.post_id) == once
+
+    async def test_nfr_r2_7_a_call_waits_on_the_row_lock_of_one_in_flight(self, env: Env) -> None:
+        """Round 2: a second call while the first holds the row reads the first one's result,
+        so it changes nothing (without the lock it would write its own publish_at over it)."""
+        s = await env.failed()
+        publish_now = mod("app.services.publish_now").publish_now
+        async with (
+            AsyncSession(env.c.engine) as first,
+            AsyncSession(env.c.engine, expire_on_commit=False) as second,
+        ):
+            await first.execute(
+                sql_text("SELECT id FROM posts WHERE id = :i FOR UPDATE"), {"i": s.post_id}
+            )
+            waiting = asyncio.create_task(publish_now(second, env.c.workspace_id, s.post_id, False))
+            await asyncio.sleep(0.2)
+            assert not waiting.done()
+            await first.execute(
+                sql_text(
+                    "UPDATE posts SET status = 'scheduled', publish_round = 2, "
+                    "failure_reason = NULL, publish_recoveries = 0, publish_job_id = NULL, "
+                    "publish_at = now() WHERE id = :i"
+                ),
+                {"i": s.post_id},
+            )
+            await first.commit()
+            once = await env.post(s.post_id)
+            await asyncio.wait_for(waiting, 5)
+        assert await env.post(s.post_id) == once
