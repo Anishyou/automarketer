@@ -580,8 +580,9 @@ describe("FR-G1 real review queue", () => {
   test("ac19_an_empty_queue_is_all_caught_up_without_brand_links", async () => {
     withQueue([]);
     await mount();
+    // The session gate renders main once GET /v1/me answers, so wait on the screen first.
     expect(
-      await main().findByRole("heading", { name: "You're all caught up" }, SLOW),
+      await screen.findByRole("heading", { name: "You're all caught up" }, SLOW),
     ).toBeVisible();
     expect(main().getByText("New posts show up here as soon as they're written.")).toBeVisible();
     expect(main().queryByRole("link", { name: "Back to brands" })).toBeNull();

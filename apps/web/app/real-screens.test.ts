@@ -36,7 +36,7 @@ describe("FR-M5 real screens use no fixtures", () => {
 
   test("ac20_review_queue_is_one_shared_screen_for_the_prototype_and_the_real_route", () => {
     const shared = readFileSync(join(root, "components/post/review-queue.tsx"), "utf8");
-    expect(shared).toMatch(/export\s+(function|const)\s+ReviewQueue/);
+    expect(shared).toMatch(/export\s+(function|const)\s+ReviewQueue\b/);
     const uses = (f: string) => /from\s+["']@\/components\/post\/review-queue["']/.test(f);
     expect(uses(readFileSync(join(root, "app/prototype/(app)/review/page.tsx"), "utf8"))).toBe(
       true,
