@@ -1,4 +1,8 @@
+import type { AssetSource } from "@/components/assets/types";
 import type { Platform } from "@/components/brand/types";
+import type { components } from "@/lib/api/schema";
+
+type PostOut = components["schemas"]["PostOut"];
 
 // View types for the post screens (calendar, post detail, video preview). Data comes in as props.
 
@@ -44,3 +48,101 @@ export type Post = {
 };
 
 export type VideoTemplate = "caption-bar" | "big-type" | "minimal";
+
+// ---- The review queue (FR-G1..G3). Statuses and flags are the API's own values. ----
+
+export type ReviewStatus = PostOut["status"];
+
+// Every API status: a new one fails tsc here until it has a label.
+export const reviewStatusLabel: Record<ReviewStatus, string> = {
+  needs_review: "Needs review",
+  draft: "Draft",
+  generating: "Writing",
+  approved: "Approved",
+  rejected: "Rejected",
+  scheduled: "Scheduled",
+  publishing: "Publishing",
+  published: "Published",
+  exported: "Exported",
+  failed: "Failed",
+};
+
+export const reviewStatusVariant = {
+  needs_review: "accent",
+  draft: "neutral",
+  generating: "neutral",
+  approved: "success",
+  rejected: "neutral",
+  scheduled: "neutral",
+  publishing: "neutral",
+  published: "success",
+  exported: "neutral",
+  failed: "danger",
+} as const satisfies Record<ReviewStatus, string>;
+
+export type ReviewFlag = {
+  level: "block" | "warn";
+  code: string;
+  message: string;
+  match: string | null;
+};
+
+export type ReviewVariant = {
+  platform: Platform;
+  text: string;
+  hashtags: string[]; // without "#"
+  caption: string; // text and hashtags as the platform posts them
+  altText: string;
+  firstComment: string | null;
+  assetId: string | null;
+  visualSource: AssetSource | "none";
+  aiGenerated: boolean;
+  visualReason: string;
+  flags: ReviewFlag[];
+};
+
+// A brand as the queue shows it. `name` null while its profile loads; a failed load reads "Brand".
+export type ReviewBrand = {
+  id: string;
+  name: string | null;
+  logo: string | null;
+  colour: string | null;
+  timezone: string;
+};
+
+export type ReviewPost = {
+  id: string;
+  brand: ReviewBrand;
+  status: ReviewStatus;
+  version: number;
+  pendingJobId: string | null;
+  startsAt: string; // UTC
+  pillar: string;
+  whyNow: string;
+  variants: ReviewVariant[];
+};
+
+// The edit form's values for one variant: what it opened with, or what it holds now. Date and
+// time are the inputs' values in the brand zone.
+export type PostEditValues = {
+  version: number;
+  platform: Platform;
+  text: string;
+  hashtags: string[];
+  firstComment: string | null;
+  altText: string;
+  assetId: string | null;
+  date: string; // yyyy-MM-dd
+  time: string; // HH:mm
+  startsAt: string;
+};
+
+export type RejectReason = "off_brand" | "wrong_facts" | "bad_image" | "tone" | "other";
+
+// An async callback's answer: the value, or the API error (status 0 when the request failed).
+export type Answer<T> =
+  | { ok: true; value: T }
+  | { ok: false; status: number; code?: string; message?: string; details?: unknown };
+
+// A post change that may start a job the screen follows (edit, undo, retry).
+export type Changed = { post: ReviewPost; jobId: string | null };

@@ -69,9 +69,14 @@ const POST = {
   ],
 };
 
-// Every [key, value] pair in a nested value, so the view's own key names don't matter.
+// Every [key, value] pair in a nested value (array elements under ""), so the view's own key
+// names don't matter.
 const pairs = (v: unknown, out: [string, unknown][] = []): [string, unknown][] => {
-  if (Array.isArray(v)) v.forEach((x) => pairs(x, out));
+  if (Array.isArray(v))
+    v.forEach((x) => {
+      out.push(["", x]);
+      pairs(x, out);
+    });
   else if (v && typeof v === "object")
     for (const [k, x] of Object.entries(v)) {
       out.push([k, x]);
