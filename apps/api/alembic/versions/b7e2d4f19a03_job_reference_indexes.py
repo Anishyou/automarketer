@@ -1,7 +1,7 @@
 """job reference indexes
 
 Revision ID: b7e2d4f19a03
-Revises: cf10ee0d0ccd
+Revises: 6ef3730d5aa5
 Create Date: 2026-11-12 18:00:00.000000
 
 """
@@ -12,7 +12,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "b7e2d4f19a03"
-down_revision: Union[str, Sequence[str], None] = "cf10ee0d0ccd"
+down_revision: Union[str, Sequence[str], None] = "6ef3730d5aa5"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
