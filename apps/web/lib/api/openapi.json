@@ -2180,6 +2180,68 @@
         }
       }
     },
+    "/v1/posts/{post_id}/publish-now": {
+      "post": {
+        "summary": "Publish Post Now",
+        "operationId": "publish_post_now_v1_posts__post_id__publish_now_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "post_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Post Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PublishNowIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishNowOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brands/{brand_id}/photo-requests": {
       "post": {
         "summary": "Create Photo Request",
@@ -5756,6 +5818,57 @@
           "edited"
         ],
         "title": "ProfileVersionOut"
+      },
+      "PublishNowIn": {
+        "properties": {
+          "confirm_unknown": {
+            "type": "boolean",
+            "title": "Confirm Unknown",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PublishNowIn"
+      },
+      "PublishNowOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "generating",
+              "needs_review",
+              "approved",
+              "rejected",
+              "scheduled",
+              "publishing",
+              "published",
+              "exported",
+              "failed",
+              "skipped"
+            ],
+            "title": "Status"
+          },
+          "publish_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publish At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "publish_at"
+        ],
+        "title": "PublishNowOut"
       },
       "QuietHours": {
         "properties": {
