@@ -267,8 +267,10 @@ make build       # docker build api + next build
   `short_url` as sent, the UTM'd `target_url`) and `LinkClick` (`link_clicks`) in `app/domain/links.py`; service
   `app/services/links.py`: `rewrite` runs in `publishing._spec` (text, first comment and link; rows commit with the
   write-ahead attempt and are reused on every later send, so content never changes; an in-doubt re-send whose variant
-  has no rows was sent before this job and goes out unchanged), `rewritable` (http(s), valid host/port, no userinfo,
-  not already `/l/<11 chars>`) and `published_length` (the caption with links at their short length, used by review,
+  has no rows was sent before this job and goes out unchanged; a refused variant keeps no rows, `discard`); text URLs
+  are its own `URL` cut by `_url` (at non-ASCII punctuation/symbols, keeping balanced parentheses), `rewritable`
+  (http(s), valid host/port, no userinfo, no IDNA 2003 deviation such as `ß`/`ς`, not already `/l/<11 chars>`) and
+  `published_length` (the caption with links at their short length, used by review,
   generation and the publish refusal); `BOT_UA_TOKENS` (bots redirect but log nothing); limits per IP: 100 misses in
   10 min (then 429), 60 logged clicks in 10 min, 10 per (IP, UA) a minute, keyed by an HMAC under a per-process key; a
   click stores only post, variant, brand, platform, `ua_class` (`in_app|mobile|desktop|other`) and the referrer's
