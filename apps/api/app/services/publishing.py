@@ -23,7 +23,7 @@ from app.providers.publishers.aggregator import route_key
 from app.providers.publishers.base import Media, PostSpec, Publisher, PublishError
 from app.providers.registry import _release_slots
 from app.providers.storage.keys import CONTENT_TYPES, asset_key
-from app.services import links, post_generation, social_accounts
+from app.services import analytics, links, post_generation, social_accounts
 from app.services.post_generation import PLATFORM_RULES
 from app.workers.queue import JobContext, JobQueue
 
@@ -296,6 +296,8 @@ async def _publish(
             )
             if not done:
                 return outcome("skipped")
+            if result.remote_id is not None and result.export_key is None:
+                await analytics.schedule(s, attempt)
             await s.commit()
         exported |= result.export_key is not None
         log.info("post_exported" if result.export_key else "post_published", **fields)
