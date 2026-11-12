@@ -29,6 +29,17 @@ REMOTE_ID_RE = re.compile(r"[\x20-\x7e]{1,200}")
 URL_RE = re.compile(r"https?://[^\x00-\x20\x7f-\x9f\ud800-\udfff]{1,2040}")
 MAX_URL = 2048
 MAX_HANDLE = 200
+# PostMetrics field -> analytics wire name (FR-I1); a dict: publishers.base would be a cycle.
+METRIC_FIELDS = {
+    "impressions": "impressionsCount",
+    "reach": "reachCount",
+    "likes": "likeCount",
+    "comments": "commentsCount",
+    "shares": "sharesCount",
+    "saves": "savedCount",
+    "clicks": "clicksCount",
+}
+MAX_METRIC = 2_147_483_647  # the int4 column
 
 
 class AggregatorError(AppError):
@@ -81,6 +92,10 @@ def _handle(value: Any) -> str | None:
 
 def _unavailable() -> AggregatorError:
     return AggregatorError("aggregator_unavailable", True)
+
+
+def _metric(value: Any) -> int | None:
+    return value if type(value) is int and 0 <= value <= MAX_METRIC else None
 
 
 class AggregatorClient:
@@ -231,3 +246,37 @@ class AggregatorClient:
             None,
         )
         return AggregatorPost(remote_id, _url(entry.get("postUrl")) if entry else None)
+
+    async def post_analytics(
+        self, profile_key: str, *, platform: Platform, remote_id: str
+    ) -> dict[str, int | None]:
+        """One post's metrics by PostMetrics field name; None where the value is missing or odd.
+        A read, so a lost answer is just unavailable."""
+        wire = WIRE[cast(SocialPlatform, platform)]
+        body = {"id": remote_id, "platforms": [wire]}
+        try:
+            response = await self._send("/api/analytics/post", profile_key, body)
+        except FetchError:
+            raise _unavailable() from None
+        status = response.status
+        if status in (401, 403):
+            raise AggregatorError("aggregator_auth", True)
+        if status == 429:
+            raise AggregatorError("rate_limited", True)
+        if 300 <= status < 400 or status == 408 or status >= 500:
+            raise _unavailable()
+        data = _json(response)
+        if 400 <= status < 500:
+            errors = data.get("errors") if isinstance(data, dict) else None
+            first = errors[0] if isinstance(errors, list) and errors else None
+            code = first.get("code") if isinstance(first, dict) else None
+            disconnected = type(code) is int and code == 156
+            raise AggregatorError(
+                "account_disconnected" if disconnected else "metrics_unavailable", False
+            )
+        entry = data.get(wire) if isinstance(data, dict) else None
+        analytics = entry.get("analytics") if isinstance(entry, dict) else None
+        ok = isinstance(data, dict) and data.get("status") == "success"
+        if not 200 <= status < 300 or not ok or not isinstance(analytics, dict):
+            raise _unavailable()
+        return {field: _metric(analytics.get(name)) for field, name in METRIC_FIELDS.items()}

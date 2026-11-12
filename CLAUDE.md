@@ -307,6 +307,25 @@ make build       # docker build api + next build
   …/connect` (`return_to`), `POST …/sync`; contract fixtures in `apps/api/tests/fixtures/aggregator/` (the single
   source of truth for the client and the fake); log values under `REDACTED_KEYS` (`app/core/logging.py`) print
   `"[redacted]"`
+- Analytics (FR-I1/I2/I3): `MetricSnapshot` (`metric_snapshots`, one per (variant, `horizon`), nullable metrics where
+  the platform gave no value, `created_at` = `fetched_at`) and `Horizon` in `app/domain/analytics.py`; service
+  `app/services/analytics.py`: `HORIZONS` (`1h`, `24h`, `72h`, `7d`, then weekly `14d`…`84d`; horizon order is the
+  position in `list(HORIZONS)`, never the text), `analytics.schedule` (called from `publishing._publish` on success when
+  the result has a `remote_id` and no `export_key`: 15 `metrics_pull` jobs, `dedupe_key` `metrics:{variant}:{h}`,
+  `max_attempts=8`), `pull` (the `metrics_pull` job in `app/workers/handlers/metrics_pull.py`; outcomes `stored`,
+  `skipped` (missing, not live, or already stored attempt; post deleted or a concurrent insert during the fetch),
+  `no_metrics`, `failed` with `code` (a permanent `PublishError`, or `account_disconnected` for an aggregator attempt
+  without a profile row); a retryable error raises `AppError` for the queue; it writes only `metric_snapshots`, by an
+  `INSERT … SELECT FROM publish_attempts … ON CONFLICT DO NOTHING`), `engagements` (likes + comments + shares + saves,
+  the non-null ones), `engagement_rate` (engagements / reach, 4 decimals, null for reach 0) and `latest` (the last
+  horizon). `Publisher.fetch_metrics(remote_id, *, brand_id, platform, aggregator_profile_key)` returns `PostMetrics`
+  (every field `int | None`) or None (never seven Nones); `AggregatorClient.post_analytics` (`POST /api/analytics/post`,
+  `METRIC_FIELDS`, an int in int4 range or null) and the fake's `analytics` script (`DEFAULT_ANALYTICS` otherwise).
+  Router `app/api/analytics.py`: `GET /v1/posts/{post_id}/metrics` and `GET /v1/brands/{brand_id}/analytics/overview`
+  (reuses `links.brand_clicks` for its window, defaults, errors and `link_clicks`; posts and metrics count by publish
+  time). Queued pulls sit up to 84 days out, so retention cleanup (NFR-S8) must purge only finished jobs (`succeeded`,
+  `dead`, `cancelled`), by finish time. A future unpublish must make the pull skip (for example by clearing
+  `remote_id`)
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
   `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
   in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,

@@ -1,6 +1,6 @@
 """FakeAggregator (FR-H8): an in-process server for the aggregator contract, behind a
 MockTransport, so fake mode and tests never touch the network. Tests script it through
-`linked`, `fail_next` and `fail_after_record`."""
+`linked`, `analytics`, `fail_next` and `fail_after_record`."""
 
 import hashlib
 import json
@@ -20,6 +20,16 @@ FAKE_API_KEY = "fake-aggregator-api-key"  # noqa: S105
 FAKE_PRIVATE_KEY = "fake-aggregator-private-key"
 FAKE_DOMAIN = "automarketer"
 FAKE_KEY_RE = re.compile(r"fake-profile-[0-9a-f]+")
+FAKE_POST_RE = re.compile(r"fake-post-[0-9a-f]{16}")
+DEFAULT_ANALYTICS: dict[str, Any] = {
+    "impressionsCount": 100,
+    "reachCount": 80,
+    "likeCount": 10,
+    "commentsCount": 2,
+    "sharesCount": 1,
+    "savedCount": 1,
+    "clicksCount": 5,
+}
 NOT_LINKED = 156
 UNAUTHORIZED = 102
 
@@ -40,6 +50,7 @@ class FakeAggregator:
         # profile key -> platform -> handle, read on every request; an absent key has all three.
         self.linked: dict[str, dict[SocialPlatform, str]] = {}
         self.posts: dict[str, dict[str, Any]] = {}  # idempotencyKey -> the first response
+        self.analytics: dict[str, dict[str, Any]] = {}  # post id -> analytics, else the default
         self.requests: list[Request] = []
         # Each item answers one request: fail_next instead of handling it (nothing recorded),
         # fail_after_record after handling it (accepted, then the answer is lost).
@@ -118,4 +129,20 @@ class FakeAggregator:
                     "postIds": [entry],
                 }
             return Response(200, json=self.posts[idempotency_key])
+        if (request.method, path) == ("POST", "/api/analytics/post"):
+            platform = FROM_WIRE.get(wire)
+            if platform is None or platform not in linked:
+                return _error(400, wire, NOT_LINKED, not_linked)
+            post_id = body.get("id")
+            if not isinstance(post_id, str) or not FAKE_POST_RE.fullmatch(post_id):
+                return _error(404, wire, 404, "Post not found.")
+            analytics = self.analytics.get(post_id, DEFAULT_ANALYTICS)
+            return Response(
+                200,
+                json={
+                    "status": "success",
+                    "id": post_id,
+                    wire: {"id": post_id, "analytics": analytics},
+                },
+            )
         return _error(404, wire, 404, "Unknown endpoint.")

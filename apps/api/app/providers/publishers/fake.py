@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import uuid
 
 from app.domain.strategy import Platform
 from app.providers.publishers.base import PostMetrics, PostSpec, Publisher, PublishResult
@@ -46,5 +47,12 @@ class FakePublisher(Publisher):
             raise self.fail_after.pop(0)
         return self.published[idempotency_key][1]
 
-    async def fetch_metrics(self, remote_id: str) -> PostMetrics | None:
+    async def fetch_metrics(
+        self,
+        remote_id: str,
+        *,
+        brand_id: uuid.UUID,
+        platform: Platform,
+        aggregator_profile_key: bytes | None,
+    ) -> PostMetrics | None:
         return PostMetrics(100, 80, 10, 2, 1, 1, 5)

@@ -9,6 +9,7 @@ from app.workers.handlers import (
     crawl,
     digest,
     manual_profile,
+    metrics_pull,
     noop,
     post_generation,
     post_regeneration,
@@ -31,4 +32,5 @@ HANDLERS: dict[str, Handler] = {
     "post_regeneration": post_regeneration.run,
     "publish": publish.run,
     "digest": digest.run,
+    "metrics_pull": metrics_pull.run,
 }

@@ -1,0 +1,53 @@
+{
+  "call": "post_analytics",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "instagram",
+    "remote_id": "fake-post-0123456789abcdef"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/analytics/post",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": {
+      "id": "fake-post-0123456789abcdef",
+      "platforms": [
+        "instagram"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "status": "success",
+      "id": "fake-post-0123456789abcdef",
+      "instagram": {
+        "id": "fake-post-0123456789abcdef",
+        "analytics": {
+          "impressionsCount": 1200,
+          "reachCount": 950,
+          "likeCount": 80,
+          "commentsCount": 7,
+          "sharesCount": 3,
+          "savedCount": 12,
+          "clicksCount": 9
+        }
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "impressions": 1200,
+      "reach": 950,
+      "likes": 80,
+      "comments": 7,
+      "shares": 3,
+      "saves": 12,
+      "clicks": 9
+    }
+  },
+  "fake": true
+}

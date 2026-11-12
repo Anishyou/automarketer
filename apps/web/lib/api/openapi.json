@@ -2616,6 +2616,130 @@
         }
       }
     },
+    "/v1/posts/{post_id}/metrics": {
+      "get": {
+        "summary": "Post Metrics",
+        "operationId": "post_metrics_v1_posts__post_id__metrics_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "post_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Post Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostMetricsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brands/{brand_id}/analytics/overview": {
+      "get": {
+        "summary": "Overview",
+        "operationId": "overview_v1_brands__brand_id__analytics_overview_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brands/{brand_id}/social-accounts": {
       "get": {
         "summary": "List Social Accounts",
@@ -4599,6 +4723,105 @@
         "type": "array",
         "maxItems": 30
       },
+      "OverviewOut": {
+        "properties": {
+          "brand_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Brand Id",
+            "description": "The brand's id."
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "description": "The brand's IANA time zone, in which from and to are."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "title": "From",
+            "description": "The first local date of the window."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "title": "To",
+            "description": "The local date the window ends before (exclusive)."
+          },
+          "posts_published": {
+            "type": "integer",
+            "title": "Posts Published",
+            "description": "Posts with a variant that went live in the window (by publish time), a count."
+          },
+          "impressions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impressions",
+            "description": "Impressions summed over the live variants' latest snapshots, a count; null when none has a value."
+          },
+          "reach": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reach",
+            "description": "Reach summed over the live variants' latest snapshots, a count; it includes variants whose engagements are null; null when none has a value."
+          },
+          "engagements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagements",
+            "description": "Engagements summed over the live variants' latest snapshots, a count; it includes variants whose reach is null or 0; null when none has a value."
+          },
+          "engagement_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Rate",
+            "description": "\u03a3 engagements / \u03a3 reach over only the latest snapshots with engagements and a reach above 0, a fraction rounded to 4 decimals; so it is not engagements / reach of this overview, which include the rest; null when no snapshot has both."
+          },
+          "link_clicks": {
+            "type": "integer",
+            "title": "Link Clicks",
+            "description": "Short-link clicks made in the window on any of the brand's posts, a count."
+          }
+        },
+        "type": "object",
+        "required": [
+          "brand_id",
+          "timezone",
+          "from",
+          "to",
+          "posts_published",
+          "impressions",
+          "reach",
+          "engagements",
+          "engagement_rate",
+          "link_clicks"
+        ],
+        "title": "OverviewOut"
+      },
       "PhotoRequestCreatedOut": {
         "properties": {
           "id": {
@@ -4942,6 +5165,30 @@
           "job_id"
         ],
         "title": "PostJobOut"
+      },
+      "PostMetricsOut": {
+        "properties": {
+          "post_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Post Id",
+            "description": "The post's id."
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/VariantMetricsOut"
+            },
+            "type": "array",
+            "title": "Variants",
+            "description": "One entry per variant, by platform."
+          }
+        },
+        "type": "object",
+        "required": [
+          "post_id",
+          "variants"
+        ],
+        "title": "PostMetricsOut"
       },
       "PostOut": {
         "properties": {
@@ -5821,6 +6068,161 @@
         ],
         "title": "SlotOut"
       },
+      "SnapshotOut": {
+        "properties": {
+          "horizon": {
+            "type": "string",
+            "enum": [
+              "1h",
+              "24h",
+              "72h",
+              "7d",
+              "14d",
+              "21d",
+              "28d",
+              "35d",
+              "42d",
+              "49d",
+              "56d",
+              "63d",
+              "70d",
+              "77d",
+              "84d"
+            ],
+            "title": "Horizon",
+            "description": "The pull horizon after publishing, e.g. 24h or 14d."
+          },
+          "fetched_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fetched At",
+            "description": "When the metrics were fetched (UTC timestamp)."
+          },
+          "impressions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impressions",
+            "description": "Impressions, a count as the platform reports it; null when the platform gave no value."
+          },
+          "reach": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reach",
+            "description": "Accounts reached, a count as the platform reports it; null when the platform gave no value."
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes",
+            "description": "Likes, a count as the platform reports it; null when the platform gave no value."
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments",
+            "description": "Comments, a count as the platform reports it; null when the platform gave no value."
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares",
+            "description": "Shares, a count as the platform reports it; null when the platform gave no value."
+          },
+          "saves": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saves",
+            "description": "Saves, a count as the platform reports it; null when the platform gave no value."
+          },
+          "clicks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clicks",
+            "description": "Link clicks as the platform counts them (not the short-link log), a count; null when the platform gave no value."
+          },
+          "engagements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagements",
+            "description": "likes + comments + shares + saves over the non-null values, a count; null when all four are null."
+          },
+          "engagement_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Rate",
+            "description": "engagements / reach, a fraction rounded to 4 decimals (0.075 is 7.5%), uncapped; null when engagements or reach is null or reach is 0."
+          }
+        },
+        "type": "object",
+        "required": [
+          "horizon",
+          "fetched_at",
+          "impressions",
+          "reach",
+          "likes",
+          "comments",
+          "shares",
+          "saves",
+          "clicks",
+          "engagements",
+          "engagement_rate"
+        ],
+        "title": "SnapshotOut"
+      },
       "SocialAccountOut": {
         "properties": {
           "platform": {
@@ -6268,6 +6670,88 @@
         ],
         "title": "VariantEditIn",
         "description": "Omitted or null fields stay as they are."
+      },
+      "VariantMetricsOut": {
+        "properties": {
+          "post_variant_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Post Variant Id",
+            "description": "The variant's id."
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "facebook",
+              "gbp",
+              "linkedin"
+            ],
+            "title": "Platform",
+            "description": "The variant's platform."
+          },
+          "measured": {
+            "type": "boolean",
+            "title": "Measured",
+            "description": "True when the variant went live on its platform (a succeeded attempt with a remote id, not an export), so its metrics are pulled."
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At",
+            "description": "When the variant went live (UTC timestamp); null when it is not measured."
+          },
+          "next_pull_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Pull At",
+            "description": "When the next horizon is due (UTC timestamp); null when the variant is not measured or every horizon is past."
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The snapshot of the latest horizon pulled; null when none was pulled yet."
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotOut"
+            },
+            "type": "array",
+            "title": "Snapshots",
+            "description": "Every snapshot pulled, in horizon order; empty when not measured."
+          }
+        },
+        "type": "object",
+        "required": [
+          "post_variant_id",
+          "platform",
+          "measured",
+          "published_at",
+          "next_pull_at",
+          "latest",
+          "snapshots"
+        ],
+        "title": "VariantMetricsOut"
       },
       "VariantOut": {
         "properties": {

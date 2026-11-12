@@ -195,7 +195,8 @@ CalendarSlot 1─1 Post (status: draft|generating|needs_review|approved|rejected
   publishing→scheduled (retry or recovery) only when nothing can be live (no attempt succeeded or in
   doubt), else it stays publishing under a new publish job; publishing→published|exported|failed.
   Published, exported and failed are final until a publish-now route exists. Metrics are pulled
-  only for `published`.
+  for every variant that went live on a platform (a succeeded attempt with a remote id and no
+  export), whatever the post's final status.
 Post 1─* PostVariant (platform-specific copy + media + hashtags)  1─* Asset
 Post 1─* ReviewEvent (approve/reject/edit/undo/regenerated/skip, actor, feedback, channel app|email)
 Post 1─* ApprovalLink (one per post per recipient per approval email; signed Approve/Skip tokens, single use)
@@ -529,7 +530,8 @@ Format: **FR-<Epic><n>** — requirement. *Acceptance:* how an agent proves it.
 - **NFR-S7** Rate limiting: per IP on auth routes, per API key on all routes (token bucket in
   Postgres or in-process with a shared store when scaled), 429 with `Retry-After`.
 - **NFR-S8** Retention: crawl raw data 30 d, job rows 30 d, soft-deleted assets 30 d, audit log
-  1 y; a daily cleanup job enforces it.
+  1 y; a daily cleanup job enforces it; job cleanup deletes only finished jobs, never queued or
+  running ones.
 - **NFR-S9** Dependency scanning (`pip-audit`, `pnpm audit`) and secret scanning in CI; a
   `SECURITY.md`. Uploaded files are never executed or served with their original name/MIME.
 - **NFR-S10** Content moderation hook before image generation and before publishing (provider
@@ -809,8 +811,8 @@ performance sweeps green; LinkedIn and WhatsApp approval live.
 20. **V1-20** On-demand transcode to platform specs. — FR-H5
 
 *Insight*
-21. **V1-21** Analytics dashboard endpoints (aggregates, best pillar/format/time) + CSV. — FR-I2,
-    FR-I6
+21. **V1-21** Analytics dashboard endpoints (aggregates, best pillar/format/time, top 10 posts
+    with their prompts (FR-I3)) + CSV. — FR-I2, FR-I3, FR-I6
 22. **V1-22** Weekly learnings job + editing + prompt injection. — FR-I5
 23. **V1-23** ∥ Web: analytics dashboard, learnings page, settings pages, usage bars. — FR-M1
 
@@ -1049,7 +1051,7 @@ Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.
 - [ ] Messenger interface (Fake + WhatsApp provider) for photo requests and one-tap approvals — docs/PRODUCT.md FR-N1 FR-G7
 - [ ] Client review links: signed, expiring, approve and comment only — docs/PRODUCT.md FR-G5
 - [ ] On-demand transcode to platform media specs — docs/PRODUCT.md FR-H5
-- [ ] Analytics dashboard endpoints (aggregates, best pillar/format/time, filters) and CSV export — docs/PRODUCT.md FR-I2 FR-I6
+- [ ] Analytics dashboard endpoints (aggregates, best pillar/format/time, filters, top 10 posts with their prompts (FR-I3)) and CSV export — docs/PRODUCT.md FR-I2 FR-I3 FR-I6
 - [ ] Weekly learnings job, BrandLearnings editing, injection into generation prompts — docs/PRODUCT.md FR-I5
 - [ ] Web: analytics dashboard, learnings page, settings pages, usage bars — docs/PRODUCT.md FR-M1
 - [ ] Security hardening: CSP, per-key rate limiting, pytest-socket guard, route-protection sweep, dependency audit in make lint — docs/PRODUCT.md NFR-S4 NFR-S7 NFR-T2 NFR-S9

@@ -51,13 +51,15 @@ class PublishResult:
 
 @dataclass(frozen=True)
 class PostMetrics:
-    impressions: int
-    reach: int
-    likes: int
-    comments: int
-    shares: int
-    saves: int
-    clicks: int
+    """None: the platform gave no value for that metric."""
+
+    impressions: int | None
+    reach: int | None
+    likes: int | None
+    comments: int | None
+    shares: int | None
+    saves: int | None
+    clicks: int | None
 
 
 class PublishError(Exception):
@@ -84,4 +86,13 @@ class Publisher(ABC):
         """Raises PublishError when the platform refuses the post."""
 
     @abstractmethod
-    async def fetch_metrics(self, remote_id: str) -> PostMetrics | None: ...
+    async def fetch_metrics(
+        self,
+        remote_id: str,
+        *,
+        brand_id: uuid.UUID,
+        platform: Platform,
+        aggregator_profile_key: bytes | None,
+    ) -> PostMetrics | None:
+        """None when there are no metrics (never a PostMetrics of seven Nones); raises
+        PublishError on failure."""

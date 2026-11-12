@@ -1,0 +1,42 @@
+{
+  "call": "post_analytics",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "instagram",
+    "remote_id": "fake-post-0123456789abcdef"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/analytics/post",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": {
+      "id": "fake-post-0123456789abcdef",
+      "platforms": [
+        "instagram"
+      ]
+    }
+  },
+  "response": {
+    "status": 429,
+    "json": {
+      "status": "error",
+      "errors": [
+        {
+          "platform": "instagram",
+          "code": 125,
+          "message": "Too many requests."
+        }
+      ]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "rate_limited",
+      "retryable": true
+    }
+  },
+  "fake": false
+}

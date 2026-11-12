@@ -1,0 +1,42 @@
+{
+  "call": "post_analytics",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "instagram",
+    "remote_id": "unknown-post"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/analytics/post",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": {
+      "id": "unknown-post",
+      "platforms": [
+        "instagram"
+      ]
+    }
+  },
+  "response": {
+    "status": 404,
+    "json": {
+      "status": "error",
+      "errors": [
+        {
+          "platform": "instagram",
+          "code": 404,
+          "message": "Post not found."
+        }
+      ]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "metrics_unavailable",
+      "retryable": false
+    }
+  },
+  "fake": true
+}

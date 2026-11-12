@@ -189,7 +189,9 @@ class CrashingExport:
             raise RuntimeError("crashed after the write")
         return result
 
-    async def fetch_metrics(self, remote_id: str) -> None:
+    async def fetch_metrics(
+        self, remote_id: str, *, brand_id: uuid.UUID, platform: str, aggregator_profile_key: Any
+    ) -> None:
         return None
 
 

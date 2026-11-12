@@ -794,6 +794,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/posts/{post_id}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Post Metrics */
+        get: operations["post_metrics_v1_posts__post_id__metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/analytics/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_v1_brands__brand_id__analytics_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/social-accounts": {
         parameters: {
             query?: never;
@@ -1489,6 +1523,62 @@ export interface components {
             when: string;
         };
         Offers: components["schemas"]["Offer"][];
+        /** OverviewOut */
+        OverviewOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             * @description The brand's id.
+             */
+            brand_id: string;
+            /**
+             * Timezone
+             * @description The brand's IANA time zone, in which from and to are.
+             */
+            timezone: string;
+            /**
+             * From
+             * Format: date
+             * @description The first local date of the window.
+             */
+            from: string;
+            /**
+             * To
+             * Format: date
+             * @description The local date the window ends before (exclusive).
+             */
+            to: string;
+            /**
+             * Posts Published
+             * @description Posts with a variant that went live in the window (by publish time), a count.
+             */
+            posts_published: number;
+            /**
+             * Impressions
+             * @description Impressions summed over the live variants' latest snapshots, a count; null when none has a value.
+             */
+            impressions: number | null;
+            /**
+             * Reach
+             * @description Reach summed over the live variants' latest snapshots, a count; it includes variants whose engagements are null; null when none has a value.
+             */
+            reach: number | null;
+            /**
+             * Engagements
+             * @description Engagements summed over the live variants' latest snapshots, a count; it includes variants whose reach is null or 0; null when none has a value.
+             */
+            engagements: number | null;
+            /**
+             * Engagement Rate
+             * @description Σ engagements / Σ reach over only the latest snapshots with engagements and a reach above 0, a fraction rounded to 4 decimals; so it is not engagements / reach of this overview, which include the rest; null when no snapshot has both.
+             */
+            engagement_rate: number | null;
+            /**
+             * Link Clicks
+             * @description Short-link clicks made in the window on any of the brand's posts, a count.
+             */
+            link_clicks: number;
+        };
         /**
          * PhotoRequestCreatedOut
          * @description The only response that carries the link.
@@ -1641,6 +1731,20 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+        };
+        /** PostMetricsOut */
+        PostMetricsOut: {
+            /**
+             * Post Id
+             * Format: uuid
+             * @description The post's id.
+             */
+            post_id: string;
+            /**
+             * Variants
+             * @description One entry per variant, by platform.
+             */
+            variants: components["schemas"]["VariantMetricsOut"][];
         };
         /** PostOut */
         PostOut: {
@@ -1933,6 +2037,66 @@ export interface components {
             why_now: string;
             cites: components["schemas"]["CitesOut"];
         };
+        /** SnapshotOut */
+        SnapshotOut: {
+            /**
+             * Horizon
+             * @description The pull horizon after publishing, e.g. 24h or 14d.
+             * @enum {string}
+             */
+            horizon: "1h" | "24h" | "72h" | "7d" | "14d" | "21d" | "28d" | "35d" | "42d" | "49d" | "56d" | "63d" | "70d" | "77d" | "84d";
+            /**
+             * Fetched At
+             * Format: date-time
+             * @description When the metrics were fetched (UTC timestamp).
+             */
+            fetched_at: string;
+            /**
+             * Impressions
+             * @description Impressions, a count as the platform reports it; null when the platform gave no value.
+             */
+            impressions: number | null;
+            /**
+             * Reach
+             * @description Accounts reached, a count as the platform reports it; null when the platform gave no value.
+             */
+            reach: number | null;
+            /**
+             * Likes
+             * @description Likes, a count as the platform reports it; null when the platform gave no value.
+             */
+            likes: number | null;
+            /**
+             * Comments
+             * @description Comments, a count as the platform reports it; null when the platform gave no value.
+             */
+            comments: number | null;
+            /**
+             * Shares
+             * @description Shares, a count as the platform reports it; null when the platform gave no value.
+             */
+            shares: number | null;
+            /**
+             * Saves
+             * @description Saves, a count as the platform reports it; null when the platform gave no value.
+             */
+            saves: number | null;
+            /**
+             * Clicks
+             * @description Link clicks as the platform counts them (not the short-link log), a count; null when the platform gave no value.
+             */
+            clicks: number | null;
+            /**
+             * Engagements
+             * @description likes + comments + shares + saves over the non-null values, a count; null when all four are null.
+             */
+            engagements: number | null;
+            /**
+             * Engagement Rate
+             * @description engagements / reach, a fraction rounded to 4 decimals (0.075 is 7.5%), uncapped; null when engagements or reach is null or reach is 0.
+             */
+            engagement_rate: number | null;
+        };
         /** SocialAccountOut */
         SocialAccountOut: {
             /**
@@ -2052,6 +2216,43 @@ export interface components {
             alt_text?: string | null;
             /** Asset Id */
             asset_id?: string | null;
+        };
+        /** VariantMetricsOut */
+        VariantMetricsOut: {
+            /**
+             * Post Variant Id
+             * Format: uuid
+             * @description The variant's id.
+             */
+            post_variant_id: string;
+            /**
+             * Platform
+             * @description The variant's platform.
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /**
+             * Measured
+             * @description True when the variant went live on its platform (a succeeded attempt with a remote id, not an export), so its metrics are pulled.
+             */
+            measured: boolean;
+            /**
+             * Published At
+             * @description When the variant went live (UTC timestamp); null when it is not measured.
+             */
+            published_at: string | null;
+            /**
+             * Next Pull At
+             * @description When the next horizon is due (UTC timestamp); null when the variant is not measured or every horizon is past.
+             */
+            next_pull_at: string | null;
+            /** @description The snapshot of the latest horizon pulled; null when none was pulled yet. */
+            latest: components["schemas"]["SnapshotOut"] | null;
+            /**
+             * Snapshots
+             * @description Every snapshot pulled, in horizon order; empty when not measured.
+             */
+            snapshots: components["schemas"]["SnapshotOut"][];
         };
         /** VariantOut */
         VariantOut: {
@@ -3843,6 +4044,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrandClicksOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_metrics_v1_posts__post_id__metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostMetricsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_v1_brands__brand_id__analytics_overview_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewOut"];
                 };
             };
             /** @description Validation Error */
