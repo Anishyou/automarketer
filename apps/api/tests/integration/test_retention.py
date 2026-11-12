@@ -4,6 +4,7 @@ Every test runs on a fresh scratch database, so counts are exact and no real dat
 import asyncio
 import importlib
 import io
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -286,7 +287,7 @@ class TestNFR_S8:
         w = await world(scratch_engine, tmp_path, Flaky(tmp_path / "bytes"))
         kept, _ = await asset(w, deleted_days=31)
         kept_child, bad_key = await asset(w, kept, 31)
-        sibling, _ = await asset(w, kept, 31)
+        sibling, sibling_key = await asset(w, kept, 31)
         other, other_key = await asset(w, deleted_days=31)
         other_child, other_child_key = await asset(w, other, 31)
         bad.add(bad_key)
@@ -298,8 +299,9 @@ class TestNFR_S8:
         assert {other, other_child}.isdisjoint(await asset_ids(w))
         assert not await exists(w, other_key)
         assert not await exists(w, other_child_key)
-        assert counts["assets"] >= 2
-        assert sibling not in {other, other_child}
+        assert counts["assets"] == 3  # the sibling, other and other_child
+        assert sibling not in await asset_ids(w)  # its bytes went, so its row goes too
+        assert not await exists(w, sibling_key)
         failed = [e for e in logs if e["event"] == "retention_asset_failed"]
         assert [str(e["asset_id"]) for e in failed] == [str(kept_child)]
         assert "OSError" in repr(failed[0])
@@ -474,6 +476,102 @@ class TestNFR_S8_Daily:
         )
 
 
+async def bulk_assets(
+    w: World, n: int, deleted_days: int, parent: uuid.UUID | None = None
+) -> list[uuid.UUID]:
+    """`n` asset rows without bytes, deleted (and last updated) `deleted_days` ago, under
+    `parent` if given."""
+    async with w.engine.begin() as conn:
+        found = await conn.execute(
+            text(
+                "INSERT INTO assets (id, workspace_id, brand_id, parent_id, variant, type, source,"
+                " name, ext, size_bytes, deleted_at, updated_at)"
+                " SELECT gen_random_uuid(), :w, :b, CAST(:p AS uuid),"
+                " CASE WHEN :p IS NULL THEN 'original' ELSE '1:1' END, 'image', 'uploaded', 'a',"
+                " 'png', 1, now() - make_interval(days => :d), now() - make_interval(days => :d)"
+                " FROM generate_series(1, :n) RETURNING id"
+            ),
+            {"w": w.ws, "b": w.brand, "p": parent, "d": deleted_days, "n": n},
+        )
+        return [r[0] for r in found]
+
+
+async def marker(engine: AsyncEngine) -> int:
+    n: int = await one(engine, "SELECT count(*) FROM rate_limits WHERE key = 'retention:daily'")
+    return n
+
+
+class TestNFR_S8_Progress:
+    async def test_nfr_s8_14_rows_that_keep_failing_are_tried_once_and_the_day_finishes(
+        self, scratch_engine: AsyncEngine, tmp_path: Path
+    ) -> None:
+        keys = importlib.import_module("app.providers.storage.keys")
+        bad: set[str] = set()
+
+        class Denied(storage_cls()):  # type: ignore[misc]
+            async def delete(self, key: str) -> None:
+                if key in bad:
+                    raise PermissionError("denied")
+                await super().delete(key)
+
+        w = await world(scratch_engine, tmp_path, Denied(tmp_path / "bytes"))
+        live, _ = await asset(w)
+        failing = await bulk_assets(w, 120, 31) + await bulk_assets(w, 120, 31, live)
+        bad |= {keys.asset_key(w.ws, w.brand, i, "png") for i in failing}
+        good = await bulk_assets(w, 5, 31)
+
+        with capture_logs() as logs:
+            out = await retention().run_daily(scratch_engine, w.storage)
+
+        assert out["purged_assets"] == 5
+        assert await marker(scratch_engine) == 1  # the day finished despite 240 failing rows
+        left = await asset_ids(w)
+        assert set(good).isdisjoint(left)
+        assert set(failing) <= left
+        failed = [e["asset_id"] for e in logs if e["event"] == "retention_asset_failed"]
+        assert sorted(failed) == sorted(str(i) for i in failing)  # once per row per pass
+
+        # The next UTC day retries them, and now they go.
+        bad.clear()
+        await sql(
+            scratch_engine,
+            "UPDATE rate_limits SET window_start = window_start - interval '1 day'"
+            " WHERE key = 'retention:daily'",
+        )
+        await sql(scratch_engine, "UPDATE assets SET updated_at = updated_at - interval '1 day'")
+        again = await retention().run_daily(scratch_engine, w.storage)
+        assert again["purged_assets"] == 240
+        assert await asset_ids(w) == {live}
+
+    async def test_nfr_s8_18_a_tick_spends_at_most_its_budget_on_retention(
+        self, scratch_engine: AsyncEngine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class Slow(storage_cls()):  # type: ignore[misc]
+            async def delete(self, key: str) -> None:
+                await asyncio.sleep(0.2)
+                await super().delete(key)
+
+        w = await world(scratch_engine, tmp_path, Slow(tmp_path / "bytes"))
+        await bulk_assets(w, 30, 31)
+        assert retention().TICK_BUDGET <= 5
+        monkeypatch.setattr(retention(), "TICK_BUDGET", 1.0)
+
+        started = time.monotonic()
+        first = await retention().run_daily(scratch_engine, w.storage)
+        elapsed = time.monotonic() - started
+
+        assert elapsed < 1.0 + 0.2 + 1.0  # the budget, one storage call and some slack
+        assert 0 < first["purged_assets"] < 30
+        assert await marker(scratch_engine) == 0  # not done, so the next tick carries on
+        total = first["purged_assets"]
+        for _ in range(10):
+            if await marker(scratch_engine):
+                break
+            total += (await retention().run_daily(scratch_engine, w.storage))["purged_assets"]
+        assert total == 30
+        assert await marker(scratch_engine) == 1
+
+
 def publishers_for(storage: Any) -> Any:
     return importlib.import_module("app.providers.publishers").build_publishers(
         Settings(_env_file=None), storage
@@ -490,7 +588,8 @@ class TestNFR_S8_Tick:
         out = await worker.tick(
             scratch_engine, publishers=publishers_for(w.storage), storage=w.storage
         )
-        assert set(out) == {"scheduled", "reconciled", "claimed"} | DAILY_KEYS
+        # A superset: later jobs add steps to scheduler.tick (031 adds "digests").
+        assert set(out) >= {"scheduled", "reconciled", "claimed"} | DAILY_KEYS
         assert out["purged_jobs"] == 3
 
     async def test_nfr_s8_18_a_retention_error_is_logged_and_not_raised(
@@ -507,7 +606,8 @@ class TestNFR_S8_Tick:
             out = await worker.tick(
                 scratch_engine, publishers=publishers_for(w.storage), storage=w.storage
             )
-        assert set(out) == {"scheduled", "reconciled", "claimed"}
+        assert set(out) >= {"scheduled", "reconciled", "claimed"}
+        assert DAILY_KEYS.isdisjoint(out)
         (failed,) = [e for e in logs if e["event"] == "retention_failed"]
         assert "RuntimeError" in repr(failed)
         assert "secret detail" not in repr(logs)
