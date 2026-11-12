@@ -6,14 +6,17 @@ import {
   Bookmark,
   Globe,
   Heart,
+  ImageOff,
   MessageCircle,
   MoreHorizontal,
   Repeat2,
   Send,
   Share2,
+  Sparkles,
   ThumbsUp,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand/brand-mark";
+import { Badge } from "@/components/ui/badge";
 import { platform as platformInfo, type Platform } from "@/components/brand/types";
 
 // How much of the caption each app shows before its "more" link, and the most it accepts.
@@ -36,16 +39,19 @@ type Brand = { name: string; logo: string | null; colour: string | null; timezon
 function Caption({ id, text, lead }: { id: Platform; text: string; lead?: string }) {
   const rule = captionRules[id] ?? { shows: 200, more: "more" };
   const [open, setOpen] = React.useState(false);
-  const cut = !open && text.length > rule.shows;
+  // Apps count characters, not UTF-16 units, so an emoji is one.
+  const chars = Array.from(text);
+  const cut = !open && chars.length > rule.shows;
   return (
     <p className="text-body whitespace-pre-line">
       {lead && <span className="font-semibold">{lead} </span>}
-      {cut ? `${text.slice(0, rule.shows).trimEnd()}…` : text}
+      {cut ? `${chars.slice(0, rule.shows).join("").trimEnd()}…` : text}
       {cut && (
         <>
           {" "}
           <button
             type="button"
+            aria-expanded={false}
             onClick={() => setOpen(true)}
             className="rounded-sm text-muted-foreground hover:underline"
           >
@@ -71,6 +77,8 @@ const linkedinActions = [
 const actions = "flex items-center gap-4 text-muted-foreground [&_svg]:size-5";
 
 // A post as the app will show it: same order, same truncation, the photo at that app's crop.
+// `photo` null shows a "No photo" block (no `src` yet: an empty one); `ai` badges an AI image as
+// the asset tile does. Key it per post and platform so a new post's caption starts cut again.
 export function PlatformPreview({
   id,
   brand,
@@ -78,13 +86,15 @@ export function PlatformPreview({
   at,
   photo,
   text,
+  ai = false,
 }: {
   id: Platform;
   brand: Brand;
   handle: string;
   at: string;
-  photo: { src: string; alt: string };
+  photo: { src?: string; alt: string } | null;
   text: string;
+  ai?: boolean;
 }) {
   const mark = (size: 32 | 40) => (
     <BrandMark
@@ -95,9 +105,30 @@ export function PlatformPreview({
       className="rounded-full"
     />
   );
-  const image = (
-    // eslint-disable-next-line @next/next/no-img-element -- a local fixture image
-    <img src={photo.src} alt={photo.alt} className="aspect-[4/5] w-full bg-muted object-cover" />
+  const image = photo ? (
+    <div className="relative">
+      {photo.src ? (
+        // eslint-disable-next-line @next/next/no-img-element -- a fixture or signed URL
+        <img
+          src={photo.src}
+          alt={photo.alt}
+          className="aspect-[4/5] w-full bg-muted object-cover"
+        />
+      ) : (
+        <div className="aspect-[4/5] w-full bg-muted" />
+      )}
+      {ai && (
+        <Badge className="absolute top-2 left-2 border bg-popover text-popover-foreground">
+          <Sparkles aria-hidden />
+          AI image
+        </Badge>
+      )}
+    </div>
+  ) : (
+    <div className="flex aspect-[4/5] w-full flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">
+      <ImageOff className="size-8" aria-hidden />
+      <span className="text-caption">No photo</span>
+    </div>
   );
   const name = platformInfo(id).short;
 
