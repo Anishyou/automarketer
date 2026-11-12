@@ -14,14 +14,9 @@ import {
   type LibraryUploads,
   type PhotoRequestRow,
 } from "@/components/assets/asset-library";
-import {
-  CROPS,
-  type Asset,
-  type AssetSource,
-  type AssetType,
-  type UploadItem,
-} from "@/components/assets/types";
+import type { Asset, UploadItem } from "@/components/assets/types";
 import { photoRequestError } from "@/components/brand/photo-request-form";
+import { toAsset } from "@/lib/api/assets";
 import { api, ApiError } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { upload } from "@/lib/api/upload";
@@ -37,46 +32,6 @@ const FAILED = "Couldn't upload. Check your connection and try again.";
 // The API's own copy for these answers is already the design's.
 const REFUSED = [413, 415, 422];
 let nextId = 0;
-
-// An API asset as the library's view. Images and logos show their thumbnail through a signed URL.
-// shortcut: signed URLs are fetched once per visit and can expire on a long visit; refresh them
-// when a tile's image fails to load once that matters.
-async function toAsset(a: AssetOut, me: string | undefined): Promise<Asset> {
-  let src: string | null = null;
-  if (a.type === "image" || a.type === "logo") {
-    const id = a.derived.find((d) => d.variant === "thumbnail")?.id ?? a.id;
-    try {
-      const { data } = await api.GET("/v1/assets/{asset_id}/url", {
-        params: { path: { asset_id: id } },
-      });
-      src = data?.url ?? null;
-    } catch {}
-  }
-  const who = (user: string | null) => (user === me ? "you" : "a teammate");
-  return {
-    id: a.id,
-    brandId: a.brand_id,
-    name: a.name,
-    type: a.type as AssetType,
-    source: a.source as AssetSource,
-    src,
-    alt: a.alt_text,
-    tags: a.tags,
-    width: a.width,
-    height: a.height,
-    size: a.size_bytes,
-    colours: a.colours,
-    focal: { x: (a.focal?.x ?? 0.5) * 100, y: (a.focal?.y ?? 0.5) * 100 },
-    crops: CROPS.filter((c) => a.derived.some((d) => d.variant === c)),
-    versions: [{ label: "Original", at: a.created_at }],
-    rights: "confirmed", // the API refuses crawled imports without confirmed rights
-    origin: a.origin_url,
-    confirmedBy: who(a.rights_confirmed_by),
-    addedBy: who(a.created_by),
-    addedAt: a.created_at,
-    duration: null,
-  };
-}
 
 // Every picked file goes up at once, each with its own progress; a refused one keeps the API's
 // reason, any other failure can be retried.
