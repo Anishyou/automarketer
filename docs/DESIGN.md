@@ -286,7 +286,7 @@ Instagram, square on Facebook, LinkedIn and Google Business), takes `photo: null
 block at that crop) and `ai` (the "AI image" Badge); `components/post/review-queue.tsx` is the
 shared `ReviewQueue`,
 `components/post/post-detail.tsx` the shared `PostDetail` (with `BackLink` and `TryAgainBanner`, the danger
-Banner whose Try again stays mounted with `loading`), `components/insights/analytics-screen.tsx` the shared
+(or warning) Banner whose Try again stays mounted with `loading`), `components/insights/analytics-screen.tsx` the shared
 `AnalyticsScreen`, and `components/settings/social-accounts-settings.tsx` the shared `SocialAccountsSettings`
 over `SettingsHeader` and `Rows` in `components/settings/section.tsx`.
 
@@ -1097,14 +1097,15 @@ one "View on {platform}" link (new tab, `ExternalLink` icon, hidden "(opens in a
 attempt with an http(s) URL, "Live on {platform}. We don't have a link for it. Find it in the
 {platform} app." when there is none, a caption line per live platform "To take it down, delete it in
 the {platform} app. We can't remove posts for you yet.", and "Download the {platform} export" per
-export. Publish attempts show the time in the brand zone, the platform, "Round n" once there is more
+export. A skipped post reads "Was due" and its attempts "None yet.". Publish attempts show the time in the brand zone, the platform, "Round n" once there is more
 than one round, and a Badge: Published (success), Exported (neutral), Failed (danger), Sending
 (neutral), Not confirmed (warning). A failed post's danger Banner names the last failed or
 unconfirmed attempt's platform, shows the failure reason, and offers Retry (secondary sm,
 `loading`; inside `DisabledReason` "Ask an owner, admin or editor to publish." for a viewer) and,
 for a disconnected account, Reconnect to `/settings/social-accounts?brand={id}`. Retry toasts
 "Publishing again" / "It goes out within a minute." and focuses the h1 once the Banner goes; an
-unknown outcome opens an AlertDialog "Check {platform} first" (Cancel first, then "Publish again");
+unknown outcome opens an AlertDialog "Check {platform} first" (Cancel first, then "Publish again";
+closing it returns focus to Retry);
 "This post changed", "You can't publish posts" and "Couldn't retry" are the other toasts. Results
 (Reach, Likes, Clicks tiles, "—" with hidden "No data" for a missing number) shows once a variant is
 live on its platform: Reach and Likes once a measured variant has numbers, Clicks once a link is
@@ -1134,9 +1135,11 @@ days" and four tiles: Posts published, Reach, Engagement rate and Link clicks, e
 before. A number the API doesn't have reads "—" (hidden "No data"); "No earlier numbers" when there is
 nothing to compare with. Tiles are Skeletons until both periods arrive; on a period change the old
 tiles stay dimmed under `aria-busy`. No trend, What works best, Top posts, platform Select or Export
-CSV yet. The empty state shows when the brand has no published and no exported post; the warning
+CSV yet. The empty state shows when the brand has no published and no exported post and the 28-day
+overview counts none (a failed post can be live on one platform), without the weekly-summary
+sentence (V1-22 isn't built); the warning
 Banner lists the disconnected accounts with Reconnect to `/settings/social-accounts?brand={id}`; a
-failed read shows "Couldn't load the numbers" with Try again.
+failed read shows "Couldn't load the numbers" with Try again, which focuses the h1 once it works.
 
 ### Learnings (`/prototype/brands/[id]/learnings`)
 
@@ -1167,7 +1170,8 @@ no section list and no workspace name; without a valid brand it says "Open a bra
 social accounts." with "Go to brands". Rows come from the API in its order (Connected, Disconnected
 with Reconnect and the problem Banner, Not connected with Connect); Token expiring never shows. The
 page checks with the publishing partner once it loads; when that fails a warning Banner "Couldn't
-check with our publishing partner" says why (Try again when it may pass later). While a connect
+check with our publishing partner" says why (a warning `TryAgainBanner` when it may pass later: it
+focuses the h1 once the sync works and mounts again on a repeat failure). While a connect
 runs, the pressed button loads and the others are disabled; a viewer sees them disabled inside
 `DisabledReason` "Ask an owner, admin or editor to connect accounts".
 

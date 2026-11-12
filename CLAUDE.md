@@ -172,7 +172,7 @@ make build       # docker build api + next build
 - `apps/web/app/(app)/brands/[id]/analytics/` — the minimal overview (`AnalyticsScreen` in
   `components/insights/analytics-screen.tsx`): 034's `GET …/analytics/overview` (first without a window; its `to`
   gives the server's today), 032's social accounts for the disconnected Banner, `GET …/posts?status=published|exported
-  &limit=1` for the empty state; `apps/web/lib/api/overview.ts` — `windows`, `overviewTiles`, `getOverview`
+  &limit=1` and the overview's `posts_published` for the empty state; `apps/web/lib/api/overview.ts` — `windows`, `overviewTiles`, `getOverview`
 
 - `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
