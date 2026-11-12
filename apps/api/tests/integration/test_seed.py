@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.settings import Settings
 from app.providers.text.fake import FakeTextProvider
-from tests.helpers import client_for, make_app
+from tests.helpers import client_for, make_app, real_settings
 from tests.integration.test_brand_profile import profile
 from tests.integration.test_calendar import strategy_body
 
@@ -366,13 +366,7 @@ class TestNFR_D2:
             def __getattribute__(self, name: str) -> Any:
                 raise AssertionError(f"the engine was used: {name}")
 
-        real = Settings(
-            _env_file=None,
-            providers="real",
-            openai_api_key="sk-test",
-            email_from="a@example.com",
-            smtp_host="smtp.example.com",
-        )
+        real = real_settings()
         with pytest.raises(SystemExit) as caught:
             await seed_mod().seed(Stub(), real)
         assert "PROVIDERS=fake" in str(caught.value.code)
