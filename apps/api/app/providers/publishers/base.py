@@ -37,6 +37,9 @@ class PostSpec:
     media: Media | None
     # The brand's SecretBox-encrypted profile key when the platform is connected (FR-H8).
     aggregator_profile_key: bytes | None = field(default=None, repr=False)
+    # True when the caller already chose the route (the key, or None for export) before the
+    # write-ahead, so the publisher never derives it again (an in-doubt re-send keeps it).
+    route_fixed: bool = False
 
 
 @dataclass(frozen=True)

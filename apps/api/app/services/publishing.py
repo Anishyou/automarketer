@@ -19,6 +19,7 @@ from app.domain.posts import Post, PostVariant
 from app.domain.publishing import PublishAttempt
 from app.domain.strategy import PLATFORM_NAMES as PLATFORM_NAMES  # moved; still importable here
 from app.domain.strategy import Platform
+from app.providers.publishers.aggregator import route_key
 from app.providers.publishers.base import Media, PostSpec, Publisher, PublishError
 from app.providers.registry import _release_slots
 from app.providers.storage.keys import CONTENT_TYPES, asset_key
@@ -333,12 +334,15 @@ async def _spec(
     scheduled_for: datetime,
     resend_via: bool | None,
 ) -> PostSpec:
-    """`resend_via` is the in-doubt attempt's via_aggregator; None for a new attempt."""
+    """The route is fixed here, before the write-ahead: `resend_via` is the in-doubt attempt's
+    via_aggregator (kept as is); None for a new attempt, which checks the connection and media."""
     platform = cast(Platform, v.platform)
     resend = resend_via is not None
     text, first_comment, link = await links.rewrite(s, v, brand_id, scheduled_for, resend=resend)
+    media = await _media(s, v)
     if resend_via is None:
-        profile_key = await social_accounts.publish_key(s, brand_id, platform)
+        connected = await social_accounts.publish_key(s, brand_id, platform)
+        profile_key = route_key(platform, connected, media)
     else:
         profile_key = await social_accounts.profile_key(s, brand_id) if resend_via else None
     return PostSpec(
@@ -353,8 +357,9 @@ async def _spec(
         alt_text=v.alt_text,
         ai_generated=v.ai_generated,
         scheduled_for=scheduled_for,
-        media=await _media(s, v),
+        media=media,
         aggregator_profile_key=profile_key,
+        route_fixed=True,
     )
 
 

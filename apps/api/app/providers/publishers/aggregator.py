@@ -76,6 +76,16 @@ def broken_rule(platform: str, media: Media | None) -> str | None:
     return None
 
 
+def route_key(platform: str, key: bytes | None, media: Media | None) -> bytes | None:
+    """The key when the variant goes to the aggregator; None (export) without one or when its
+    media breaks MEDIA_RULES."""
+    rule = None if key is None else broken_rule(platform, media)
+    if rule is not None:
+        log.info("aggregator_media_export", platform=platform, rule=rule)
+        return None
+    return key
+
+
 class AggregatorPublisher(Publisher):
     supports_idempotency = True  # the partner deduplicates idempotencyKey
     publishes_ahead = False
@@ -86,10 +96,9 @@ class AggregatorPublisher(Publisher):
         self.client, self.box, self.storage, self.export = client, box, storage, export
 
     def _exports(self, spec: PostSpec) -> bool:
-        return (
-            spec.aggregator_profile_key is None
-            or broken_rule(spec.platform, spec.media) is not None
-        )
+        if spec.aggregator_profile_key is None:
+            return True
+        return not spec.route_fixed and broken_rule(spec.platform, spec.media) is not None
 
     async def validate(self, spec: PostSpec) -> list[str]:
         if self._exports(spec):
@@ -106,14 +115,13 @@ class AggregatorPublisher(Publisher):
         return problems
 
     async def publish(self, spec: PostSpec, idempotency_key: str) -> PublishResult:
-        if spec.aggregator_profile_key is None:
-            return await self.export.publish(spec, idempotency_key)
-        rule = broken_rule(spec.platform, spec.media)
-        if rule is not None:
-            log.info("aggregator_media_export", platform=spec.platform, rule=rule)
+        blob = spec.aggregator_profile_key
+        if not spec.route_fixed:
+            blob = route_key(spec.platform, blob, spec.media)
+        if blob is None:
             return await self.export.publish(spec, idempotency_key)
         try:
-            key = read_profile_key(self.box, spec.aggregator_profile_key, spec.brand_id)
+            key = read_profile_key(self.box, blob, spec.brand_id)
         except SecretUnreadable:
             # Retryable: a wrong TOKEN_ENCRYPTION_KEY is an operator fix.
             raise PublishError("profile_key_unreadable", UNREADABLE, True) from None

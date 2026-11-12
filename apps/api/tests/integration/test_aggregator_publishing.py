@@ -492,6 +492,72 @@ class TestNFR_C1:
             await storage.get(export_key)
         assert (await post_row(r.engine, s.post_id))["status"] == "published"
 
+    # The MEDIA_RULES half of the route is decided once, before the write-ahead, too: deleting
+    # the rendition between an in-doubt attempt and its re-send never changes the route.
+    async def test_nfr_c1_11_attempt_route_aggregator_stays_after_the_rendition_goes(
+        self, committed: Committed, storage: Any
+    ) -> None:
+        r = Rig(committed, storage)
+        a = Agg(r)
+        s, job_id = await claimed(r)
+        await a.link(s.brand_id, ("instagram",))
+        await set_dims(r, s.asset_id, 1080, 1920)  # the 9:16 original breaks Instagram's ratio
+        a.fake.fail_after_record.append(httpx.Response(500, text="Internal Server Error"))
+        await r.run_once()
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["via_aggregator"]) == ("publishing", True)
+        await delete_asset(r, s.renditions["4:5"])
+        await requeue_now(r.engine, job_id)
+        await r.run_once()
+        key = f"{s.variants['instagram']}:1"
+        assert a.sent_keys() == [key, key]
+        original = mod("app.providers.storage.keys").asset_key(
+            committed.workspace_id, s.brand_id, s.asset_id, "png"
+        )
+        resent = json.loads(a.sent()[1].content)["mediaUrls"][0]
+        assert urlsplit(resent).path == f"/v1/storage/{original}"
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["export_key"]) == ("succeeded", None)
+        assert (await post_row(r.engine, s.post_id))["status"] == "published"
+
+    async def test_nfr_c1_11_attempt_route_media_export_stays_after_the_rendition_goes(
+        self, committed: Committed, storage: Any
+    ) -> None:
+        r = Rig(committed, storage)
+        export = CrashingExport(storage)
+        a = Agg(r, export=export)
+        s, job_id = await claimed(r)
+        await a.link(s.brand_id, ("instagram",))
+        await set_dims(r, s.renditions["4:5"], 1080, 1920)  # the rendition breaks the ratio
+        await r.run_once()
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        # Recorded as the route taken: exported for its media, although Instagram is connected.
+        assert (attempt["status"], attempt["via_aggregator"]) == ("publishing", False)
+        await delete_asset(r, s.renditions["4:5"])  # the original fits the rules
+        await requeue_now(r.engine, job_id)
+        await r.run_once()
+        key = f"{s.variants['instagram']}:1"
+        assert export.calls == [key, key]
+        assert a.sent() == []
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["via_aggregator"]) == ("succeeded", False)
+        assert attempt["export_key"] is not None
+        assert (await post_row(r.engine, s.post_id))["status"] == "exported"
+
+
+async def set_dims(r: Rig, asset_id: Any, width: int, height: int) -> None:
+    await sql(
+        r.engine,
+        "UPDATE assets SET width = :w, height = :h WHERE id = :i",
+        w=width,
+        h=height,
+        i=asset_id,
+    )
+
+
+async def delete_asset(r: Rig, asset_id: Any) -> None:
+    await sql(r.engine, "UPDATE assets SET deleted_at = now() WHERE id = :i", i=asset_id)
+
 
 def leaks(haystacks: list[str], secrets: list[str | None]) -> list[str]:
     return [s for s in secrets if s and any(s in h for h in haystacks)]
