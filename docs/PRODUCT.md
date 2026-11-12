@@ -194,7 +194,9 @@ CalendarSlot 1─1 Post (status: draft|generating|needs_review|approved|rejected
   slot if sooner, so the approval can still be undone); scheduled→publishing (claim);
   publishing→scheduled (retry or recovery) only when nothing can be live (no attempt succeeded or in
   doubt), else it stays publishing under a new publish job; publishing→published|exported|failed.
-  Published, exported and failed are final until a publish-now route exists. Metrics are pulled
+  Publish-now (`POST /v1/posts/{post_id}/publish-now`) starts a new round for a failed or scheduled
+  post: scheduled and due now, or publishing under a new job when it is or may be live; an unknown
+  outcome needs `confirm_unknown`. Published and exported stay final. Metrics are pulled
   for every variant that went live on a platform (a succeeded attempt with a remote id and no
   export), whatever the post's final status.
 Post 1─* PostVariant (platform-specific copy + media + hashtags)  1─* Asset
