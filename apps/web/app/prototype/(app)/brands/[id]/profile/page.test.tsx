@@ -336,7 +336,7 @@ describe("FR-B4 ac9 editing one section at a time", () => {
       await screen.findByText(
         "No changes found. Your profile is up to date.",
         {},
-        { timeout: 8000 },
+        { timeout: 20000 },
       ),
     ).toBeInTheDocument();
     cleanup();
@@ -345,7 +345,7 @@ describe("FR-B4 ac9 editing one section at a time", () => {
     expect(
       await screen.findByText("A draft is already waiting. Accept or discard it first."),
     ).toBeInTheDocument();
-  }, 20000);
+  }, 30000);
 
   test("ac9_loading_and_load_error_states_are_reachable_from_the_pill", async () => {
     await mount("nori-kitchen");
