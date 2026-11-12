@@ -1521,3 +1521,42 @@ class TestFR_I7:
         post = await post_row(r.engine, s.post_id)
         assert (post["status"], post["failure_reason"]) == ("failed", message)
         assert rec.sent == []
+
+
+class TestFR_I7Round2:
+    async def test_fr_i7_3_text_around_a_url_is_kept_and_targets_are_whole(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, rec = recording_rig(committed, storage)
+        s, _ = await claimed(r, platforms=("facebook",), asset=False)
+        fb = s.variants["facebook"]
+        lines = [
+            ("メニューはこちら", "https://ex.com/menu", "。ご予約を"),
+            ("Read ", "https://en.wikipedia.org/wiki/Foo_(bar)", " today"),
+            ("(see ", "https://ex.com/a", ")."),
+            ("Go ", "https://a.co/it's-here", " now"),
+            ("Book ", "https://ex.com/book", "—it's quick"),
+        ]
+        body = "\n".join("".join(parts) for parts in lines)
+        await set_variant(r.engine, fb, text=body + "\nhttps://straße.de/x", link=None)
+        await r.run_once()
+        found = {row["url_hash"]: row for row in await short_links(r.engine, fb)}
+        assert len(found) == len(lines)  # straße.de is left as written
+        for _, url, _ in lines:
+            assert found[sha(url)]["target_url"].startswith(url + "?utm_source=facebook&"), url
+        shortened = "\n".join(f"{a}{found[sha(url)]['short_url']}{b}" for a, url, b in lines)
+        [(_, spec)] = rec.sent
+        assert spec.caption == compose("facebook", shortened + "\nhttps://straße.de/x")
+
+    async def test_fr_i7_6_a_refused_variant_keeps_no_short_links(
+        self, committed: Committed, storage: Any, link_domain: Domain
+    ) -> None:
+        r, rec = recording_rig(committed, storage)
+        s, _ = await claimed(r, asset=False)
+        ig = s.variants["instagram"]
+        await set_variant(r.engine, ig, text=NEAR_LIMIT, first_comment="More: https://ex.com/menu")
+        await r.run_once()
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["error_code"]) == ("failed", "validation_failed")
+        assert rec.sent == []
+        assert await short_links(r.engine, ig) == []  # never sent, so nothing is tracked

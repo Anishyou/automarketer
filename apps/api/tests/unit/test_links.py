@@ -146,3 +146,36 @@ class TestFR_I7:
             "axios",
         }
         assert required <= set(tokens)
+
+
+class TestFR_I7Round2:
+    @pytest.mark.parametrize(
+        ("text", "url"),
+        [
+            # Non-ASCII punctuation, symbols and separators end a URL: the text after it stays.
+            ("メニューはこちらhttps://ex.com/menu。ご予約を", "https://ex.com/menu"),
+            ("Book at https://ex.com/book—it's quick", "https://ex.com/book"),
+            ("Our menu: “https://ex.com/menu”", "https://ex.com/menu"),
+            ("See https://ex.com/menu… more", "https://ex.com/menu"),
+            ("Ramen https://ex.com/menu🍜 tonight", "https://ex.com/menu"),
+            # Balanced parentheses and an apostrophe in the path belong to the URL.
+            (
+                "Read https://en.wikipedia.org/wiki/Foo_(bar) today",
+                "https://en.wikipedia.org/wiki/Foo_(bar)",
+            ),
+            ("(see https://ex.com/a).", "https://ex.com/a"),
+            ("Go https://a.co/it's-here now", "https://a.co/it's-here"),
+            ("Visit 'https://ex.com/a'!", "https://ex.com/a"),
+            ("Menü https://café.example/menü today", "https://café.example/menü"),
+        ],
+    )
+    def test_fr_i7_2_a_url_ends_where_the_text_resumes(self, text: str, url: str) -> None:
+        want = len(text) - len(url) + len(ORIGIN) + 14
+        assert links().published_length("facebook", text, []) == want
+
+    @pytest.mark.parametrize(
+        "url", ["https://straße.de/x", "https://faß.de", "https://ας.gr/", "https://a\u200db.de/"]
+    )
+    def test_fr_i7_2_idna_2003_deviation_hosts_are_not_rewritable(self, url: str) -> None:
+        # The stdlib codec maps ß to ss and ς to σ: another registered domain than the one written.
+        assert links().rewritable(url) is False

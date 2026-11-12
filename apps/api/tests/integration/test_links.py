@@ -723,3 +723,27 @@ class TestFR_I7:
                     )
                 )
                 await db_session.flush()
+
+
+class TestFR_I7Round2:
+    async def test_fr_i7_7_location_is_the_stored_target_byte_for_byte(
+        self, app: FastAPI, db_session: AsyncSession, workspace: Any
+    ) -> None:
+        s = await seed(db_session, workspace.id)
+        link = s.links["facebook"]
+        link.target_url = "https://ex.com/a\\b?items={ramen}|veg^y`z&utm_source=facebook"
+        await db_session.flush()
+        async with visitor(app, "198.51.100.30") as c:
+            r = await click(c, f"/l/{link.code}")
+        assert r.status_code == 302, r.text
+        assert r.headers["location"] == link.target_url
+        assert r.headers["cache-control"] == "no-store"
+
+    async def test_fr_i7_13_a_brand_gone_after_authorize_is_404(
+        self, db_session: AsyncSession, workspace: Any
+    ) -> None:
+        links = mod("app.services.links")
+        errors = mod("app.core.errors")
+        with pytest.raises(errors.AppError) as exc:
+            await links.brand_clicks(db_session, workspace.id, uuid.uuid4(), None, None)
+        assert (exc.value.status, exc.value.code) == (404, "brand_not_found")
