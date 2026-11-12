@@ -25,7 +25,8 @@ ERROR_CODES = {156: "account_disconnected", 137: "media_rejected", 110: "text_re
 # Errors raised before anything was sent; every other FetchError may have reached the partner.
 NEVER_SENT = {"invalid_url", "blocked_scheme", "blocked_address", "dns_error"}
 REMOTE_ID_RE = re.compile(r"[\x20-\x7e]{1,200}")
-URL_RE = re.compile(r"https?://[^\x00-\x20\x7f-\x9f]{1,2040}")
+# No controls, spaces or lone surrogates (they fail the UTF-8 encode of the DB write).
+URL_RE = re.compile(r"https?://[^\x00-\x20\x7f-\x9f\ud800-\udfff]{1,2040}")
 MAX_URL = 2048
 MAX_HANDLE = 200
 
@@ -74,7 +75,7 @@ def _url(value: Any) -> str | None:
 def _handle(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
-    kept = "".join(c for c in value if unicodedata.category(c) not in ("Cc", "Cf"))
+    kept = "".join(c for c in value if unicodedata.category(c) not in ("Cc", "Cf", "Cs"))
     return kept[:MAX_HANDLE] or None
 
 

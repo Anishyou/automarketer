@@ -756,3 +756,53 @@ class TestFR_H8:
         from app.services.publishing import PLATFORM_NAMES
 
         assert names == PLATFORM_NAMES
+
+    # Lone UTF-16 surrogates (a Node partner cutting an emoji in half) fail the UTF-8 encode of
+    # the DB write, so they are partner data as invalid as a control character.
+    @staticmethod
+    def escaped(status: int, body: dict[str, Any]) -> httpx.Response:
+        """JSON with ASCII escapes, as the partner sends it (httpx would encode raw UTF-8)."""
+        return httpx.Response(
+            status, content=json.dumps(body).encode(), headers={"content-type": "application/json"}
+        )
+
+    async def test_fr_h8_2_contract_linked_accounts_drops_lone_surrogates(self) -> None:
+        body = {
+            "activeSocialAccounts": ["instagram", "facebook"],
+            "displayNames": [
+                {"platform": "instagram", "username": "Caf\ud83d"},
+                {"platform": "facebook", "username": "\udc00"},
+            ],
+        }
+        got, _ = await replay("linked_accounts", self.escaped(200, body))
+        assert got == {"result": {"instagram": "Caf", "facebook": None}}
+
+    async def test_fr_h8_2_contract_post_url_with_a_lone_surrogate_is_dropped(self) -> None:
+        body = copy.deepcopy(load("post_instagram")["response"]["json"])
+        body["postIds"][0]["postUrl"] = "https://www.instagram.com/p/\ud800/"
+        got, _ = await replay("post_instagram", self.escaped(200, body))
+        assert got == {"result": {"remote_id": "test-post-ig", "url": None}}
+
+    async def test_fr_h8_2_contract_connect_url_with_a_lone_surrogate_is_unavailable(
+        self,
+    ) -> None:
+        body = load("connect_url")["response"]["json"] | {"url": "https://partner.example/\udfff"}
+        got, _ = await replay("connect_url", self.escaped(200, body))
+        assert got == {"error": {"code": "aggregator_unavailable", "retryable": True}}
+
+    async def test_fr_h8_6_validate_a_fixed_route_is_never_rechecked(self, tmp_path: Path) -> None:
+        """publishing fixes the route before the write-ahead: an in-doubt aggregator re-send goes
+        to the aggregator with its key even when its media no longer fits MEDIA_RULES."""
+        p, box, c = self.publisher(tmp_path)
+        m = self.media("png", width=1080, height=1920, size_bytes=1000)  # 9:16 breaks Instagram
+        store = storage_mod("local").LocalDiskStorage(tmp_path, signing_key=b"k" * 32)
+        await store.put(m.key, b"image-bytes")
+        s = self.spec(box, platform="instagram", link=None, media=m, route_fixed=True)
+        assert await p.validate(s) == []
+        with capture_logs() as logs:
+            result = await p.publish(s, f"{VARIANT_ID}:1")
+        assert (result.export_key, bool(result.remote_id)) == (None, True)
+        assert len([r for r in c.fake.requests if r.url.path == "/api/post"]) == 1
+        assert [e for e in logs if e["event"] == "aggregator_media_export"] == []
+        exported = await p.publish(self.spec(box, linked=False, route_fixed=True, media=m), "k:1")
+        assert exported.export_key is not None
