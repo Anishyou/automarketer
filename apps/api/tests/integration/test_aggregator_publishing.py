@@ -33,6 +33,8 @@ from tests.integration.test_publishing import (
     make_due,
     post_row,
     requeue_now,
+    sha,
+    short_links,
 )
 from tests.integration.test_social_accounts import Api as SocialApi
 from tests.integration.test_social_accounts import new_brand, plaintext_key
@@ -244,10 +246,14 @@ class TestFR_H8:
             assert attempt["url"] == entry["postUrl"]
         facebook_text = mod("app.providers.aggregator").facebook_text
         fb, gmb, ig = (json.loads(sent[w].content) for w in ("facebook", "gmb", "instagram"))
-        assert fb["post"] == facebook_text(s.captions["facebook"], s.links["facebook"])
+        short = {}  # the links go out as short links (FR-I7)
+        for platform in ("facebook", "gbp"):
+            rows = await short_links(r.engine, s.variants[platform])
+            short[platform] = {x["url_hash"]: x["short_url"] for x in rows}[sha(s.links[platform])]
+        assert fb["post"] == facebook_text(s.captions["facebook"], short["facebook"])
         assert gmb["post"] == s.captions["gbp"]
         assert gmb["gmbOptions"] == {
-            "callToAction": {"actionType": "learn_more", "url": s.links["gbp"]}
+            "callToAction": {"actionType": "learn_more", "url": short["gbp"]}
         }
         assert ig["firstComment"] == {"comment": "Recipe in the comments"}
         assert ig["post"] == s.captions["instagram"]
