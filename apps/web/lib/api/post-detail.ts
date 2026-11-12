@@ -1,4 +1,3 @@
-import type { Client } from "openapi-fetch";
 import { platform, type Platform } from "@/components/brand/types";
 import {
   reviewStatusLabel,
@@ -20,41 +19,7 @@ type AttemptOut = AttemptsOut["items"][number];
 export type ClicksOut = components["schemas"]["PostClicksOut"];
 type PublishNowOut = components["schemas"]["PublishNowOut"];
 
-// shortcut: job 034's metrics route is not in schema.d.ts yet; these types follow its spec.
-// Use components["schemas"]["PostMetricsOut"] once 034 merges and `pnpm gen:api` runs.
-type Snapshot = Record<
-  | "impressions"
-  | "reach"
-  | "likes"
-  | "comments"
-  | "shares"
-  | "saves"
-  | "clicks"
-  | "engagements"
-  | "engagement_rate",
-  number | null
->;
-export type MetricsOut = {
-  post_id: string;
-  variants: {
-    post_variant_id: string;
-    platform: string;
-    measured: boolean;
-    published_at: string | null;
-    latest: Snapshot | null;
-    snapshots: Snapshot[];
-  }[];
-};
-type Json<T> = { content: { "application/json": T } };
-type Pending = {
-  "/v1/posts/{post_id}/metrics": {
-    get: {
-      parameters: { path: { post_id: string } };
-      responses: { 200: Json<MetricsOut> };
-    };
-  };
-};
-const pending = api as unknown as Client<Pending>;
+export type MetricsOut = components["schemas"]["PostMetricsOut"];
 
 const names = (ids: Platform[]) => ids.map((id) => platform(id).short).join(" and ");
 const unique = <T>(xs: T[]) => [...new Set(xs)];
@@ -82,7 +47,7 @@ export async function getAttempts(postId: string) {
 }
 
 export async function getMetrics(postId: string) {
-  const { data, error, response } = await pending.GET("/v1/posts/{post_id}/metrics", path(postId));
+  const { data, error, response } = await api.GET("/v1/posts/{post_id}/metrics", path(postId));
   if (!data) throw new ApiError(response.status, error);
   return data;
 }
