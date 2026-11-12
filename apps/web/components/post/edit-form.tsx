@@ -21,6 +21,7 @@ export const CAPTION_LIMIT: Record<Platform, number> = {
 };
 const MAX_TAGS = 15;
 const MAX_TAG = 30;
+const MAX_ALT = 250;
 const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
 const FUTURE = "Pick a time in the future, at most 366 days ahead.";
 
@@ -35,6 +36,7 @@ export type EditState = {
   comment: string;
   altText: string;
   assetId: string | null;
+  ai: boolean; // the draft photo is AI generated
   date: string;
   time: string;
   errors: Partial<Record<EditField, string>>;
@@ -46,9 +48,10 @@ const length = (s: string) => Array.from(s).length;
 // The caption as the API composes it: text, a blank line, then the hashtags.
 export const compose = (text: string, tags: string[]) =>
   tags.length ? `${text}\n\n${tags.map((t) => `#${t}`).join(" ")}` : text;
-// Whitespace and commas split; one leading "#" goes.
+// NFKC first, as the API does ("＃" and "，" count), then whitespace and commas split; one "#" goes.
 export const parseTags = (s: string) =>
   s
+    .normalize("NFKC")
     .split(/[\s,]+/)
     .map((t) => t.replace(/^#/, ""))
     .filter(Boolean);
@@ -56,6 +59,8 @@ const norm = (t: string) =>
   t
     .normalize("NFKC")
     .replace(/\p{Cf}/gu, "")
+    // Python's casefold: upper then lower folds "ß" to "ss" as well.
+    .toUpperCase()
     .toLowerCase();
 
 export function openEdit(post: ReviewPost, v: ReviewVariant): EditState {
@@ -80,6 +85,7 @@ export function openEdit(post: ReviewPost, v: ReviewVariant): EditState {
     comment: v.firstComment ?? "",
     altText: v.altText,
     assetId: v.assetId,
+    ai: v.aiGenerated,
     date: opened.date,
     time: opened.time,
     errors: {},
@@ -128,8 +134,11 @@ export function checkEdit(e: EditState, tz: string, now: number) {
       errors.hashtags = "Hashtags can't contain # or spaces.";
     else if (seen.size !== d.hashtags.length) errors.hashtags = "Use each hashtag once.";
   }
-  if (d.assetId && (d.assetId !== o.assetId || d.altText !== o.altText) && !d.altText.trim())
-    errors.alt = "Describe the photo in a few words.";
+  if (d.assetId && (d.assetId !== o.assetId || d.altText !== o.altText)) {
+    if (!d.altText.trim()) errors.alt = "Describe the photo in a few words.";
+    else if (length(d.altText) > MAX_ALT)
+      errors.alt = `Keep it under ${MAX_ALT} characters. It's ${length(d.altText)} now.`;
+  }
   if (d.date !== o.date || d.time !== o.time) {
     const at = fromZonedTime(`${d.date}T${d.time}:00`, tz).getTime();
     if (!(at > now && at - now <= YEAR_MS)) errors.when = FUTURE;
@@ -276,7 +285,7 @@ export function EditForm({
           <Label htmlFor={`${id}-alt`}>Photo description</Label>
           <Input
             id={`${id}-alt`}
-            maxLength={250}
+            maxLength={MAX_ALT}
             value={edit.altText}
             aria-invalid={errors.alt ? true : undefined}
             aria-describedby={described("alt", `${id}-alt-help`)}

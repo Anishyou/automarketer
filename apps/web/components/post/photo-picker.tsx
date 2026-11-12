@@ -12,7 +12,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export type PhotoPage = { items: Asset[]; next: string | null };
 
-// "Choose a photo" (FR-G2): the brand's images from the library, a page at a time.
+// "Choose a photo" (FR-G2): the brand's images from the library, a page at a time; crawled ones
+// whose rights the brand hasn't confirmed are left out, as post generation leaves them out.
 export function PhotoPicker({
   open,
   onOpenChange,
@@ -37,6 +38,7 @@ export function PhotoPicker({
   const [state, setState] = React.useState<"loading" | "more" | "error" | "ready">("loading");
   const [failed, setFailed] = React.useState<string | null>(null); // the cursor that failed
   const list = React.useRef<HTMLUListElement>(null);
+  const uid = React.useId();
   const run = React.useRef(0);
   const loader = React.useRef(loadPhotos);
   React.useEffect(() => {
@@ -50,7 +52,7 @@ export function PhotoPicker({
       try {
         const page = await loader.current(brandId, cursor);
         if (mine !== run.current) return; // closed or reloaded meanwhile
-        const images = page.items.filter((a) => a.type === "image");
+        const images = page.items.filter((a) => a.type === "image" && a.rights !== "unconfirmed");
         setItems((have) => (cursor ? [...have, ...images] : images));
         setNext(page.next);
         setState("ready");
@@ -106,7 +108,7 @@ export function PhotoPicker({
             ))}
           </div>
         )}
-        {state !== "loading" && state !== "error" && items.length === 0 && (
+        {state === "ready" && items.length === 0 && !next && (
           <div className="flex flex-col items-start gap-3">
             <p className="text-body text-muted-foreground">No photos yet. Add some in Assets.</p>
             <Button variant="secondary" asChild>
@@ -122,10 +124,16 @@ export function PhotoPicker({
                 data-asset-id={a.id}
                 aria-current={a.id === current ? "true" : undefined}
                 className="flex flex-col gap-1"
+                // The current tile's button is described by its "Current" Badge.
+                ref={(li) => {
+                  const button = li?.querySelector("button");
+                  if (a.id === current) button?.setAttribute("aria-describedby", `${uid}-current`);
+                  else button?.removeAttribute("aria-describedby");
+                }}
               >
                 <AssetTile asset={a} onOpen={() => onChoose(a)} />
                 {a.id === current && (
-                  <Badge variant="accent" className="w-max">
+                  <Badge id={`${uid}-current`} variant="accent" className="w-max">
                     Current
                   </Badge>
                 )}
