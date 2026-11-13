@@ -128,6 +128,15 @@ async def sql(engine: AsyncEngine, statement: str, **params: Any) -> None:
         await conn.execute(text(statement), params)
 
 
+async def park_notices(engine: AsyncEngine) -> None:
+    """Finish every queued publish_notice job, so a worker that has no handler for it (or a test
+    counting claims) never takes one (FR-H4 notices)."""
+    await sql(
+        engine,
+        "UPDATE jobs SET status = 'succeeded' WHERE type = 'publish_notice' AND status = 'queued'",
+    )
+
+
 async def job_row(engine: AsyncEngine, job_id: uuid.UUID) -> dict[str, Any]:
     async with engine.connect() as conn:
         result = await conn.execute(text("SELECT * FROM jobs WHERE id = :i"), {"i": job_id})

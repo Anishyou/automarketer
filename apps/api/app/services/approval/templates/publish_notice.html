@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{ subject }}</title>
+</head>
+{#- Inline styles only, the markup and DESIGN.md light tokens of digest.html: background #ffffff,
+foreground #14161a, card #f6f7f9, muted foreground #5f6571, border #eceef1, primary #2448ff. -#}
+{%- set font = "font-family:'Schibsted Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;" %}
+<body style="margin:0;padding:0;background-color:#f6f7f9;color:#14161a;{{ font }}">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">{{ line }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f6f7f9;">
+<tr><td align="center" style="padding:24px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#ffffff;border:1px solid #eceef1;border-radius:20px;">
+<tr><td style="padding:32px 24px;">
+
+<p style="margin:0 0 32px;font-size:16px;line-height:1.5;font-weight:600;color:#14161a;">AutoMarketer</p>
+<p style="margin:0 0 12px;font-size:16px;line-height:1.5;color:#14161a;">Hi,</p>
+<h1 style="margin:0 0 12px;font-size:34px;line-height:40px;letter-spacing:-0.03em;font-weight:800;color:#14161a;">{{ subject }}</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#14161a;">{{ line }}</p>
+{%- if reason %}
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#14161a;">Why: {{ reason }}</p>
+{%- endif %}
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#5f6571;">{{ action }}.</p>
+
+<a href="{{ url }}" style="display:block;margin:8px 0 32px;padding:14px 16px;background-color:#2448ff;color:#ffffff;border-radius:9999px;text-align:center;font-size:16px;line-height:20px;font-weight:500;text-decoration:none;">Open the post</a>
+
+<div style="border-top:1px solid #eceef1;padding-top:24px;font-size:13px;line-height:18px;color:#5f6571;">
+<p style="margin:0 0 8px;">You get this email because you approve posts for {{ brand }}.</p>
+<p style="margin:0;">Sent by AutoMarketer to {{ to }}</p>
+</div>
+
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>

@@ -303,6 +303,14 @@ make build       # docker build api + next build
   `digest` (`daily|weekly|off`), `quiet_start`/`quiet_end` and `digest_due_at`, set by `PATCH /v1/brands/{brand_id}`
   (`digest`, `quiet_hours`). `uv run python -m app.services.approval.preview` prints a sample digest's HTML;
   `--links <post_id> --user <email>` (PROVIDERS=fake only) prints a real Approve and Skip URL
+- Publish notices (FR-H4): `app/services/approval/notices.py` (`enqueue(s, post_id, kind)`, called inside the
+  terminal write's transaction by `publishing._publish`'s `settle` and `scheduler._reconcile`; a savepoint, never
+  raises; `release_at` holds `failed` notices to the end of the brand's quiet hours, `exported` never; `now()` is
+  patchable; imports neither `publishing`, `digest` nor `links`) enqueues one `publish_notice` job per owner, admin
+  and editor (`dedupe_key` `publish_notice:{post_id}:{round}:{user_id}`, `max_attempts=8`): once per post per round;
+  `app/services/approval/notice_email.py` (`render`, `send`: skipped once the post's status or round moved on or the
+  user may no longer approve) is the job in `app/workers/handlers/publish_notice.py`, templates
+  `templates/publish_notice.{html,txt}`; tests call `tests.helpers.park_notices` before a `run_once`
 - Publishing (FR-H2..H4, FR-H6, NFR-R2): publishers in `app/providers/publishers/` (`Publisher`, `PostSpec`,
   `PublishResult`, `PublishError(code, message, retryable)` in `base.py`; `FakePublisher` (fake); `ExportPublisher`, a
   byte-stable ZIP at `storage.keys.export_key`; `build_publishers` maps IG/FB/GBP to one `AggregatorPublisher` in both

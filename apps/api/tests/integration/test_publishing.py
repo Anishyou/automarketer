@@ -30,6 +30,7 @@ from tests.helpers import (
     job_row,
     make_app,
     make_worker,
+    park_notices,
     queue_cls,
     seed_post,
     sql,
@@ -163,6 +164,7 @@ class Rig:
         return await seed_post(self.engine, self.c.workspace_id, **kwargs)
 
     async def run_once(self) -> None:
+        await park_notices(self.engine)
         assert await asyncio.wait_for(self.worker().run_once(), 5) is True
 
     def ctx(self, job_id: uuid.UUID) -> Any:

@@ -1221,6 +1221,18 @@ they can go out" ("1 post needs a fix before it can go out"), the preheader endi
 first.", and no intro line or link-expiry line. Email cards show the brand name only, with no monogram
 or platform icons (no images beyond the post photo); the Goes out and Where tiles stack below 600 px.
 
+Publish notices (job 042, FR-H4; same templates folder, header, h1, preheader, primary button and footer
+as the digest, no photo or cards): one email per owner, admin and editor when a publish round ends
+`failed` or `exported`. Failed: subject "A post couldn't be published", line "`{brand}`'s post for
+`{when}` hit a problem.", then "Why: `{reason}`" (left out without a reason; whitespace collapsed, cut
+to 500 characters with "…"), then "Open the post to see what happened." with the button "Open the
+post" (text part: "Open the post to see what happened: `{url}`").
+Export ready: subject "A post is ready to post by hand", line "`{brand}`'s post for `{when}` has an
+export ready: its media and caption, to post by hand.", then "Download it from the post." with the button "Open the post" (text
+part: "Download it from the post: `{url}`"). The footer is "You get this email because you approve
+posts for `{brand}`." and "Sent by AutoMarketer to `{to}`"; the preheader is the first line. No "try
+again": a failed post can be partly live or in doubt.
+
 ### Journeys (D2)
 
 Every hop is a link or button; nothing calls the network.

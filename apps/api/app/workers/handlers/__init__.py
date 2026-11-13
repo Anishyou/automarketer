@@ -14,6 +14,7 @@ from app.workers.handlers import (
     post_generation,
     post_regeneration,
     publish,
+    publish_notice,
     review_check,
     strategy_pillars,
 )
@@ -32,5 +33,6 @@ HANDLERS: dict[str, Handler] = {
     "post_regeneration": post_regeneration.run,
     "publish": publish.run,
     "digest": digest.run,
+    "publish_notice": publish_notice.run,
     "metrics_pull": metrics_pull.run,
 }
