@@ -721,6 +721,17 @@ class TestFR_H8:
             "check_variant",
         ):
             assert name in text, name
+        # The Review bullet, as sentences on one line (CLAUDE.md wraps them).
+        review = " ".join(text.split("\n- Review (")[1].split("\n- ")[0].split())
+        sentences = review.split(". ")
+
+        def said(*names: str) -> bool:
+            return any(all(n in s for n in names) for s in sentences)
+
+        handlers = ("`post_generation`", "`review_check`", "`post_regeneration`", "`publishers`")
+        assert said(*handlers), "the three handlers take publishers"
+        assert said("`/retry`", "`platform_validation`"), "retry re-checks platform_validation"
+        assert said("`post_generation.check_variant`", "`Publisher.validate`")
 
 
 async def sql_pending_check(env: Env, post_id: uuid.UUID) -> uuid.UUID:
