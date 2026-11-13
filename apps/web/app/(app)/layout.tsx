@@ -7,6 +7,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { useBrands } from "@/lib/api/brands";
 import { api, ApiError, isUnauthenticated } from "@/lib/api/client";
 
 type Show = ReturnType<typeof useToast>["show"];
@@ -34,6 +35,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       return data;
     },
   });
+  // The switcher's brands; it stays hidden until they load. Brands still setting up have no sections.
+  const brands = useBrands(me.data?.memberships.map((m) => m.workspace_id));
 
   const signOut = async () => {
     try {
@@ -83,7 +86,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     <AppShell
       user={{ email, role: memberships[0].role }}
       workspaces={memberships.map((m) => ({ id: m.workspace_id, name: m.workspace_name }))}
-      brands={[]}
+      brands={(brands.data ?? [])
+        .filter((b) => !b.settingUp)
+        .map((b) => ({
+          id: b.id,
+          workspaceId: b.workspaceId,
+          name: b.name,
+          vertical: b.vertical,
+          logo: null,
+          colour: b.colour,
+        }))}
       basePath=""
       onSignOut={signOut}
     >

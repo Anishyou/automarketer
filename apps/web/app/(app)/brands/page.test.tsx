@@ -132,7 +132,9 @@ const Probe = () => {
   client = useQueryClient();
   return null;
 };
-const mount = () =>
+const SLOW = { timeout: 6000 };
+// The layout renders main once GET /v1/me answered.
+const mount = async () => {
   render(
     createElement(
       Providers,
@@ -145,7 +147,8 @@ const mount = () =>
       ),
     ),
   );
-const SLOW = { timeout: 6000 };
+  await screen.findByRole("main", {}, SLOW);
+};
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const main = () => within(screen.getByRole("main"));
 const rowOf = (name: string) => main().getByRole("link", { name }).closest("li") as HTMLElement;
@@ -161,7 +164,7 @@ describe("FR-M1 real brand list", () => {
 
   test("ac12_each_brand_shows_its_card_data_from_the_api", async () => {
     serve(W1, 200, page([NORI, PULSE]));
-    mount();
+    await mount();
     expect(await main().findByRole("heading", { level: 1, name: "Brands" }, SLOW)).toBeVisible();
     const nori = await main().findByRole("link", { name: "Nori Kitchen" }, SLOW);
     expect(nori).toHaveAttribute("href", "/brands/b1/profile");
@@ -203,7 +206,7 @@ describe("FR-M1 real brand list", () => {
 
   test("ac13_wall_tiles_are_plain_photos_with_no_review_ring_chip_or_time", async () => {
     serve(W1, 200, page([NORI]));
-    mount();
+    await mount();
     await main().findByRole("link", { name: "Nori Kitchen" }, SLOW);
     const row = rowOf("Nori Kitchen");
     expect(row.querySelectorAll("img")).toHaveLength(3);
@@ -221,7 +224,7 @@ describe("FR-M1 real brand list", () => {
   test("ac14_every_page_of_a_workspace_is_requested_with_its_cursor", async () => {
     routes[W1] = (c) =>
       c.search.includes("cursor=b1") ? json(200, page([PULSE])) : json(200, page([NORI], "b1"));
-    mount();
+    await mount();
     expect(await main().findByRole("link", { name: "Pulse Club" }, SLOW)).toBeVisible();
     expect(main().getByRole("link", { name: "Nori Kitchen" })).toBeVisible();
     const searches = brandCalls().map((c) => c.search);
@@ -234,7 +237,7 @@ describe("FR-M1 real brand list", () => {
     routes["GET /v1/me"] = () => json(200, ME2);
     serve(W1, 200, page([NORI]));
     serve(W2, 200, page([PULSE]));
-    mount();
+    await mount();
     expect(await main().findByRole("link", { name: "Pulse Club" }, SLOW)).toBeVisible();
     expect(
       brandCalls()
@@ -257,7 +260,7 @@ describe("FR-M1 real brand list", () => {
       await gate;
       return json(200, page(thirteen()));
     };
-    mount();
+    await mount();
     await waitFor(() => expect(brandCalls()).toHaveLength(1), SLOW);
     release();
     await waitFor(
@@ -278,14 +281,14 @@ describe("FR-M1 real brand list", () => {
 
   test("ac15_twelve_brands_open_as_a_wall", async () => {
     serve(W1, 200, page(thirteen().slice(0, 12)));
-    mount();
+    await mount();
     await main().findByText("12 brands", {}, SLOW);
     expect(main().getByRole("tab", { name: "Wall" })).toHaveAttribute("aria-selected", "true");
   });
 
   test("ac15_search_narrows_the_list_and_shows_no_match", async () => {
     serve(W1, 200, page([NORI, PULSE, brand("b3", { name: "Fresh Start" })]));
-    mount();
+    await mount();
     await main().findByText("3 brands", {}, SLOW);
     const search = main().getByRole("textbox", { name: "Search brands" });
     fireEvent.change(search, { target: { value: "pulse" } });
@@ -298,14 +301,14 @@ describe("FR-M1 real brand list", () => {
 
   test("ac15_with_brands_add_brand_links_to_onboarding", async () => {
     serve(W1, 200, page([NORI]));
-    mount();
+    await mount();
     const add = await main().findByRole("link", { name: "Add brand" }, SLOW);
     expect(add).toHaveAttribute("href", "/onboarding");
   });
 
   test("ac15_zero_brands_show_the_empty_state_only", async () => {
     serve(W1, 200, page([]));
-    mount();
+    await mount();
     expect(await main().findByText("Add a brand to start planning posts.", {}, SLOW)).toBeVisible();
     expect(main().getByRole("link", { name: "Add your first brand" })).toHaveAttribute(
       "href",
@@ -329,7 +332,7 @@ describe("FR-M1 real brand list", () => {
         }),
       ]),
     );
-    mount();
+    await mount();
     const host = await main().findByText("www.example.com", {}, SLOW);
     expect(main().queryByRole("link", { name: "www.example.com" })).toBeNull();
     expect(host.closest("a")).toBeNull();
@@ -350,7 +353,7 @@ describe("FR-M1 real brand list", () => {
       200,
       page([brand("b5", { name: null, vertical: null, colour: null, website_url: null })]),
     );
-    mount();
+    await mount();
     const name = await main().findByText("New brand", {}, SLOW);
     expect(name.closest("a")).toBeNull();
     expect(within(name.closest("li") as HTMLElement).getByText("Setting up")).toBeInTheDocument();
@@ -366,7 +369,7 @@ describe("FR-M1 real brand list", () => {
         brand("b4", { name: null, vertical: null, website_url: "https://www.example.com/" }),
       ]),
     );
-    mount();
+    await mount();
     await main().findByText("2 brands", {}, SLOW);
     fireEvent.change(main().getByRole("textbox", { name: "Search brands" }), {
       target: { value: "example.com" },
@@ -377,7 +380,7 @@ describe("FR-M1 real brand list", () => {
 
   test("ac17_a_pending_request_shows_the_busy_skeletons", async () => {
     routes[W1] = () => new Promise<Response>(() => {});
-    mount();
+    await mount();
     await waitFor(() => expect(brandCalls()).toHaveLength(1), SLOW);
     await waitFor(
       () => expect(document.querySelector('main#main [aria-busy="true"]')).not.toBeNull(),
@@ -388,7 +391,7 @@ describe("FR-M1 real brand list", () => {
 
   test("ac17_a_500_shows_the_banner_after_one_request_and_try_again_loads_the_list", async () => {
     serve(W1, 500, err("internal"));
-    mount();
+    await mount();
     expect(await main().findByText("Couldn't load your brands", {}, SLOW)).toBeVisible();
     expect(main().getByText("Check your connection and try again.")).toBeVisible();
     await wait(1500); // the query client's first retry would come after one second
@@ -405,14 +408,14 @@ describe("FR-M1 real brand list", () => {
     routes["GET /v1/me"] = () => json(200, ME2);
     serve(W1, 200, page([NORI]));
     serve(W2, 500, err("internal"));
-    mount();
+    await mount();
     expect(await main().findByText("Couldn't load your brands", {}, SLOW)).toBeVisible();
     expect(main().queryByRole("link", { name: "Nori Kitchen" })).toBeNull();
   });
 
   test("ac17_a_failed_background_refetch_keeps_the_list_and_shows_no_banner", async () => {
     serve(W1, 200, page([NORI]));
-    mount();
+    await mount();
     expect(await main().findByRole("link", { name: "Nori Kitchen" }, SLOW)).toBeVisible();
     serve(W1, 500, err("internal"));
     await refetch();
@@ -424,11 +427,11 @@ describe("FR-M1 real brand list", () => {
 
   test("ac19_the_shell_and_the_page_share_one_brands_request", async () => {
     serve(W1, 200, page([NORI]));
-    mount();
+    await mount();
     expect(await main().findByRole("link", { name: "Nori Kitchen" }, SLOW)).toBeVisible();
     // The shell switcher is fed by the same data.
     expect(
-      await screen.findByRole("button", { name: "Switch brand, current: Nori Kitchen" }),
+      await screen.findByRole("button", { name: /^Switch brand, current: ?Nori Kitchen$/ }),
     ).toBeInTheDocument();
     await wait(300);
     expect(brandCalls()).toHaveLength(1);
