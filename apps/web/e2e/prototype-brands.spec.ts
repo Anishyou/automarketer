@@ -81,7 +81,7 @@ test.describe("FR-M1 ac12 J4 returning user and the brand list", () => {
   test("ac12_exits_land_on_the_settings_and_calendar_screens", async ({ page }) => {
     await page.goto("/prototype/brands");
     await page.getByRole("link", { name: "Reconnect LinkedIn" }).click();
-    await expect(page).toHaveURL(/\/prototype\/settings\/social-accounts$/);
+    await expect(page).toHaveURL(/\/prototype\/settings\/social-accounts(\?brand=[^/]+)?$/);
     await expect(page.getByRole("heading", { level: 1, name: "Social accounts" })).toBeVisible();
     await page.goto("/prototype/brands");
     await page.getByRole("link", { name: /Next post Sat 24 Oct/ }).click();

@@ -183,6 +183,11 @@ export function ApiOnboarding() {
   const zoneOf = (brandId: string | null) => (brandId && zones[brandId]) || "UTC";
   const website = usePlan(run?.brandId ?? null, Boolean(fields), zoneOf(run?.brandId ?? null));
   const none = usePlan(manual, FINISHED.includes(manualStatus ?? ""), zoneOf(manual));
+  // However the wizard is left, the brand list then shows the brand it created.
+  React.useEffect(
+    () => () => void queryClient.invalidateQueries({ queryKey: ["brands"] }),
+    [queryClient],
+  );
 
   if (me.isError && !isUnauthenticated(me.error)) {
     return (

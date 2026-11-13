@@ -73,11 +73,12 @@ export function PlatformIcon({ id }: { id: Platform }) {
 // The account health: plain when fine, a badge and a link when it needs you.
 export function Health({ brand, basePath }: { brand: BrandCardBrand; basePath: string }) {
   const expiring = brand.accounts.find((a) => a.status === "expiring");
+  const settings = `${basePath}/settings/social-accounts?brand=${encodeURIComponent(brand.id)}`;
   if (brand.accounts.length === 0)
     return (
       <>
         <Badge>No accounts</Badge>
-        <Link href={`${basePath}/settings/social-accounts`} className={problemLink}>
+        <Link href={settings} className={problemLink}>
           Connect accounts
         </Link>
       </>
@@ -86,7 +87,7 @@ export function Health({ brand, basePath }: { brand: BrandCardBrand; basePath: s
     return (
       <>
         <Badge variant="warning">Token expiring</Badge>
-        <Link href={`${basePath}/settings/social-accounts`} className={problemLink}>
+        <Link href={settings} className={problemLink}>
           {`Reconnect ${platform(expiring.platform).short}`}
         </Link>
       </>
@@ -207,19 +208,24 @@ export function BrandCard({
 const WALL_TILES = 6;
 
 // The feed wall's row: who the brand is and what needs you, then its upcoming posts as photos.
+// `tiles="photos"` shows library photos plain: no Review ring or chip and no time chip.
 export function FeedRow({
   brand,
   workspaceName,
   basePath,
+  tiles = "posts",
 }: {
   brand: BrandCardBrand;
   workspaceName: string;
   basePath: string;
+  tiles?: "posts" | "photos";
 }) {
   const href = (section: string) => `${basePath}/brands/${brand.id}/${section}`;
   const photos = brand.covers.slice(0, WALL_TILES);
   const firstAt =
-    brand.nextPost && formatInTimeZone(brand.nextPost.at, brand.timezone, "EEE HH:mm");
+    tiles === "posts" &&
+    brand.nextPost &&
+    formatInTimeZone(brand.nextPost.at, brand.timezone, "EEE HH:mm");
   return (
     <li
       data-slot="card"
@@ -294,7 +300,7 @@ export function FeedRow({
                 Add photos
               </Link>
             );
-          const review = i < brand.needsReview;
+          const review = tiles === "posts" && i < brand.needsReview;
           return (
             <div
               key={p.src}
@@ -362,6 +368,34 @@ export function BrandRow({ brand, basePath }: { brand: BrandCardBrand; basePath:
           <Health brand={brand} basePath={basePath} />
         </div>
       </div>
+    </li>
+  );
+}
+
+// A brand without a saved profile yet: its name and a "Setting up" badge, and nothing to open.
+export function SettingUpFeedRow({
+  brand,
+  workspaceName,
+}: {
+  brand: BrandCardBrand;
+  workspaceName: string;
+}) {
+  return (
+    <li data-slot="card" className="flex flex-col gap-1 border-t py-5 first:border-t-0">
+      <BrandMark name={brand.name} size={40} className="mb-1 size-11 rounded-full" />
+      <span className="truncate text-headline font-bold">{brand.name}</span>
+      <span className="truncate text-caption text-muted-foreground">{workspaceName}</span>
+      <Badge className="mt-1">Setting up</Badge>
+    </li>
+  );
+}
+
+export function SettingUpBrandRow({ brand }: { brand: BrandCardBrand }) {
+  return (
+    <li className="grid min-h-16 grid-cols-[32px_minmax(0,1fr)] items-center gap-x-3 gap-y-1 px-4 py-3 lg:grid-cols-[32px_minmax(0,1fr)_minmax(0,16rem)_8rem_minmax(0,14rem)]">
+      <BrandMark name={brand.name} size={32} />
+      <span className="truncate text-body font-medium">{brand.name}</span>
+      <Badge className="col-start-2 lg:col-start-auto">Setting up</Badge>
     </li>
   );
 }

@@ -179,3 +179,74 @@ class TestFR_I7Round2:
     def test_fr_i7_2_idna_2003_deviation_hosts_are_not_rewritable(self, url: str) -> None:
         # The stdlib codec maps ß to ss and ς to σ: another registered domain than the one written.
         assert links().rewritable(url) is False
+
+
+STAND_IN = ORIGIN + "/l/" + "x" * 11  # what as_sent writes for every URL rewrite would shorten
+KEPT_SHORT = "http://localhost:5110/l/abcdefghijk"
+
+
+class TestFR_H8:
+    # AC 13a: hard-coded expectations, independent of rewrite and published_length.
+    @pytest.mark.parametrize(
+        ("text", "want"),
+        [
+            (
+                "メニューはこちらhttps://ex.com/menu。ご予約を",
+                f"メニューはこちら{STAND_IN}。ご予約を",
+            ),
+            ("Book at https://ex.com/book—it's quick", f"Book at {STAND_IN}—it's quick"),
+            ("Our menu: “https://ex.com/menu”", f"Our menu: “{STAND_IN}”"),
+            ("See https://ex.com/menu… more", f"See {STAND_IN}… more"),
+            ("Ramen https://ex.com/menu🍜 tonight", f"Ramen {STAND_IN}🍜 tonight"),
+            (
+                "Read https://en.wikipedia.org/wiki/Foo_(bar) today",
+                f"Read {STAND_IN} today",
+            ),
+            ("(see https://ex.com/a).", f"(see {STAND_IN})."),
+            ("Two https://a.co/x, then https://b.co/y!", f"Two {STAND_IN}, then {STAND_IN}!"),
+            (f"Already {KEPT_SHORT} here", f"Already {KEPT_SHORT} here"),
+            ("Mail https://u:p@ex.com/ now", "Mail https://u:p@ex.com/ now"),
+            ("No links, just words.", "No links, just words."),
+        ],
+    )
+    def test_fr_h8_review_13a_text(self, text: str, want: str) -> None:
+        assert links().as_sent(text, None, None) == (want, None, None)
+
+    @pytest.mark.parametrize(
+        ("comment", "want"),
+        [
+            ("Menu: https://ex.com/menu!", f"Menu: {STAND_IN}!"),
+            ("Ask for chilli oil", "Ask for chilli oil"),
+            ("Mail https://u:p@ex.com/ now", "Mail https://u:p@ex.com/ now"),
+            (None, None),
+        ],
+    )
+    def test_fr_h8_review_13a_first_comment(self, comment: str | None, want: str | None) -> None:
+        assert links().as_sent("Plain text", comment, None) == ("Plain text", want, None)
+
+    @pytest.mark.parametrize(
+        ("link", "want"),
+        [
+            ("https://ex.com/menu?a=1&utm_source=x", STAND_IN),
+            ("https://u:p@ex.com/", "https://u:p@ex.com/"),
+            (KEPT_SHORT, KEPT_SHORT),
+            ("not a url", "not a url"),
+            (None, None),
+        ],
+    )
+    def test_fr_h8_review_13a_link(self, link: str | None, want: str | None) -> None:
+        assert links().as_sent("Plain text", None, link) == ("Plain text", None, want)
+
+    def test_fr_h8_review_13a_uses_the_current_origin(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("APP_LINK_DOMAIN", "https://go.example.com")
+        get_settings.cache_clear()
+        want = "https://go.example.com/l/" + "x" * 11
+        assert links().as_sent(
+            "Go https://ex.com/a now", "https://ex.com/b", "https://ex.com/c"
+        ) == (
+            f"Go {want} now",
+            want,
+            want,
+        )

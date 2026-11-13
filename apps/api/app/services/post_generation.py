@@ -8,9 +8,10 @@ queues them for all of a brand's future slots (`request_all`, FR-D4)."""
 import json
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from datetime import tzinfo
-from typing import Annotated, Any, Literal, cast
+from datetime import datetime, tzinfo
+from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
 import structlog
 from datetime import timedelta  # interim: split to merge cleanly
@@ -42,6 +43,9 @@ from app.services.strategy import calendar
 from app.services.strategy.calendar import DAYS
 from app.services.strategy.verticals import VerticalGuide, guide_for
 from app.workers.queue import JobContext, JobQueue
+
+if TYPE_CHECKING:
+    from app.providers.publishers.base import Publisher
 
 log = structlog.get_logger()
 
@@ -458,9 +462,41 @@ async def check_variant(
     ai_generated: bool,
     workspace_id: uuid.UUID,
     job_id: uuid.UUID,
+    publishers: "Mapping[Platform, Publisher]",
+    engine: AsyncEngine,
+    brand_id: uuid.UUID,
+    scheduled_for: datetime,
 ) -> list[ReviewFlag]:
-    """FR-E5: the gate's flags for a variant's values, plus no_visual without an image. Generation,
-    review_check and post_regeneration all build the gate input here."""
+    """FR-E5, FR-H8: the gate's flags for a variant's values, plus no_visual without an image,
+    then one platform_validation block per problem Publisher.validate finds on the route a new
+    attempt would take. Generation, review_check and post_regeneration all check here."""
+    # Imported here: publishing and the publishers import this module (PLATFORM_RULES).
+    from app.providers.publishers.base import PostSpec
+    from app.services import publishing
+
+    sent_text, sent_comment, sent_link = links.as_sent(text, first_comment, link)
+    async with AsyncSession(engine) as db:
+        media, profile_key = await publishing.route_for(
+            db, brand_id=brand_id, platform=platform, asset_id=asset.id if asset else None
+        )
+    problems = await publishers[platform].validate(
+        PostSpec(
+            workspace_id=workspace_id,
+            brand_id=brand_id,
+            post_id=uuid.UUID(int=0),  # a draft has neither id yet, and validate reads neither
+            post_variant_id=uuid.UUID(int=0),
+            platform=platform,
+            caption=compose(platform, sent_text, hashtags),
+            first_comment=sent_comment,
+            link=sent_link,
+            alt_text=alt_text,
+            ai_generated=ai_generated,
+            scheduled_for=scheduled_for,
+            media=media,
+            aggregator_profile_key=profile_key,
+            route_fixed=True,
+        )
+    )
     images = []
     if asset is not None:
         data = await storage.get(asset_key(asset.workspace_id, asset.brand_id, asset.id, asset.ext))
@@ -482,6 +518,7 @@ async def check_variant(
     )
     if asset is None:
         flags.append(ReviewFlag(level="block", code=gate.NO_VISUAL, message=NO_VISUAL_MESSAGE))
+    flags += [ReviewFlag(level="block", code=gate.PLATFORM_VALIDATION, message=p) for p in problems]
     return flags
 
 
@@ -495,6 +532,7 @@ async def draft(
     slot: CalendarSlot,
     job_id: uuid.UUID,
     ctx: JobContext,
+    publishers: "Mapping[Platform, Publisher]",
     feedback: dict[str, Any] | None = None,
     avoid_asset: uuid.UUID | None = None,
 ) -> Draft:
@@ -582,6 +620,10 @@ async def draft(
         ai_generated=ai_generated,
         workspace_id=workspace_id,
         job_id=job_id,
+        publishers=publishers,
+        engine=engine,
+        brand_id=brand_id,
+        scheduled_for=slot.starts_at,
     )
     await ctx.raise_if_cancelled()
     return Draft(
@@ -609,6 +651,7 @@ async def generate(
     slot_id: uuid.UUID,
     job_id: uuid.UUID,
     ctx: JobContext,
+    publishers: "Mapping[Platform, Publisher]",
 ) -> dict[str, Any]:
     """FR-E1: writes the slot's post and its one variant, in `needs_review`. A post already on the
     slot, or a slot gone, wins: nothing is written."""
@@ -631,6 +674,7 @@ async def generate(
         slot=slot,
         job_id=job_id,
         ctx=ctx,
+        publishers=publishers,
     )
 
     async with AsyncSession(engine) as db:

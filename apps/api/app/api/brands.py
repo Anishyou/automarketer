@@ -1,18 +1,20 @@
 """POST /v1/workspaces/{workspace_id}/brands: a brand from a website URL (FR-B1), and
 /brands/manual: a brand without one (FR-B7). PATCH /v1/brands/{brand_id}: its time zone (FR-H7),
 the country and region whose holidays its calendar uses (FR-D6), and its approval email's cadence
-and quiet hours (FR-G6)."""
+and quiet hours (FR-G6). GET /v1/workspaces/{workspace_id}/brands: the brand list with each card's
+summary (FR-M1)."""
 
 import uuid
-from datetime import time
+from datetime import datetime, time
 from typing import Annotated, Self, cast
 
 import holidays
 from dateutil.zoneinfo import get_zonefile_instance
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     HttpUrl,
     StringConstraints,
@@ -26,6 +28,9 @@ from app.api.deps import Db, authorize
 from app.api.validation import CONTROL, TEXT_CONTROL, refuse
 from app.core.permissions import Permission
 from app.domain.brands import Digest
+from app.domain.social_accounts import SocialPlatform
+from app.domain.strategy import Platform
+from app.providers.storage.base import Storage
 from app.services import brands
 
 router = APIRouter(
@@ -33,6 +38,15 @@ router = APIRouter(
     dependencies=[Depends(authorize(read=Permission.view, write=Permission.edit))],
 )
 brand_router = APIRouter(prefix="/v1/brands", dependencies=[Depends(brand_access)])
+
+
+# Its own, because app.api.assets imports Url from here.
+def get_storage(request: Request) -> Storage:
+    storage: Storage = request.app.state.storage
+    return storage
+
+
+Store = Annotated[Storage, Depends(get_storage)]
 
 
 def _fits_column(url: HttpUrl) -> HttpUrl:
@@ -138,6 +152,47 @@ class BrandOut(BaseModel):
 class BrandCreatedOut(BaseModel):
     brand_id: uuid.UUID
     job_id: uuid.UUID
+
+
+class NextPostOut(BaseModel):
+    starts_at: datetime
+    platform: Platform
+
+
+class BrandSummaryOut(BaseModel):
+    """Profile fields are null until the brand has a saved profile; covers are signed URLs."""
+
+    id: uuid.UUID
+    website_url: str | None
+    timezone: str
+    name: str | None
+    vertical: str | None
+    colour: str | None
+    next_post: NextPostOut | None
+    needs_review: int
+    accounts: list[SocialPlatform]
+    covers: list[str]
+
+
+class BrandListOut(BaseModel):
+    items: list[BrandSummaryOut]
+    next_cursor: uuid.UUID | None
+
+
+@router.get("/{workspace_id}/brands")
+async def list_brands(
+    workspace_id: uuid.UUID,
+    db: Db,
+    storage: Store,
+    # An empty cursor (the first page) means none.
+    cursor: Annotated[uuid.UUID | None, BeforeValidator(lambda v: v or None)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> BrandListOut:
+    items, next_cursor = await brands.list_for_workspace(db, storage, workspace_id, cursor, limit)
+    return BrandListOut(
+        items=[BrandSummaryOut.model_validate(i, from_attributes=True) for i in items],
+        next_cursor=next_cursor,
+    )
 
 
 @router.post("/{workspace_id}/brands", status_code=202)

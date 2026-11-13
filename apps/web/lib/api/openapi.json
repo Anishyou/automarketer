@@ -362,6 +362,78 @@
       }
     },
     "/v1/workspaces/{workspace_id}/brands": {
+      "get": {
+        "summary": "List Brands",
+        "operationId": "list_brands_v1_workspaces__workspace_id__brands_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "summary": "Create Brand",
         "operationId": "create_brand_v1_workspaces__workspace_id__brands_post",
@@ -3983,6 +4055,35 @@
         ],
         "title": "BrandFromUrlIn"
       },
+      "BrandListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BrandSummaryOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "BrandListOut"
+      },
       "BrandManualIn": {
         "properties": {
           "name": {
@@ -4210,6 +4311,111 @@
         "type": "object",
         "title": "BrandSettingsIn",
         "description": "Every key is optional. country and region are set together: country alone clears the\nregion, and country null clears both. quiet_hours null clears them."
+      },
+      "BrandSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "website_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website Url"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "vertical": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vertical"
+          },
+          "colour": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour"
+          },
+          "next_post": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NextPostOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "needs_review": {
+            "type": "integer",
+            "title": "Needs Review"
+          },
+          "accounts": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "instagram",
+                "facebook",
+                "gbp"
+              ]
+            },
+            "type": "array",
+            "title": "Accounts"
+          },
+          "covers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Covers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "website_url",
+          "timezone",
+          "name",
+          "vertical",
+          "colour",
+          "next_post",
+          "needs_review",
+          "accounts",
+          "covers"
+        ],
+        "title": "BrandSummaryOut",
+        "description": "Profile fields are null until the brand has a saved profile; covers are signed URLs."
       },
       "BulkApproveEntryIn": {
         "properties": {
@@ -4804,6 +5010,31 @@
       "Name": {
         "type": "string",
         "pattern": "\\S"
+      },
+      "NextPostOut": {
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "facebook",
+              "gbp",
+              "linkedin"
+            ],
+            "title": "Platform"
+          }
+        },
+        "type": "object",
+        "required": [
+          "starts_at",
+          "platform"
+        ],
+        "title": "NextPostOut"
       },
       "Offer": {
         "properties": {

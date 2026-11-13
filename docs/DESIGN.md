@@ -333,10 +333,12 @@ buttons.
 data as props (`user`, `workspaces`, `brands`, `basePath`, optional `onSignOut`, `children`) and
 never imports from `mocks/`; the prototype passes fixtures, the real app (`app/(app)/`) passes API
 data and `basePath=""`. `user.name` is optional: without it the account menu shows only the email
-and the avatar uses the email's initial. With no brands (every real user until the brand API
-ships) the brand switcher is not rendered and Calendar, Assets and Analytics link to
-`{basePath}/brands`. Each brand may carry `logo` and `colour` (optional, additive) for its
-BrandMark. It mounts the Tooltip provider and the Toast provider and viewport once.
+and the avatar uses the email's initial. The real app gets its brands from
+`GET /v1/workspaces/{id}/brands` (brands still setting up are left out). With no brands, or on a
+brand route whose brand is not listed (just created, or still setting up), the brand switcher is not
+rendered and Calendar, Assets and Analytics link to `{basePath}/brands`. Each brand may carry `logo`
+and `colour` (optional, additive) for its BrandMark. It mounts the Tooltip provider and the Toast
+provider and viewport once.
 
 #### Real app
 
@@ -498,8 +500,8 @@ BrandMark. It mounts the Tooltip provider and the Toast provider and viewport on
   are kept, and editing the time of a page's last post keeps the next page from skipping the posts
   between. A failed profile reads "Brand" at once (no retries). Signed in without a workspace:
   Banner info "You're not in a workspace yet" / "Ask a workspace owner to invite you, then posts to
-  review show up here." All caught up shows the same empty-state copy and has no "Back to brands"
-  (the brand list is not built yet). Server answers: 409 "This post changed" / "We loaded the latest
+  review show up here." All caught up shows the same empty-state copy and has no "Back to brands".
+  Server answers: 409 "This post changed" / "We loaded the latest
   version." (the post is loaded again), 404 "This post was deleted" (it leaves the list), 403 "You
   can't change posts in this workspace", else "Couldn't approve the post" (or undo, reject, save) /
   "Check your connection and try again."; Undo after the window toasts "This can no longer be
@@ -834,7 +836,22 @@ brands" and the Grid | List Tabs (arrow keys move).
   dashed 64 px square, "Add a brand to start planning posts." and primary "Add your first brand"
   (→ onboarding).
 - Loading: three card Skeletons in the card shape, `aria-busy`. Load error: Banner "Couldn't load
-  your brands" / "Check your connection and try again." + "Try again".
+  your brands" / "Check your connection and try again." + "Try again" (focus moves to the h1 while
+  it reloads); "Clear search" puts focus back in Search.
+
+Real app (`/brands`): title "Brands · AutoMarketer", no Prototype states pill, on `GET
+/v1/workspaces/{id}/brands` for every workspace, every page loaded, again each time the page opens.
+The default view is the Wall of `FeedRow`s with Wall | List tabs (List above 12 brands); this
+supersedes the section's Grid and `BrandCard` text. Per row: the name → profile, the next post →
+calendar, "Plan posts" → strategy, "{n} to review" → `/review`, "Connect accounts" →
+`/settings/social-accounts?brand={id}`, "Add photos" → assets. The Wall's tiles are up to 5 of the
+brand's own photos (uploaded or crawled, never AI images), shown plain: no Review ring, no Review
+chip, no time chip. Brands show monograms, because no API gives logos, and never "Token expiring",
+because accounts carry no expiry. A brand without a saved profile is a "Setting up" row: BrandMark
+monogram, the brand name, else its website's host, else "New brand", as plain text, the workspace
+name (Wall), a neutral Badge "Setting up", and no links, planning, review or health rows or tiles;
+it counts in "{n} brands" and search finds it. Limits: "{n} to review" opens the first workspace's
+queue, and "Add brand" creates in the first workspace.
 
 ### Brand profile editor (`/prototype/brands/[id]/profile`)
 

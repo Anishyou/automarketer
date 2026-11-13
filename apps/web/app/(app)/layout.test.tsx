@@ -8,9 +8,9 @@ import * as LayoutModule from "./layout";
 // @ts-ignore module is built by this job
 import * as ProvidersModule from "../providers";
 
-const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
+const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), path: "/brands" }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/brands",
+  usePathname: () => nav.path,
   useRouter: () => ({ push: nav.push, replace: nav.replace, prefetch: vi.fn(), back: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
   useParams: () => ({}),
@@ -36,6 +36,7 @@ const err = (code: string) => ({ error: { code, message: "x", details: null, req
 
 const calls = vi.fn<(url: string, method: string) => Promise<Response>>();
 beforeEach(() => {
+  nav.path = "/brands";
   nav.replace.mockReset();
   calls.mockReset();
   vi.stubGlobal("fetch", (input: Request | string, init?: RequestInit) => {
@@ -147,5 +148,123 @@ describe("FR-M1 session gate", () => {
     expect(await screen.findByText("Couldn't sign you out")).toBeInTheDocument();
     expect(nav.replace).not.toHaveBeenCalled();
     expect(document.querySelector("main#main")).not.toBeNull();
+  });
+});
+
+const ME2 = {
+  ...ME,
+  memberships: [
+    ...ME.memberships,
+    { workspace_id: "w2", workspace_name: "Bob workspace", role: "editor" },
+  ],
+};
+const apiBrand = (id: string, name: string | null, extra: object = {}) => ({
+  id,
+  website_url: name ? `https://${id}.example/` : "https://www.setup.example/",
+  timezone: "Europe/London",
+  name,
+  vertical: name ? "restaurant" : null,
+  colour: name ? "#1F3A2E" : null,
+  next_post: null,
+  needs_review: 0,
+  accounts: [],
+  covers: [],
+  ...extra,
+});
+const serve = (me: unknown, brands: Record<string, unknown[]>) =>
+  calls.mockImplementation(async (url) => {
+    if (url === "/v1/me") return json(200, me);
+    const m = url.match(/^\/v1\/workspaces\/([^/]+)\/brands$/);
+    if (m) return json(200, { items: brands[m[1]] ?? [], next_cursor: null });
+    return json(404, err("not_found"));
+  });
+const switcher = () => screen.findByRole("button", { name: /^Switch brand, current:/ });
+const brandCalls = () =>
+  calls.mock.calls.filter(([u]) => /^\/v1\/workspaces\/[^/]+\/brands$/.test(u));
+
+describe("FR-M1 shell brand switcher", () => {
+  test("ac18_the_switcher_shows_the_first_brand_and_calendar_links_to_it", async () => {
+    serve(ME, { w1: [apiBrand("b1", "Nori Kitchen"), apiBrand("b2", "Pulse Club")] });
+    mount();
+    expect(await switcher()).toHaveAccessibleName(/^Switch brand, current: ?Nori Kitchen$/);
+    const side = document.querySelector<HTMLElement>('[data-slot="sidebar-nav"]')!;
+    expect(within(side).getByRole("link", { name: "Calendar" })).toHaveAttribute(
+      "href",
+      "/brands/b1/calendar",
+    );
+  });
+
+  test("ac18_the_menu_lists_brands_under_their_workspaces_and_leaves_out_setting_up_brands", async () => {
+    serve(ME2, {
+      w1: [apiBrand("b1", "Nori Kitchen"), apiBrand("b3", null)],
+      w2: [apiBrand("b2", "Pulse Club")],
+    });
+    mount();
+    fireEvent.keyDown(await switcher(), { key: "Enter" });
+    const menu = await screen.findByRole("menu");
+    const text = menu.textContent ?? "";
+    expect(text.indexOf("Ada workspace")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("Ada workspace")).toBeLessThan(text.indexOf("Nori Kitchen"));
+    expect(text.indexOf("Nori Kitchen")).toBeLessThan(text.indexOf("Bob workspace"));
+    expect(text.indexOf("Bob workspace")).toBeLessThan(text.indexOf("Pulse Club"));
+    expect(text).not.toContain("www.setup.example");
+    expect(text).not.toContain("New brand");
+    expect(within(menu).getAllByRole("menuitemradio")).toHaveLength(2);
+  });
+
+  test("ac18_a_brand_route_makes_its_brand_current", async () => {
+    nav.path = "/brands/b2/profile";
+    serve(ME, { w1: [apiBrand("b1", "Nori Kitchen"), apiBrand("b2", "Pulse Club")] });
+    mount();
+    expect(await switcher()).toHaveAccessibleName(/^Switch brand, current: ?Pulse Club$/);
+  });
+
+  test("ac18_with_no_brands_there_is_no_switcher", async () => {
+    serve(ME, { w1: [] });
+    mount();
+    await waitFor(() => expect(brandCalls()).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.queryByRole("button", { name: /Switch brand/ })).toBeNull();
+    expect(document.querySelector('[data-slot="sidebar-nav"]')).not.toBeNull();
+  });
+
+  test("ac18_with_only_setting_up_brands_there_is_no_switcher", async () => {
+    serve(ME, { w1: [apiBrand("b3", null)] });
+    mount();
+    await waitFor(() => expect(brandCalls()).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.queryByRole("button", { name: /Switch brand/ })).toBeNull();
+  });
+
+  test("v1_a_brand_route_whose_brand_is_not_listed_hides_the_switcher", async () => {
+    // Just created (the cached list predates it) or still setting up: no other brand is current.
+    nav.path = "/brands/b9/calendar";
+    serve(ME, { w1: [apiBrand("b1", "Nori Kitchen"), apiBrand("b9", null)] });
+    mount();
+    await waitFor(() => expect(brandCalls()).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.queryByRole("button", { name: /Switch brand/ })).toBeNull();
+    const side = document.querySelector<HTMLElement>('[data-slot="sidebar-nav"]')!;
+    expect(within(side).getByRole("link", { name: "Calendar" })).toHaveAttribute("href", "/brands");
+  });
+
+  test("ac18_a_401_on_me_sends_exactly_one_request_and_no_brands_request", async () => {
+    calls.mockResolvedValue(json(401, err("unauthenticated")));
+    mount();
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/auth"));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(calls.mock.calls).toHaveLength(1);
+    expect(brandCalls()).toHaveLength(0);
+  });
+
+  test("ac18_a_failed_brands_request_leaves_the_shell_without_a_switcher", async () => {
+    calls.mockImplementation(async (url) =>
+      url === "/v1/me" ? json(200, ME) : json(500, err("internal")),
+    );
+    mount();
+    await waitFor(() => expect(document.querySelector("main#main")).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.queryByRole("button", { name: /Switch brand/ })).toBeNull();
+    expect(screen.getByText("page body")).toBeInTheDocument();
   });
 });

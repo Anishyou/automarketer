@@ -158,6 +158,10 @@ make build       # docker build api + next build
   `GET /v1/jobs/{job_id}` polled every second until the job finishes (FR-K2; `jobQuery` to
   prefetch); `apps/web/lib/api/profile.ts` — `toFields`/`toPatch` between the API profile and the
   view's `ProfileFields`
+- `apps/web/app/(app)/brands/` — the brand list (`BrandList` in `components/brand/brand-list.tsx`, the Wall of
+  `FeedRow`s with `tiles="photos"` and the List; a brand without a saved profile is a "Setting up" row);
+  `apps/web/lib/api/brands.ts` — `useBrands(workspaceIds)` (every page of every workspace, one query shared with the
+  shell switcher in `app/(app)/layout.tsx`) and `toBrand`
 - `apps/web/app/(app)/review/` — the review queue (`ReviewQueue` in `components/post/review-queue.tsx`,
   with `edit-form.tsx`, `reject-dialog.tsx` and `photo-picker.tsx`; the prototype passes fixtures);
   `apps/web/lib/api/review.ts` — `toReviewPost` and `toPostEdit(opened, draft, tz)` (the PATCH body:
@@ -246,7 +250,9 @@ make build       # docker build api + next build
   `crawl` job), `POST /v1/workspaces/{workspace_id}/brands/manual` (`services/brands.create_manual`, no website,
   a `manual_profile` job) and `PATCH /v1/brands/{brand_id}` (`brand_router`, `services/brands.update_settings`) for
   the brand's `timezone` (IANA name, default `UTC`), `country` (holidays alpha-2, null at creation) and `region`
-  (a subdivision of it; set together with `country`)
+  (a subdivision of it; set together with `country`); `GET /v1/workspaces/{workspace_id}/brands` (keyset by id,
+  `services/brands.list_for_workspace`: each card's profile fields, next post, review count, connected accounts and
+  up to 5 signed photo covers, in a fixed number of statements per page)
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
   soft delete/restore, signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours
@@ -276,7 +282,10 @@ make build       # docker build api + next build
   `PATCH /v1/workspaces/{workspace_id}`; service `app/services/post_generation.py` (`PLATFORM_RULES` per platform:
   caption limit, hashtag counts, link, first comment, image aspect; `compose` builds the caption; `post_copy_model`
   caps every field so the worst case fits; `plan_visual` picks real photo / AI image / none; owner, uploaded, then
-  crawled photos, least used first; the gate's flags plus `no_visual` are stored); the `post_generation` job
+  crawled photos, least used first; the gate's flags plus `no_visual` are stored, then `platform_validation`:
+  `check_variant` runs `Publisher.validate` on the spec a new attempt would send, its media and route from
+  `publishing.route_for` and its text, first comment and link from `links.as_sent`, reading and validating before
+  the gate and writing nothing); the `post_generation` job
   (`app/workers/handlers/post_generation.py`, payload `{slot_id}`) writes the post in `needs_review` under the brand
   lock the calendar write takes; router `app/api/posts.py` (`POST /v1/calendar-slots/{calendar_slot_id}/generate`,
   409 `post_exists`; `POST /v1/brands/{brand_id}/posts/generate` ("Write posts", 202 `{brand_id, queued, over_limit}`:
@@ -296,9 +305,13 @@ make build       # docker build api + next build
   routers in `app/api/review.py`: `GET /v1/workspaces/{workspace_id}/review-queue` (keyset on `(starts_at, id)`,
   `waiting` per brand with its `timezone`), `POST /v1/workspaces/{workspace_id}/posts/approve` (bulk), and `POST /v1/posts/{post_id}/approve`
   (block flags or a gone visual → 409 `post_blocked`), `/reject` (queues `post_regeneration`), `PATCH /v1/posts/{post_id}`
-  (edited variants get the `recheck_pending` block flag and a `review_check` job), `/undo` (10 minutes), `/retry`.
-  Jobs `app/workers/handlers/review_check.py` and `post_regeneration.py` (payload `{post_id, version}`; another version
-  skips); both run the gate through `post_generation.check_variant`, and regeneration reuses `post_generation.draft`.
+  (edited variants get the `recheck_pending` block flag and a `review_check` job), `/undo` (10 minutes), `/retry`
+  (also re-checks a variant holding `moderation_failed` or `platform_validation`: reset to `recheck_pending`, a new
+  `review_check`). Jobs `app/workers/handlers/review_check.py` and `post_regeneration.py` (payload
+  `{post_id, version}`; another version skips); both run the gate and `Publisher.validate` through
+  `post_generation.check_variant`, and regeneration reuses `post_generation.draft`. The three handlers
+  (`post_generation`, `review_check`, `post_regeneration`) take an optional `publishers` mapping, built with
+  `build_publishers` when None, as `publish` does.
   Review owns the moves into and out of `needs_review` (approve, reject, edit, undo, regeneration, skip); approved →
   scheduled → publishing → published/exported/failed belongs to the publisher (job 029)
 - Approval email (FR-G6, FR-G7): `ApprovalLink` in `app/domain/approvals.py` (`approval_links`, one row per post per
@@ -388,7 +401,9 @@ make build       # docker build api + next build
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
   `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
   in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,
-  `moderation_image`, `moderation_failed`, `no_visual`, `recheck_pending` (block) and `competitor_name`, `hashtag_count`, `unsupported_claim`,
+  `moderation_image`, `moderation_failed`, `no_visual`, `recheck_pending`, `platform_validation` (block: set by
+  `check_variant` from `Publisher.validate` on the route a new attempt would take, cleared by an edit or
+  `POST …/retry`) and `competitor_name`, `hashtag_count`, `unsupported_claim`,
   `claims_check_failed`, `too_many_links`, `link_unreachable` (warn); links are checked with `SafeHttpClient.head`
 
 ## Do not touch

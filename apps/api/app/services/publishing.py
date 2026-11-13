@@ -344,11 +344,12 @@ async def _spec(
     platform = cast(Platform, v.platform)
     resend = resend_via is not None
     text, first_comment, link = await links.rewrite(s, v, brand_id, scheduled_for, resend=resend)
-    media = await _media(s, v)
     if resend_via is None:
-        connected = await social_accounts.publish_key(s, brand_id, platform)
-        profile_key = route_key(platform, connected, media)
+        media, profile_key = await route_for(
+            s, brand_id=brand_id, platform=platform, asset_id=v.asset_id
+        )
     else:
+        media = await media_for(s, v.asset_id, platform)
         profile_key = await social_accounts.profile_key(s, brand_id) if resend_via else None
     return PostSpec(
         workspace_id=v.workspace_id,
@@ -368,15 +369,29 @@ async def _spec(
     )
 
 
+async def route_for(
+    s: AsyncSession, *, brand_id: uuid.UUID, platform: Platform, asset_id: uuid.UUID | None
+) -> tuple[Media | None, bytes | None]:
+    """A new attempt's media and route: the encrypted profile key while the platform is connected
+    and the media fits MEDIA_RULES, else None (export). Review (check_variant) shares it."""
+    media = await media_for(s, asset_id, platform)
+    connected = await social_accounts.publish_key(s, brand_id, platform)
+    return media, route_key(platform, connected, media)
+
+
 async def _media(s: AsyncSession, v: PostVariant) -> Media | None:
-    """The platform's rendition of the variant's image, else the original; None without an
-    image or once the original was deleted."""
-    original = await s.scalar(
-        select(Asset).where(Asset.id == v.asset_id, Asset.deleted_at.is_(None))
-    )
+    return await media_for(s, v.asset_id, cast(Platform, v.platform))
+
+
+async def media_for(
+    s: AsyncSession, asset_id: uuid.UUID | None, platform: Platform
+) -> Media | None:
+    """The platform's rendition of the image, else the original; None without an image or once
+    the original was deleted."""
+    original = await s.scalar(select(Asset).where(Asset.id == asset_id, Asset.deleted_at.is_(None)))
     if original is None:
         return None
-    aspect = PLATFORM_RULES[cast(Platform, v.platform)].aspect
+    aspect = PLATFORM_RULES[platform].aspect
     rendition = await s.scalar(
         select(Asset).where(
             Asset.parent_id == original.id, Asset.variant == aspect, Asset.deleted_at.is_(None)

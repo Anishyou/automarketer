@@ -191,11 +191,11 @@ describe("FR-M1 ac12 brand list cards", () => {
     await mount();
     expect(main().getByRole("link", { name: "Reconnect LinkedIn" })).toHaveAttribute(
       "href",
-      "/prototype/settings/social-accounts",
+      "/prototype/settings/social-accounts?brand=pulse-club",
     );
     expect(main().getByRole("link", { name: "Connect accounts" })).toHaveAttribute(
       "href",
-      "/prototype/settings/social-accounts",
+      "/prototype/settings/social-accounts?brand=fresh-start",
     );
     expect(main().getByRole("link", { name: "Plan posts" })).toHaveAttribute(
       "href",

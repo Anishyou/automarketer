@@ -182,7 +182,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Brands */
+        get: operations["list_brands_v1_workspaces__workspace_id__brands_get"];
         put?: never;
         /** Create Brand */
         post: operations["create_brand_v1_workspaces__workspace_id__brands_post"];
@@ -1232,6 +1233,13 @@ export interface components {
              */
             url: string;
         };
+        /** BrandListOut */
+        BrandListOut: {
+            /** Items */
+            items: components["schemas"]["BrandSummaryOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** BrandManualIn */
         BrandManualIn: {
             /** Name */
@@ -1302,6 +1310,34 @@ export interface components {
             country?: string | null;
             /** Region */
             region?: string | null;
+        };
+        /**
+         * BrandSummaryOut
+         * @description Profile fields are null until the brand has a saved profile; covers are signed URLs.
+         */
+        BrandSummaryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Website Url */
+            website_url: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Name */
+            name: string | null;
+            /** Vertical */
+            vertical: string | null;
+            /** Colour */
+            colour: string | null;
+            next_post: components["schemas"]["NextPostOut"] | null;
+            /** Needs Review */
+            needs_review: number;
+            /** Accounts */
+            accounts: ("instagram" | "facebook" | "gbp")[];
+            /** Covers */
+            covers: string[];
         };
         /** BulkApproveEntryIn */
         BulkApproveEntryIn: {
@@ -1549,6 +1585,19 @@ export interface components {
             videos: number;
         };
         Name: string;
+        /** NextPostOut */
+        NextPostOut: {
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+        };
         /** Offer */
         Offer: {
             /** What */
@@ -2700,6 +2749,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_brands_v1_workspaces__workspace_id__brands_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandListOut"];
                 };
             };
             /** @description Validation Error */
