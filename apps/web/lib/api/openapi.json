@@ -1686,6 +1686,51 @@
         }
       }
     },
+    "/v1/brands/{brand_id}/posts/generate": {
+      "post": {
+        "summary": "Write Posts",
+        "operationId": "write_posts_v1_brands__brand_id__posts_generate_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritePostsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brands/{brand_id}/posts": {
       "get": {
         "summary": "List Posts",
@@ -7084,6 +7129,17 @@
               }
             ],
             "title": "Ai Images"
+          },
+          "auto_write": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Write"
           }
         },
         "additionalProperties": false,
@@ -7109,15 +7165,44 @@
               "never"
             ],
             "title": "Ai Images"
+          },
+          "auto_write": {
+            "type": "boolean",
+            "title": "Auto Write"
           }
         },
         "type": "object",
         "required": [
           "id",
           "name",
-          "ai_images"
+          "ai_images",
+          "auto_write"
         ],
         "title": "WorkspaceOut"
+      },
+      "WritePostsOut": {
+        "properties": {
+          "brand_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Brand Id"
+          },
+          "queued": {
+            "type": "integer",
+            "title": "Queued"
+          },
+          "over_limit": {
+            "type": "integer",
+            "title": "Over Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "brand_id",
+          "queued",
+          "over_limit"
+        ],
+        "title": "WritePostsOut"
       }
     },
     "securitySchemes": {

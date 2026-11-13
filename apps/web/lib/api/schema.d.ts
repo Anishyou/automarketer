@@ -505,6 +505,23 @@ export interface paths {
         patch: operations["edit_post_v1_posts__post_id__patch"];
         trace?: never;
     };
+    "/v1/brands/{brand_id}/posts/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write Posts */
+        post: operations["write_posts_v1_brands__brand_id__posts_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/posts": {
         parameters: {
             query?: never;
@@ -2361,6 +2378,8 @@ export interface components {
             name?: string | null;
             /** Ai Images */
             ai_images?: ("allowed" | "fallback_only" | "never") | null;
+            /** Auto Write */
+            auto_write?: boolean | null;
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -2376,6 +2395,20 @@ export interface components {
              * @enum {string}
              */
             ai_images: "allowed" | "fallback_only" | "never";
+            /** Auto Write */
+            auto_write: boolean;
+        };
+        /** WritePostsOut */
+        WritePostsOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /** Queued */
+            queued: number;
+            /** Over Limit */
+            over_limit: number;
         };
     };
     responses: never;
@@ -3517,6 +3550,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PostReviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    write_posts_v1_brands__brand_id__posts_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritePostsOut"];
                 };
             };
             /** @description Validation Error */
