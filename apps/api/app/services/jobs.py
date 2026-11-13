@@ -64,3 +64,13 @@ async def queue_stats(conn: AsyncConnection) -> QueueStats:
         queue_depth={job_type: n for job_type, n, _ in due_rows},
         queue_oldest_age_seconds=max((float(age) for _, _, age in due_rows), default=0.0),
     )
+
+
+async def oldest_queued_age_seconds(conn: AsyncConnection) -> float:
+    """queue_stats' queue_oldest_age_seconds as one aggregate, for /ready (NFR-O4)."""
+    age = await conn.scalar(
+        select(func.extract("epoch", func.now() - func.min(Job.run_after))).where(
+            Job.status == JobStatus.queued, Job.run_after <= func.now()
+        )
+    )
+    return 0.0 if age is None else float(age)
