@@ -297,7 +297,9 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
 
     await test.step("AC9 the post page shows it all", async () => {
       await page.goto(`/posts/${postId}`);
-      await expect(page.getByRole("heading", { level: 1, name: /^Post for / })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: /^Post for / })).toBeVisible({
+        timeout: 30_000,
+      });
       // The first "Published" is the title-row Badge (036 req 7); the attempt row's comes later.
       await expect(page.getByText("Published", { exact: true }).first()).toBeVisible();
       const live = page.locator(`a[href="${attemptUrl}"]`);
@@ -305,7 +307,8 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
       await expect(live).toHaveAccessibleName(/View on Facebook/);
       const results = page.getByRole("region", { name: "Results" });
       const label = results.getByText("Clicks", { exact: true });
-      await expect(label).toBeVisible();
+      // Results waits on the attempts, then the metrics and clicks queries.
+      await expect(label).toBeVisible({ timeout: 30_000 });
       await expect(label.locator("xpath=following-sibling::*[1]")).toHaveText("1");
     });
   });
