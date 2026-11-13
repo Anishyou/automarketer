@@ -180,13 +180,9 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
 
     await test.step("AC5 a facebook slot becomes a post in review", async () => {
       const calendar = await getJson(page, `/v1/brands/${enc(brandId)}/calendar`);
-      const slots: { id: string; platform: string; starts_at: string }[] = (
-        Array.isArray(calendar) ? calendar : calendar.items
-      )
-        .filter((s: { platform: string }) => s.platform === "facebook")
-        .sort((a: { starts_at: string }, b: { starts_at: string }) =>
-          a.starts_at.localeCompare(b.starts_at),
-        );
+      const slots = (calendar.slots as { id: string; platform: string; starts_at: string }[])
+        .filter((s) => s.platform === "facebook")
+        .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
       expect(slots.length).toBeGreaterThan(0);
       const gen = await page.request.post(`${API}/v1/calendar-slots/${enc(slots[0].id)}/generate`);
       expect(gen.status()).toBe(202);
@@ -251,7 +247,8 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
           async () => {
             const post = await getJson(page, `/v1/posts/${enc(postId)}`);
             if (post.status === "failed" || post.status === "exported") {
-              throw new Error(`post ${post.status}: ${post.failure_reason}`);
+              const why = await getJson(page, `/v1/posts/${enc(postId)}/attempts`);
+              throw new Error(`post ${post.status}: ${why.failure_reason}`);
             }
             return post.status;
           },
