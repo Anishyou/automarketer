@@ -10,11 +10,10 @@ import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from datetime import datetime, tzinfo
+from datetime import datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
 import structlog
-from datetime import timedelta  # interim: split to merge cleanly
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model
 from sqlalchemy import String, case, exists, func, or_, select, text, true
 from sqlalchemy import cast as sql_cast
