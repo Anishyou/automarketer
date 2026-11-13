@@ -16,7 +16,10 @@ export function ApiBrands() {
     },
   });
   const memberships = me.data?.memberships;
-  const brands = useBrands(memberships?.map((m) => m.workspace_id));
+  const brands = useBrands(
+    memberships?.map((m) => m.workspace_id),
+    "always",
+  );
   return (
     <BrandList
       brands={brands.data ?? []}

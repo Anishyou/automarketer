@@ -1,13 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import type { BrandCardBrand } from "@/components/brand/brand-card";
+import type { ListBrand } from "@/components/brand/brand-list";
 import { api, ApiError } from "./client";
 import type { components } from "./schema";
 import { toView } from "./strategy";
 
 type BrandSummaryOut = components["schemas"]["BrandSummaryOut"];
-
-// A brand without a saved profile is still setting up: it is listed, but has no sections yet.
-export type ListBrand = BrandCardBrand & { workspaceId: string; settingUp: boolean };
 
 export const toBrand = (item: BrandSummaryOut, workspaceId: string): ListBrand => ({
   id: item.id,
@@ -43,13 +40,18 @@ async function workspaceBrands(workspaceId: string) {
 
 // Every brand of every workspace, in membership then creation order (FR-M1); the shell and
 // /brands share it. `workspaceIds` undefined waits for /v1/me. Try again is the only retry, and
-// the data refetches well before the covers' 15-minute signed URLs expire.
-export function useBrands(workspaceIds: string[] | undefined) {
+// the data refetches well before the covers' 15-minute signed URLs expire. The /brands page passes
+// refetchOnMount "always", so review, calendar, photo and account changes show when it opens.
+export function useBrands(
+  workspaceIds: string[] | undefined,
+  refetchOnMount: boolean | "always" = true,
+) {
   return useQuery({
     queryKey: ["brands", ...(workspaceIds ?? [])],
     enabled: workspaceIds !== undefined,
     retry: false,
     staleTime: 5 * 60_000,
+    refetchOnMount,
     // shortcut: loads every page of every workspace, page on the server once agencies pass a few hundred brands
     queryFn: async () => (await Promise.all(workspaceIds!.map(workspaceBrands))).flat(),
   });
