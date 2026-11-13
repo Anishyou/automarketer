@@ -83,7 +83,8 @@ make build       # docker build api + next build
   and migrated (`make migrate`) first. `e2e/v0-journey.spec.ts` is the V0 journey (NFR-T3).
   Playwright now also starts `tests.e2e.worker`: the real worker with HTTP handlers on the
   `example.com` fixture site, digests written to the `E2E_OUTBOX` JSONL, and a 1 s tick. The tick also runs
-  035's once-per-UTC-day retention purge on the worker's database.
+  035's once-per-UTC-day retention purge on the worker's database, and writes posts for the slots in the next 8 days
+  (the V0 journey turns `auto_write` off after sign-up and writes its posts with Write posts).
   `tests.e2e.ctl` offers `digest-due`, `publish-due` and `short-link`. Both tools run only with
   `PROVIDERS=fake` and a loopback `DATABASE_URL`. Locally, stop `make dev-worker` before
   `make test-e2e`, or it claims the journey's jobs without the fixture site.
@@ -157,6 +158,10 @@ make build       # docker build api + next build
   `GET /v1/jobs/{job_id}` polled every second until the job finishes (FR-K2; `jobQuery` to
   prefetch); `apps/web/lib/api/profile.ts` — `toFields`/`toPatch` between the API profile and the
   view's `ProfileFields`
+- `apps/web/app/(app)/brands/` — the brand list (`BrandList` in `components/brand/brand-list.tsx`, the Wall of
+  `FeedRow`s with `tiles="photos"` and the List; a brand without a saved profile is a "Setting up" row);
+  `apps/web/lib/api/brands.ts` — `useBrands(workspaceIds)` (every page of every workspace, one query shared with the
+  shell switcher in `app/(app)/layout.tsx`) and `toBrand`
 - `apps/web/app/(app)/review/` — the review queue (`ReviewQueue` in `components/post/review-queue.tsx`,
   with `edit-form.tsx`, `reject-dialog.tsx` and `photo-picker.tsx`; the prototype passes fixtures);
   `apps/web/lib/api/review.ts` — `toReviewPost` and `toPostEdit(opened, draft, tz)` (the PATCH body:
@@ -245,7 +250,9 @@ make build       # docker build api + next build
   `crawl` job), `POST /v1/workspaces/{workspace_id}/brands/manual` (`services/brands.create_manual`, no website,
   a `manual_profile` job) and `PATCH /v1/brands/{brand_id}` (`brand_router`, `services/brands.update_settings`) for
   the brand's `timezone` (IANA name, default `UTC`), `country` (holidays alpha-2, null at creation) and `region`
-  (a subdivision of it; set together with `country`)
+  (a subdivision of it; set together with `country`); `GET /v1/workspaces/{workspace_id}/brands` (keyset by id,
+  `services/brands.list_for_workspace`: each card's profile fields, next post, review count, connected accounts and
+  up to 5 signed photo covers, in a fixed number of statements per page)
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
   soft delete/restore, signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours
@@ -270,7 +277,8 @@ make build       # docker build api + next build
   and writes nothing when the strategy was saved again meanwhile
 - Posts (FR-E1/E2/N2): models `Post` (one per slot, `status`) and `PostVariant` (one platform's copy, hashtags without
   `#`, `link`, visual, `ai_generated`, `review_flags`) in `app/domain/posts.py`; `Workspace.ai_images`
-  (`allowed | fallback_only | never`, default `fallback_only`) in `app/domain/accounts.py`, set by
+  (`allowed | fallback_only | never`, default `fallback_only`) and `Workspace.auto_write` (default true: the tick
+  writes posts; turning it off cancels the queued keyed jobs) in `app/domain/accounts.py`, set by
   `PATCH /v1/workspaces/{workspace_id}`; service `app/services/post_generation.py` (`PLATFORM_RULES` per platform:
   caption limit, hashtag counts, link, first comment, image aspect; `compose` builds the caption; `post_copy_model`
   caps every field so the worst case fits; `plan_visual` picks real photo / AI image / none; owner, uploaded, then
@@ -280,7 +288,14 @@ make build       # docker build api + next build
   the gate and writing nothing); the `post_generation` job
   (`app/workers/handlers/post_generation.py`, payload `{slot_id}`) writes the post in `needs_review` under the brand
   lock the calendar write takes; router `app/api/posts.py` (`POST /v1/calendar-slots/{calendar_slot_id}/generate`,
-  409 `post_exists`; `GET /v1/posts/{post_id}`; `GET /v1/brands/{brand_id}/posts?status=&cursor=&limit=`)
+  409 `post_exists`; `POST /v1/brands/{brand_id}/posts/generate` ("Write posts", 202 `{brand_id, queued, over_limit}`:
+  `post_generation.request_all`, every open future slot, no dedupe key, ignores `auto_write`); `GET /v1/posts/{post_id}`;
+  `GET /v1/brands/{brand_id}/posts?status=&cursor=&limit=`). The tick's fifth step `post_generation.schedule`
+  (`"post_jobs"`) queues one job per open slot within `WRITE_AHEAD` (8 days) in workspaces with `auto_write` on, dedupe
+  key `post_generation:{slot_id}:{YYYY-MM-DD}` (the database's UTC day), at most `SCHEDULE_LIMIT` (100) a tick; both
+  take the per-workspace advisory lock `WRITE_LOCK` (`post_writing:{workspace_id}`) and queue at most `room(db,
+  workspace_id)` (the posts cap left today less queued or running post_generation/post_regeneration jobs); only
+  `draft()` charges the cap
 - Review (FR-G1..G4, FR-G7): model `ReviewEvent` in `app/domain/reviews.py` (`review_events`: `approve|reject|edit|
   undo|regenerated|skip`, `channel` `app|email`, reject `reasons`/`note`, edit `diff`); `review.skip` moves
   `needs_review` → `skipped` (this version won't go out; undoable for 10 minutes, final after); every event adds 1
@@ -330,7 +345,8 @@ make build       # docker build api + next build
   write-ahead attempts, guarded writes; an in-doubt attempt is only ever re-sent with its own key; a post that is or
   may be live (`possibly_live`) never returns to `scheduled`, it stays `publishing` under a new job from `requeue`);
   `app/workers/scheduler.py` `tick` (schedule approved, publishes_ahead posts at the slot or after `UNDO_WINDOW`;
-  reconcile stopped runs; claim due posts with SKIP LOCKED), run by the worker every 30 s (`Worker(tick=…)`); storage
+  reconcile stopped runs; claim due posts with SKIP LOCKED; then the digests and the post jobs: five steps), run by the
+  worker every 30 s (`Worker(tick=…)`); storage
   errors in `ExportPublisher` are retryable `PublishError`s; the `publish` job in
   `app/workers/handlers/publish.py`; `PublishAttempt` (`publish_attempts`, key `"{post_variant_id}:{attempt_no}"`)
   in `app/domain/publishing.py`; `GET /v1/posts/{post_id}/attempts` in `app/api/publishing.py`;

@@ -1,20 +1,24 @@
 """Post generation (FR-E1, FR-E2, FR-N2): one post for a calendar slot. One LLM call writes the
 copy for the slot's platform inside that platform's limits; the visual is a real photo first,
 else an AI image when the workspace allows it (Workspace.ai_images); the brand-safety gate
-(FR-E5) flags the variant before it waits for review."""
+(FR-E5) flags the variant before it waits for review. The scheduler tick queues the jobs for
+slots up to WRITE_AHEAD out while Workspace.auto_write is on (`schedule`), and Write posts
+queues them for all of a brand's future slots (`request_all`, FR-D4)."""
 
 import json
 import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from datetime import datetime, tzinfo
+from datetime import datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
 import structlog
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model
-from sqlalchemy import case, func, or_, select, true
+from sqlalchemy import String, case, exists, func, or_, select, text, true
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.validation import CONTROL_CHARS
 from app.core.errors import AppError
@@ -31,7 +35,7 @@ from app.providers.image.base import PromptSpec
 from app.providers.registry import ProviderRegistry
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
-from app.services import brand_profile, image_generation, links, quotas
+from app.services import brand_profile, image_generation, links, quotas, rate_limit
 from app.services.compliance import gate
 from app.services.compliance.gate import GateImage, ReviewFlag
 from app.services.strategy import calendar
@@ -92,6 +96,12 @@ POST_SYSTEM = (
 )
 
 POST_PROMPT_HEADER = "Brand profile, vertical guide, post, objective and language:\n"
+
+WRITE_AHEAD = timedelta(days=8)  # the tick writes posts for slots this far out
+SCHEDULE_LIMIT = 100  # the most jobs one tick adds
+# The per-workspace transaction lock (hashtextextended(key, 0)) of the tick, Write posts and
+# turning auto_write off, so they read the room and the jobs one at a time.
+WRITE_LOCK = "post_writing:{workspace_id}"
 
 
 def _line(n: int) -> Any:
@@ -253,6 +263,169 @@ async def request(db: AsyncSession, workspace_id: uuid.UUID, slot_id: uuid.UUID)
     )
     await db.commit()
     return job
+
+
+# The tick's dedupe date: the database's UTC day.
+TODAY = func.to_char(func.timezone("UTC", func.now()), "YYYY-MM-DD")
+PENDING = (JobStatus.queued, JobStatus.running)
+
+
+def _pending_job() -> ColumnElement[bool]:
+    return exists().where(
+        Job.workspace_id == CalendarSlot.workspace_id,
+        Job.type == "post_generation",
+        Job.status.in_(PENDING),
+        Job.cancel_requested.is_(False),  # a job being cancelled will not deliver a post
+        Job.payload["slot_id"].astext == sql_cast(CalendarSlot.id, String),
+    )
+
+
+def _open() -> ColumnElement[bool]:
+    """Future, without a post and without a pending post_generation job."""
+    return (CalendarSlot.starts_at > func.now()) & ~calendar.HAS_POST & ~_pending_job()
+
+
+def _open_for_tick(day: str | ColumnElement[str]) -> ColumnElement[bool]:
+    """Open, inside the window and without a job carrying today's key, in any status."""
+    keyed = exists().where(
+        Job.workspace_id == CalendarSlot.workspace_id,
+        Job.dedupe_key == func.concat("post_generation:", CalendarSlot.id, ":", day),
+    )
+    return _open() & (CalendarSlot.starts_at <= func.now() + WRITE_AHEAD) & ~keyed
+
+
+async def _write_lock(db: AsyncSession, workspace_id: uuid.UUID, *, wait: bool) -> bool:
+    key = {"key": WRITE_LOCK.format(workspace_id=workspace_id)}
+    if wait:
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), key)
+        return True
+    got = await db.scalar(text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"), key)
+    return bool(got)
+
+
+async def room(db: AsyncSession, workspace_id: uuid.UUID) -> int:
+    """The posts the cap still allows today, less the jobs that will charge it. Only draft()
+    charges the cap. A running job counts as pending even when draft() has already charged it:
+    nothing records whether it has, so room may read one low per running job (until it ends)
+    but never high, and the tick and Write posts never queue past the cap."""
+    pending = await db.scalar(
+        select(func.count())
+        .select_from(Job)
+        .where(
+            Job.workspace_id == workspace_id,
+            Job.type.in_(["post_generation", "post_regeneration"]),
+            Job.status.in_(PENDING),
+            Job.cancel_requested.is_(False),
+        )
+    )
+    charged = await rate_limit.daily_count(db, f"quota:posts:{workspace_id}")
+    return max(0, get_settings().cap_posts_per_day - charged - (pending or 0))
+
+
+async def _lock_open(
+    db: AsyncSession, where: ColumnElement[bool], limit: int | None = None
+) -> list[uuid.UUID]:
+    """Locks the matching slots, earliest first, skipping busy ones; then reads them again in a
+    second statement, because the first one's subqueries saw the snapshot from before its locks."""
+    order = (CalendarSlot.starts_at, CalendarSlot.id)
+    locked = list(
+        await db.scalars(
+            select(CalendarSlot.id)
+            .where(where)
+            .order_by(*order)
+            .limit(limit)
+            .with_for_update(of=CalendarSlot, skip_locked=True)
+        )
+    )
+    if not locked:
+        return []
+    query = select(CalendarSlot.id).where(CalendarSlot.id.in_(locked), where).order_by(*order)
+    return list(await db.scalars(query))
+
+
+async def _auto_write(db: AsyncSession, workspace_id: uuid.UUID) -> bool:
+    return bool(await db.scalar(select(Workspace.auto_write).where(Workspace.id == workspace_id)))
+
+
+async def schedule(engine: AsyncEngine) -> int:
+    """The tick's fifth step (FR-E1): one post_generation job per slot open for the tick, in the
+    workspaces with auto_write on, within each one's room and at most SCHEDULE_LIMIT per tick.
+    Returns the jobs added."""
+    async with AsyncSession(engine) as s:
+        workspaces = list(
+            await s.scalars(
+                select(CalendarSlot.workspace_id)
+                .join(Workspace, Workspace.id == CalendarSlot.workspace_id)
+                .where(Workspace.auto_write, _open_for_tick(TODAY))
+                .group_by(CalendarSlot.workspace_id)
+                .order_by(func.min(CalendarSlot.starts_at), CalendarSlot.workspace_id)
+            )
+        )
+    added = 0
+    for workspace_id in workspaces:
+        if added >= SCHEDULE_LIMIT:
+            break
+        async with AsyncSession(engine) as s, s.begin():
+            if not await _write_lock(s, workspace_id, wait=False):
+                continue  # Write posts or another tick holds it
+            if not await _auto_write(s, workspace_id):
+                continue
+            n = min(await room(s, workspace_id), SCHEDULE_LIMIT - added)
+            if n == 0:
+                continue
+            tx_now, day = (await s.execute(select(func.now(), TODAY))).one()
+            slot_ids = await _lock_open(
+                s, (CalendarSlot.workspace_id == workspace_id) & _open_for_tick(day), n
+            )
+            # Read again: the switch may have turned off while the room was read.
+            if not slot_ids or not await _auto_write(s, workspace_id):
+                continue
+            for slot_id in slot_ids:
+                job = await JobQueue.enqueue(
+                    s,
+                    workspace_id=workspace_id,
+                    type="post_generation",
+                    payload={"slot_id": str(slot_id)},
+                    dedupe_key=f"post_generation:{slot_id}:{day}",
+                    max_attempts=1,
+                )
+                # The re-check excluded today's key, so this is an insert made in this
+                # transaction, never an older job returned on a dedupe conflict.
+                assert job.created_at == tx_now, job.id
+                added += 1
+    if added:
+        log.info("post_jobs_scheduled", jobs=added)
+    return added
+
+
+@dataclass(frozen=True)
+class Written:
+    queued: int  # jobs added
+    over_limit: int  # open slots left without a job for lack of room
+
+
+async def request_all(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> Written:
+    """Write posts (FR-D4): one post_generation job per open future slot of the brand, earliest
+    first, as many as the room allows; auto_write does not apply. Slots another transaction
+    holds are skipped and counted in neither number."""
+    await _write_lock(db, workspace_id, wait=True)
+    await calendar._saved_strategy(db, workspace_id, brand_id)
+    await brand_profile.get(db, workspace_id, brand_id)
+    slot_ids = await _lock_open(
+        db,
+        (CalendarSlot.workspace_id == workspace_id) & (CalendarSlot.brand_id == brand_id) & _open(),
+    )
+    n = min(await room(db, workspace_id), len(slot_ids))
+    for slot_id in slot_ids[:n]:
+        await JobQueue.enqueue(
+            db,
+            workspace_id=workspace_id,
+            type="post_generation",
+            payload={"slot_id": str(slot_id)},
+            max_attempts=1,  # as request(): no dedupe key, so this also retries a dead tick job
+        )
+    await db.commit()
+    return Written(queued=n, over_limit=len(slot_ids) - n)
 
 
 @dataclass

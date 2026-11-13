@@ -97,3 +97,22 @@ describe("FR-M1 shared post, settings and analytics screens", () => {
     },
   );
 });
+
+describe("FR-M5 real screens use no fixtures (brand list)", () => {
+  test("ac23_the_brand_list_is_one_shared_screen_for_the_prototype_and_the_real_route", () => {
+    const shared = readFileSync(join(root, "components/brand/brand-list.tsx"), "utf8");
+    expect(shared).toMatch(/export\s+(function|const)\s+BrandList\b/);
+    const uses = (f: string) => /from\s+["']@\/components\/brand\/brand-list["']/.test(f);
+    const dirOf = (d: string) => {
+      try {
+        return walk(join(root, d));
+      } catch {
+        return [];
+      }
+    };
+    const prototype = dirOf("app/prototype/(app)/brands").filter((f) => !f.includes("[id]"));
+    const real = dirOf("app/(app)/brands").filter((f) => !f.includes("[id]"));
+    expect(prototype.some((f) => uses(readFileSync(f, "utf8")))).toBe(true);
+    expect(real.some((f) => uses(readFileSync(f, "utf8")))).toBe(true);
+  });
+});

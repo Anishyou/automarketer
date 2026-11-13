@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/shell/app-shell";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { useBrands } from "@/lib/api/brands";
 import { api, ApiError, isUnauthenticated } from "@/lib/api/client";
 
 type Show = ReturnType<typeof useToast>["show"];
@@ -24,6 +25,7 @@ function ToastHandle({ to }: { to: React.RefObject<Show | null> }) {
 // (the query client in app/providers.tsx does that for every query).
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const queryClient = useQueryClient();
   const toast = React.useRef<Show | null>(null);
   const me = useQuery({
@@ -34,6 +36,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       return data;
     },
   });
+  // The switcher's brands; it stays hidden until they load. Brands still setting up have no sections.
+  const brands = useBrands(me.data?.memberships.map((m) => m.workspace_id));
+  const shellBrands = (brands.data ?? []).filter((b) => !b.settingUp);
+  // A brand route whose brand is not listed (just created, or still setting up) hides the switcher
+  // rather than naming another brand current.
+  const urlBrand = pathname.match(/^\/brands\/([^/]+)/)?.[1];
+  const shown = urlBrand && !shellBrands.some((b) => b.id === urlBrand) ? [] : shellBrands;
 
   const signOut = async () => {
     try {
@@ -83,7 +92,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     <AppShell
       user={{ email, role: memberships[0].role }}
       workspaces={memberships.map((m) => ({ id: m.workspace_id, name: m.workspace_name }))}
-      brands={[]}
+      brands={shown.map((b) => ({
+        id: b.id,
+        workspaceId: b.workspaceId,
+        name: b.name,
+        vertical: b.vertical,
+        logo: null,
+        colour: b.colour,
+      }))}
       basePath=""
       onSignOut={signOut}
     >

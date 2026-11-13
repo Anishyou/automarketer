@@ -82,6 +82,8 @@ export function ApiProfile({ brandId }: { brandId: string }) {
   const saved = (data: components["schemas"]["ProfileVersionOut"]) => {
     queryClient.setQueryData(["profile", brandId], data);
     void queryClient.invalidateQueries({ queryKey: ["profile-versions", brandId] });
+    // The brand list and the shell switcher show the profile's name, industry and colour.
+    void queryClient.invalidateQueries({ queryKey: ["brands"] });
   };
 
   const save = async (

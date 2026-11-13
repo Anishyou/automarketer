@@ -104,7 +104,7 @@ class TestFR_G6_Tick:
         await set_brand(committed.engine, brand, digest="daily")
         result = await tick(committed.engine)
         assert result["digests"] == 0
-        assert set(result) == {"scheduled", "reconciled", "claimed", "digests"}
+        assert set(result) >= {"scheduled", "reconciled", "claimed", "digests", "post_jobs"}
         assert await due_of(committed.engine, brand) == tomorrow_at(8)
         assert await digest_jobs(committed.engine) == []
 

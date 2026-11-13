@@ -182,7 +182,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Brands */
+        get: operations["list_brands_v1_workspaces__workspace_id__brands_get"];
         put?: never;
         /** Create Brand */
         post: operations["create_brand_v1_workspaces__workspace_id__brands_post"];
@@ -503,6 +504,23 @@ export interface paths {
         head?: never;
         /** Edit Post */
         patch: operations["edit_post_v1_posts__post_id__patch"];
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/posts/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write Posts */
+        post: operations["write_posts_v1_brands__brand_id__posts_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/brands/{brand_id}/posts": {
@@ -1215,6 +1233,13 @@ export interface components {
              */
             url: string;
         };
+        /** BrandListOut */
+        BrandListOut: {
+            /** Items */
+            items: components["schemas"]["BrandSummaryOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** BrandManualIn */
         BrandManualIn: {
             /** Name */
@@ -1285,6 +1310,34 @@ export interface components {
             country?: string | null;
             /** Region */
             region?: string | null;
+        };
+        /**
+         * BrandSummaryOut
+         * @description Profile fields are null until the brand has a saved profile; covers are signed URLs.
+         */
+        BrandSummaryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Website Url */
+            website_url: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Name */
+            name: string | null;
+            /** Vertical */
+            vertical: string | null;
+            /** Colour */
+            colour: string | null;
+            next_post: components["schemas"]["NextPostOut"] | null;
+            /** Needs Review */
+            needs_review: number;
+            /** Accounts */
+            accounts: ("instagram" | "facebook" | "gbp")[];
+            /** Covers */
+            covers: string[];
         };
         /** BulkApproveEntryIn */
         BulkApproveEntryIn: {
@@ -1532,6 +1585,19 @@ export interface components {
             videos: number;
         };
         Name: string;
+        /** NextPostOut */
+        NextPostOut: {
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+        };
         /** Offer */
         Offer: {
             /** What */
@@ -2361,6 +2427,8 @@ export interface components {
             name?: string | null;
             /** Ai Images */
             ai_images?: ("allowed" | "fallback_only" | "never") | null;
+            /** Auto Write */
+            auto_write?: boolean | null;
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -2376,6 +2444,20 @@ export interface components {
              * @enum {string}
              */
             ai_images: "allowed" | "fallback_only" | "never";
+            /** Auto Write */
+            auto_write: boolean;
+        };
+        /** WritePostsOut */
+        WritePostsOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /** Queued */
+            queued: number;
+            /** Over Limit */
+            over_limit: number;
         };
     };
     responses: never;
@@ -2667,6 +2749,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_brands_v1_workspaces__workspace_id__brands_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandListOut"];
                 };
             };
             /** @description Validation Error */
@@ -3517,6 +3633,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PostReviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    write_posts_v1_brands__brand_id__posts_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritePostsOut"];
                 };
             };
             /** @description Validation Error */
