@@ -8,6 +8,7 @@ import re
 import secrets
 import unicodedata
 import uuid
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import Any, get_args
 from urllib.parse import quote, unquote, urlsplit
@@ -224,13 +225,31 @@ async def rewrite(
             )
         stored = await _stored(s, v.id)
 
+    return _shorten(v.text, v.first_comment, v.link, lambda u: stored[_sha(u)])
+
+
+def as_sent(
+    text: str, first_comment: str | None, link: str | None
+) -> tuple[str, str | None, str | None]:
+    """`rewrite`'s output without the database: every URL it would shorten becomes a stand-in
+    short URL of the same length on the current origin (review checks the post as sent)."""
+    stand_in = f"{origin()}/l/" + "x" * 11
+    return _shorten(text, first_comment, link, lambda _: stand_in)
+
+
+def _shorten(
+    text: str, first_comment: str | None, link: str | None, short: Callable[[str], str]
+) -> tuple[str, str | None, str | None]:
+    """Text and first comment with each rewritable URL replaced by `short(url)`, keeping what
+    the URL match had after the URL; the link replaced whole when rewritable."""
+
     def replace(m: re.Match[str]) -> str:
         u = _url(m.group())
-        return stored[_sha(u)] + m.group()[len(u) :] if rewritable(u) else m.group()
+        return short(u) + m.group()[len(u) :] if rewritable(u) else m.group()
 
-    first_comment = URL.sub(replace, v.first_comment) if v.first_comment is not None else None
-    link = stored[_sha(v.link)] if v.link is not None and rewritable(v.link) else v.link
-    return URL.sub(replace, v.text), first_comment, link
+    comment = URL.sub(replace, first_comment) if first_comment is not None else None
+    whole = short(link) if link is not None and rewritable(link) else link
+    return URL.sub(replace, text), comment, whole
 
 
 async def _stored(s: AsyncSession, variant_id: uuid.UUID) -> dict[str, str]:
