@@ -9,10 +9,11 @@ import json
 import re
 import uuid
 from dataclasses import asdict, dataclass
-from datetime import timedelta, tzinfo
+from datetime import tzinfo
 from typing import Annotated, Any, Literal, cast
 
 import structlog
+from datetime import timedelta  # interim: split to merge cleanly
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model
 from sqlalchemy import String, case, exists, func, or_, select, text, true
 from sqlalchemy import cast as sql_cast
