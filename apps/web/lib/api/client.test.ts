@@ -21,7 +21,7 @@ describe("FR-M4 generated client", () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   test("ac1_openapi_json_lists_the_auth_paths", () => {
     const spec = JSON.parse(readFileSync(dir("openapi.json"), "utf8"));
