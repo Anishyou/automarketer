@@ -84,3 +84,28 @@ export type CampaignPlan = {
   name: string;
   versions: CampaignVersion[]; // oldest first
 };
+
+// ---- The analytics overview (FR-I2): what the screen shows, worked out by its route. ----
+
+export const periods = ["7", "28", "90"] as const;
+export type Period = (typeof periods)[number];
+
+export type Change = { dir: "up" | "down" | "same" | "none"; text: string };
+
+// One KPI tile; `value` null reads "—" (no data). A percent value is already × 100.
+export type KpiTile = {
+  label: string;
+  value: number | null;
+  format: "count" | "percent";
+  change: Change | null; // null: no change line
+};
+
+// Against the previous period: percent for counts, points for a rate; under the threshold "No
+// change". Nothing to compare with (null, or 0 for a count) reads "No earlier numbers".
+export function change(cur: number, prev: number | null, points = false): Change {
+  if (prev === null || (!points && prev === 0)) return { dir: "none", text: "No earlier numbers" };
+  const d = points ? cur - prev : ((cur - prev) / prev) * 100;
+  const size = points ? `${Math.abs(d).toFixed(1)} points` : `${Math.round(Math.abs(d))}%`;
+  if (Math.abs(d) < (points ? 0.05 : 0.5)) return { dir: "same", text: "No change" };
+  return d > 0 ? { dir: "up", text: `Up ${size}` } : { dir: "down", text: `Down ${size}` };
+}

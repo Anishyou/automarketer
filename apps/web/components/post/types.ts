@@ -148,3 +148,60 @@ export type Answer<T> =
 
 // A post change that may start a job the screen follows (edit, undo, retry).
 export type Changed = { post: ReviewPost; jobId: string | null };
+
+// ---- Post detail (FR-H6, FR-I3, FR-I7): what the screen shows, worked out by its route. ----
+
+export type DetailVariant = {
+  platform: Platform;
+  caption: string; // as the platform posts it
+  photo: { src?: string; alt: string } | null; // null: "No photo"; no `src` yet: still loading
+  ai: boolean;
+  handle: string;
+};
+
+export type AttemptOutcome = "published" | "exported" | "failed" | "sending" | "unknown";
+
+export const attemptBadge = {
+  published: { label: "Published", variant: "success" },
+  exported: { label: "Exported", variant: "neutral" },
+  failed: { label: "Failed", variant: "danger" },
+  sending: { label: "Sending", variant: "neutral" },
+  unknown: { label: "Not confirmed", variant: "warning" },
+} as const satisfies Record<AttemptOutcome, { label: string; variant: string }>;
+
+export type DetailAttempt = {
+  id: string;
+  platform: Platform;
+  at: string; // UTC
+  round: number;
+  outcome: AttemptOutcome;
+  message: string | null;
+};
+
+export type PostDetailView = {
+  id: string;
+  brandId: string;
+  startsAt: string; // UTC
+  status: ReviewStatus;
+  badge: { label: string; variant: "accent" | "neutral" | "success" | "danger" };
+  caption: string; // under the title
+  variants: DetailVariant[];
+};
+
+// What depends on the publish attempts; left out while they can't be read.
+export type PublishView = {
+  when: { label: "Went out" | "Exported" | "Was due" | "Goes out"; at: string };
+  live: { platform: Platform; url: string }[]; // one link per live attempt with a safe URL
+  unlinked: Platform[]; // live without a link
+  takeDown: Platform[]; // a line each on deleting it in that app
+  exports: { platform: Platform; url: string }[];
+  failure: { title: string; description: string; reconnect: string | null } | null;
+  attempts: DetailAttempt[];
+};
+
+export type ResultTile = { label: "Reach" | "Likes" | "Clicks"; value: number | null };
+
+export type ResultsView =
+  | { state: "loading" }
+  | { state: "error"; onRetry: () => Promise<boolean> }
+  | { state: "ready"; tiles: ResultTile[]; notes: string[] }; // no tiles: "No numbers yet"

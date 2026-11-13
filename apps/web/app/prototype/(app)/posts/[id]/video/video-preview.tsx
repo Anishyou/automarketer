@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { BrandHeader, BrandTitle, type HeaderBrand } from "../../../brands/[id]/brand-header";
-import { BackLink } from "../post-detail";
+import { BackLink } from "@/components/post/post-detail";
 
 type Show = "ready" | "rendering" | "failed" | "cancelled";
 

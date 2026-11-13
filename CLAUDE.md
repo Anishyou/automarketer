@@ -160,6 +160,19 @@ make build       # docker build api + next build
   `apps/web/lib/api/strategy.ts` — `toStrategy`/`toStrategyIn`/`toSlot` between the API and the view
   types, `useStrategy` (load, edits, one pillar suggestion per visit, PUT) shared by the strategy page
   and the onboarding wizard, `useBrandHeader` (masthead from the profile)
+- `apps/web/app/(app)/posts/[id]/` — the post page (`PostDetail` in `components/post/post-detail.tsx`, with
+  `BackLink` and `TryAgainBanner`): `GET /v1/posts/{post_id}` and `…/attempts`, then the brand header and zone
+  (`GET …/calendar`), and `GET /v1/posts/{post_id}/metrics` (034) and `…/clicks` (033) only once a variant is live;
+  Retry calls publish-now and polls every 2 s for up to 2 minutes; `apps/web/lib/api/post-detail.ts` — the reads,
+  `toDetail`/`toPublish`/`toResults` (attempt-keyed live and export links, http(s) only) and `publishNow`
+- `apps/web/app/(app)/settings/social-accounts/` — social accounts for `?brand={id}` (`SocialAccountsSettings` in
+  `components/settings/social-accounts-settings.tsx`; `SettingsHeader`/`Rows` in `components/settings/section.tsx`):
+  032's `GET …/social-accounts`, one `POST …/sync` per visit (and on a back/forward-cache return), `POST …/connect`
+  with `{"return_to":"settings"}`
+- `apps/web/app/(app)/brands/[id]/analytics/` — the minimal overview (`AnalyticsScreen` in
+  `components/insights/analytics-screen.tsx`): 034's `GET …/analytics/overview` (first without a window; its `to`
+  gives the server's today), 032's social accounts for the disconnected Banner, `GET …/posts?status=published|exported
+  &limit=1` and the overview's `posts_published` for the empty state; `apps/web/lib/api/overview.ts` — `windows`, `overviewTiles`, `getOverview`
 
 - `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
@@ -298,7 +311,11 @@ make build       # docker build api + next build
   reconcile stopped runs; claim due posts with SKIP LOCKED), run by the worker every 30 s (`Worker(tick=…)`); storage
   errors in `ExportPublisher` are retryable `PublishError`s; the `publish` job in
   `app/workers/handlers/publish.py`; `PublishAttempt` (`publish_attempts`, key `"{post_variant_id}:{attempt_no}"`)
-  in `app/domain/publishing.py`; `GET /v1/posts/{post_id}/attempts` in `app/api/publishing.py`
+  in `app/domain/publishing.py`; `GET /v1/posts/{post_id}/attempts` in `app/api/publishing.py`;
+  `POST /v1/posts/{post_id}/publish-now` (same router, body `{confirm_unknown}`) runs `publish_now` in
+  `app/services/publish_now.py`: failed or scheduled → a new round (scheduled and due now, or publishing under a
+  new job when `possibly_live`); 409 `post_not_publishable`, `nothing_to_publish`, `outcome_unknown` (an unknown
+  attempt needs `confirm_unknown`); a scheduled post already due is returned unchanged
 - Short links (FR-I7): models `ShortLink` (`short_links`, one per (variant, original URL): `code`, `url_hash`, the
   `short_url` as sent, the UTM'd `target_url`) and `LinkClick` (`link_clicks`) in `app/domain/links.py`; service
   `app/services/links.py`: `rewrite` runs in `publishing._spec` (text, first comment and link; rows commit with the

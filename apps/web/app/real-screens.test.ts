@@ -12,7 +12,14 @@ const walk = (dir: string): string[] =>
 
 describe("FR-M5 real screens use no fixtures", () => {
   test("ac22_real_routes_and_components_import_no_mocks_or_prototype_code", () => {
-    const dirs = ["app/(public)/onboarding", "app/(app)/brands", "app/(app)/review", "components"];
+    const dirs = [
+      "app/(public)/onboarding",
+      "app/(app)/brands",
+      "app/(app)/review",
+      "app/(app)/posts",
+      "app/(app)/settings",
+      "components",
+    ];
     const files = dirs.flatMap((d) => {
       try {
         return walk(join(root, d));
@@ -24,6 +31,8 @@ describe("FR-M5 real screens use no fixtures", () => {
     expect(files.some((f) => f.includes("onboarding"))).toBe(true);
     expect(files.some((f) => f.includes(join("app", "(app)", "brands")))).toBe(true);
     expect(files.some((f) => f.includes(join("app", "(app)", "review")))).toBe(true);
+    expect(files.some((f) => f.includes(join("app", "(app)", "posts")))).toBe(true);
+    expect(files.some((f) => f.includes(join("app", "(app)", "settings")))).toBe(true);
     const bad = files.filter(
       (f) =>
         !f.includes(join("components", "prototype")) &&
@@ -44,4 +53,47 @@ describe("FR-M5 real screens use no fixtures", () => {
     const real = walk(join(root, "app/(app)/review"));
     expect(real.some((f) => uses(readFileSync(f, "utf8")))).toBe(true);
   });
+});
+
+describe("FR-M1 shared post, settings and analytics screens", () => {
+  const screens = [
+    {
+      name: "PostDetail",
+      shared: "components/post/post-detail",
+      prototype: "app/prototype/(app)/posts/[id]",
+      real: "app/(app)/posts",
+    },
+    {
+      name: "SocialAccountsSettings",
+      shared: "components/settings/social-accounts-settings",
+      prototype: "app/prototype/(app)/settings/social-accounts",
+      real: "app/(app)/settings",
+    },
+    {
+      name: "AnalyticsScreen",
+      shared: "components/insights/analytics-screen",
+      prototype: "app/prototype/(app)/brands/[id]/analytics",
+      real: "app/(app)/brands/[id]/analytics",
+    },
+  ];
+  const filesIn = (dir: string) => {
+    try {
+      return walk(join(root, dir));
+    } catch {
+      return [];
+    }
+  };
+
+  test.each(screens)(
+    "ac26_$name is one shared screen for the prototype and the real route",
+    ({ name, shared, prototype, real }) => {
+      const source = readFileSync(join(root, `${shared}.tsx`), "utf8");
+      expect(source).toMatch(new RegExp(String.raw`export\s+(function|const)\s+${name}`));
+      const uses = (f: string) =>
+        readFileSync(f, "utf8").includes(`from "@/${shared}"`) ||
+        readFileSync(f, "utf8").includes(`from '@/${shared}'`);
+      expect(filesIn(prototype).some(uses)).toBe(true);
+      expect(filesIn(real).some(uses)).toBe(true);
+    },
+  );
 });

@@ -284,7 +284,11 @@ labels, the platform-accurate `PlatformPreview`), `components/insights/` (view t
 props, never from `mocks/`. `PlatformPreview` crops the photo as the API posts it (4:5 on
 Instagram, square on Facebook, LinkedIn and Google Business), takes `photo: null` (the "No photo"
 block at that crop) and `ai` (the "AI image" Badge); `components/post/review-queue.tsx` is the
-shared `ReviewQueue`.
+shared `ReviewQueue`,
+`components/post/post-detail.tsx` the shared `PostDetail` (with `BackLink` and `TryAgainBanner`, the danger
+(or warning) Banner whose Try again stays mounted with `loading`), `components/insights/analytics-screen.tsx` the shared
+`AnalyticsScreen`, and `components/settings/social-accounts-settings.tsx` the shared `SocialAccountsSettings`
+over `SettingsHeader` and `Rows` in `components/settings/section.tsx`.
 
 | Component | File | What it is |
 |---|---|---|
@@ -1086,6 +1090,31 @@ out / Went out / Was due, Where, the live link and Results (reach, likes, clicks
 review history timeline and the publish attempts with reasons. A failed publish shows a danger
 Banner with the reason and Retry.
 
+Real app (`/posts/[id]`): the same layout on the API with captions as the API composed them and no
+review history. "Nothing is written for this post yet." replaces the Tabs and the Where row when a
+post has no variants. Live and export links are keyed on the publish attempts, not on the status:
+one "View on {platform}" link (new tab, `ExternalLink` icon, hidden "(opens in a new tab)") per live
+attempt with an http(s) URL, "Live on {platform}. We don't have a link for it. Find it in the
+{platform} app." when there is none, a caption line per live platform "To take it down, delete it in
+the {platform} app. We can't remove posts for you yet.", and "Download the {platform} export" per
+export. A skipped post reads "Was due" and its attempts "None yet.". Publish attempts show the time in the brand zone, the platform, "Round n" once there is more
+than one round, and a Badge: Published (success), Exported (neutral), Failed (danger), Sending
+(neutral), Not confirmed (warning). A failed post's danger Banner names the last failed or
+unconfirmed attempt's platform, shows the failure reason, and offers Retry (secondary sm,
+`loading`; inside `DisabledReason` "Ask an owner, admin or editor to publish." for a viewer) and,
+for a disconnected account, Reconnect to `/settings/social-accounts?brand={id}`. Retry toasts
+"Publishing again" / "It goes out within a minute." and focuses the h1 once the Banner goes; an
+unknown outcome opens an AlertDialog "Check {platform} first" (Cancel first, then "Publish again";
+closing it returns focus to Retry);
+"This post changed", "You can't publish posts" and "Couldn't retry" are the other toasts. Results
+(Reach, Likes, Clicks tiles, "—" with hidden "No data" for a missing number) shows once a variant is
+live on its platform: Reach and Likes once a measured variant has numbers, Clicks once a link is
+tracked, a caption "Numbers so far for {platforms}." when only some have numbers and "Clicks:
+{Platform} n, {Platform} n" when more than one platform has links; Skeleton tiles while loading,
+"No numbers yet. They arrive within a day of posting." when there is neither. A read that fails
+shows a `TryAgainBanner` in its own section; the whole page's failure is "Couldn't load this post",
+and a missing post reads "We can't find this post." with "Go to review".
+
 ### Video preview (`/prototype/posts/[id]/video`)
 
 The script as scenes (photo, on-screen text, seconds), a 9:16 frame with the current scene's text,
@@ -1100,6 +1129,17 @@ text summary and "Show as a table", best pillar, format and time, top posts as a
 their numbers, period chips (7, 28, 90 days), a platform Select and Export CSV. States: with
 numbers, no data yet (says when numbers arrive), a platform not connected (warning Banner with
 Reconnect).
+
+Real app (`/brands/[id]/analytics`): only the period chips (28 days by default), the caption "Last n
+days" and four tiles: Posts published, Reach, Engagement rate and Link clicks, each against the n days
+before. A number the API doesn't have reads "—" (hidden "No data"); "No earlier numbers" when there is
+nothing to compare with. Tiles are Skeletons until both periods arrive; on a period change the old
+tiles stay dimmed under `aria-busy`. No trend, What works best, Top posts, platform Select or Export
+CSV yet. The empty state shows when the brand has no published and no exported post and the 28-day
+overview counts none (a failed post can be live on one platform), without the weekly-summary
+sentence (V1-22 isn't built); the warning
+Banner lists the disconnected accounts with Reconnect to `/settings/social-accounts?brand={id}`; a
+failed read shows "Couldn't load the numbers" with Try again, which focuses the h1 once it works.
 
 ### Learnings (`/prototype/brands/[id]/learnings`)
 
@@ -1124,6 +1164,16 @@ Connect and Reconnect through the partner's sign-in stand-in), Usage (meters aga
 warning at 80%, danger at 100%), Notifications (review digest, approval emails per member,
 webhooks with Send test) and Export and delete (delete needs the workspace name typed; 7-day
 grace with Cancel deletion).
+
+Real app (`/settings/social-accounts?brand={id}`): one brand from `?brand=` with its name and mark,
+no section list and no workspace name; without a valid brand it says "Open a brand to see its
+social accounts." with "Go to brands". Rows come from the API in its order (Connected, Disconnected
+with Reconnect and the problem Banner, Not connected with Connect); Token expiring never shows. The
+page checks with the publishing partner once it loads; when that fails a warning Banner "Couldn't
+check with our publishing partner" says why (a warning `TryAgainBanner` when it may pass later: it
+focuses the h1 once the sync works and mounts again on a repeat failure). While a connect
+runs, the pressed button loads and the others are disabled; a viewer sees them disabled inside
+`DisabledReason` "Ask an owner, admin or editor to connect accounts".
 
 ### Approval email (`/prototype/email/digest`) and landing pages (`/prototype/a/[token]`)
 

@@ -641,6 +641,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/posts/{post_id}/publish-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Post Now */
+        post: operations["publish_post_now_v1_posts__post_id__publish_now_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/photo-requests": {
         parameters: {
             query?: never;
@@ -1907,6 +1924,24 @@ export interface components {
             fields: components["schemas"]["BrandProfile"];
             /** Edited */
             edited: string[];
+        };
+        /** PublishNowIn */
+        PublishNowIn: {
+            /**
+             * Confirm Unknown
+             * @default false
+             */
+            confirm_unknown: boolean;
+        };
+        /** PublishNowOut */
+        PublishNowOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "exported" | "failed" | "skipped";
+            /** Publish At */
+            publish_at: string | null;
         };
         /**
          * QuietHours
@@ -3750,6 +3785,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AttemptsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_post_now_v1_posts__post_id__publish_now_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PublishNowIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishNowOut"];
                 };
             };
             /** @description Validation Error */
