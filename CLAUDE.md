@@ -157,6 +157,10 @@ make build       # docker build api + next build
   `GET /v1/jobs/{job_id}` polled every second until the job finishes (FR-K2; `jobQuery` to
   prefetch); `apps/web/lib/api/profile.ts` — `toFields`/`toPatch` between the API profile and the
   view's `ProfileFields`
+- `apps/web/app/(app)/brands/` — the brand list (`BrandList` in `components/brand/brand-list.tsx`, the Wall of
+  `FeedRow`s with `tiles="photos"` and the List; a brand without a saved profile is a "Setting up" row);
+  `apps/web/lib/api/brands.ts` — `useBrands(workspaceIds)` (every page of every workspace, one query shared with the
+  shell switcher in `app/(app)/layout.tsx`) and `toBrand`
 - `apps/web/app/(app)/review/` — the review queue (`ReviewQueue` in `components/post/review-queue.tsx`,
   with `edit-form.tsx`, `reject-dialog.tsx` and `photo-picker.tsx`; the prototype passes fixtures);
   `apps/web/lib/api/review.ts` — `toReviewPost` and `toPostEdit(opened, draft, tz)` (the PATCH body:
@@ -245,7 +249,9 @@ make build       # docker build api + next build
   `crawl` job), `POST /v1/workspaces/{workspace_id}/brands/manual` (`services/brands.create_manual`, no website,
   a `manual_profile` job) and `PATCH /v1/brands/{brand_id}` (`brand_router`, `services/brands.update_settings`) for
   the brand's `timezone` (IANA name, default `UTC`), `country` (holidays alpha-2, null at creation) and `region`
-  (a subdivision of it; set together with `country`)
+  (a subdivision of it; set together with `country`); `GET /v1/workspaces/{workspace_id}/brands` (keyset by id,
+  `services/brands.list_for_workspace`: each card's profile fields, next post, review count, connected accounts and
+  up to 5 signed photo covers, in a fixed number of statements per page)
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
   soft delete/restore, signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours
