@@ -10,6 +10,7 @@ import {
   SettingUpFeedRow,
   type BrandCardBrand,
 } from "@/components/brand/brand-card";
+import { focusHeading } from "@/components/post/post-detail";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -46,6 +47,7 @@ export function BrandList({
   const view = picked ?? (brands.length > GRID_MAX ? "list" : "grid");
   const [query, setQuery] = React.useState("");
   const search = React.useRef<HTMLInputElement>(null);
+  const heading = React.useRef<HTMLHeadingElement>(null);
 
   const q = query.trim().toLowerCase();
   const matches = brands.filter((b) => b.name.toLowerCase().includes(q));
@@ -69,7 +71,9 @@ export function BrandList({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <h1 className="text-display">Brands</h1>
+        <h1 ref={heading} className="text-display">
+          Brands
+        </h1>
         {!empty && (
           <Button asChild className="w-full lg:w-auto">
             <Link href={`${basePath}/onboarding`}>Add brand</Link>
@@ -83,7 +87,15 @@ export function BrandList({
           title="Couldn't load your brands"
           description="Check your connection and try again."
           action={
-            <Button variant="secondary" size="sm" onClick={onRetry}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                // The Banner unmounts while the list reloads, so focus waits on the h1.
+                focusHeading(heading.current);
+                onRetry();
+              }}
+            >
               Try again
             </Button>
           }
@@ -153,7 +165,13 @@ export function BrandList({
           {matches.length === 0 ? (
             <div className="flex flex-col items-start gap-4">
               <p className="text-body">{`No brands match "${query.trim()}".`}</p>
-              <Button variant="secondary" onClick={() => setQuery("")}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setQuery("");
+                  search.current?.focus();
+                }}
+              >
                 Clear search
               </Button>
             </div>

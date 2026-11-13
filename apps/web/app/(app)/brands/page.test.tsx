@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { createElement, Fragment, type ComponentType, type ReactNode } from "react";
+import { act } from "react";
+import { createElement, Fragment, useState, type ComponentType, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // @ts-ignore module is built by this job
@@ -134,7 +135,7 @@ const Probe = () => {
 };
 const SLOW = { timeout: 6000 };
 // The layout renders main once GET /v1/me answered.
-const mount = async () => {
+const mount = async (child: ReactNode = createElement(Page)) => {
   render(
     createElement(
       Providers,
@@ -143,7 +144,7 @@ const mount = async () => {
         Fragment,
         null,
         createElement(Probe),
-        createElement(Layout as ComponentType<{ children: ReactNode }>, null, createElement(Page)),
+        createElement(Layout as ComponentType<{ children: ReactNode }>, null, child),
       ),
     ),
   );
@@ -435,5 +436,56 @@ describe("FR-M1 real brand list", () => {
     ).toBeInTheDocument();
     await wait(300);
     expect(brandCalls()).toHaveLength(1);
+  });
+});
+
+describe("FR-M1 round 2: focus and freshness", () => {
+  test("ux1_try_again_keeps_focus_on_the_h1_on_success_and_on_a_repeat_failure", async () => {
+    serve(W1, 500, err("internal"));
+    await mount();
+    fireEvent.click(await main().findByRole("button", { name: "Try again" }, SLOW));
+    const h1 = main().getByRole("heading", { level: 1, name: "Brands" });
+    expect(document.activeElement).toBe(h1);
+    expect(await main().findByRole("button", { name: "Try again" }, SLOW)).toBeVisible();
+    expect(document.activeElement).toBe(h1);
+
+    serve(W1, 200, page([NORI]));
+    fireEvent.click(main().getByRole("button", { name: "Try again" }));
+    expect(await main().findByRole("link", { name: "Nori Kitchen" }, SLOW)).toBeVisible();
+    expect(document.activeElement).toBe(h1);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  test("ux2_clear_search_moves_focus_to_the_search_field", async () => {
+    serve(W1, 200, page([NORI]));
+    await mount();
+    const search = await main().findByRole("textbox", { name: "Search brands" }, SLOW);
+    fireEvent.change(search, { target: { value: "zzzz" } });
+    fireEvent.click(main().getByRole("button", { name: "Clear search" }));
+    expect(main().getByRole("link", { name: "Nori Kitchen" })).toBeVisible();
+    expect(document.activeElement).toBe(search);
+  });
+
+  test("v2_opening_brands_refetches_the_list_the_shell_already_holds", async () => {
+    let n = 0;
+    routes[W1] = () => json(200, page([{ ...NORI, needs_review: n++ === 0 ? 2 : 0 }]));
+    let open!: () => void;
+    const Elsewhere = () => {
+      const [on, setOn] = useState(false);
+      open = () => setOn(true);
+      return on ? createElement(Page) : createElement("p", null, "another page");
+    };
+    await mount(createElement(Elsewhere));
+    // The shell loads the list once; opening /brands within the 5-minute staleTime loads it again.
+    await waitFor(() => expect(brandCalls()).toHaveLength(1), SLOW);
+    await waitFor(() => expect(client.getQueryState(["brands", "w1"])?.status).toBe("success"));
+    act(() => open());
+    await waitFor(() => expect(brandCalls()).toHaveLength(2), SLOW);
+    const row = await waitFor(() => {
+      const r = rowOf("Nori Kitchen");
+      expect(r).toHaveTextContent("Nothing to review");
+      return r;
+    }, SLOW);
+    expect(within(row).queryByRole("link", { name: "2 to review" })).toBeNull();
   });
 });
