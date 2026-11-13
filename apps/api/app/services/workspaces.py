@@ -39,7 +39,8 @@ async def update(
     auto_write: bool | None,
 ) -> Workspace:
     """Sets the fields that are not None. Turning auto_write off also cancels the tick's queued
-    jobs (keyed `post_generation:`); running jobs and Write posts jobs (no key) are kept."""
+    jobs (keyed `post_generation:`, the key cleared); running jobs and Write posts jobs (no key)
+    are kept."""
     if auto_write is False:
         # Waits for a tick's workspace transaction, so it cannot queue after the cancel below.
         await db.execute(
@@ -54,7 +55,8 @@ async def update(
                 Job.status == JobStatus.queued,
                 Job.dedupe_key.startswith("post_generation:", autoescape=True),
             )
-            .values(cancel_requested=True, status=JobStatus.cancelled)
+            # The key is dropped so the tick can queue the slot again today once it is back on.
+            .values(cancel_requested=True, status=JobStatus.cancelled, dedupe_key=None)
         )
     workspace = await get(db, workspace_id)
     if name is not None:

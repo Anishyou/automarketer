@@ -575,6 +575,26 @@ class TestFR_E1_OffSwitch:
                 row = await job_row(e, kept)
                 assert (row["status"], row["cancel_requested"]) == (status, False)
 
+    async def test_fr_e1_s3_off_and_on_again_the_same_day_queues_the_cancelled_slots_again(
+        self, env: Env, committed: Committed
+    ) -> None:
+        e, ws = committed.engine, committed.workspace_id
+        slot = await mkslot(e, ws, env.brand_id, 3 * HOUR)
+        assert (await tick(e))["post_jobs"] == 1
+        (first,) = await jobs_of(e, ws)
+        token = await committed.sign_in("owner")
+        url = f"/v1/workspaces/{ws}"
+        for on in (False, True):
+            r = await env.client.patch(url, json={"auto_write": on}, headers=as_(token))
+            assert r.status_code == 200, r.text
+        cancelled = await job_row(e, first["id"])
+        assert (cancelled["status"], cancelled["dedupe_key"]) == ("cancelled", None)
+        assert (await tick(e))["post_jobs"] == 1
+        (_, again) = await jobs_of(e, ws)
+        assert again["payload"]["slot_id"] == str(slot)
+        assert again["dedupe_key"] == await key_of(e, slot)
+        assert (await tick(e))["post_jobs"] == 0
+
     async def test_fr_e1_s5_a_switch_turned_off_before_the_workspace_transaction_queues_nothing(
         self, env: Env, committed: Committed, monkeypatch: pytest.MonkeyPatch
     ) -> None:
