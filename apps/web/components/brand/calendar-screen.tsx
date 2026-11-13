@@ -8,11 +8,13 @@ import { statusLabel, statusVariant, type Post } from "@/components/post/types";
 import { Badge } from "@/components/ui/badge";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
+import { FieldDescription } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { DisabledReason } from "@/components/ui/tooltip";
@@ -69,12 +71,19 @@ function shift(view: CalendarView, anchor: string, by: number) {
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const chip = "rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-semibold";
 const MOVE_UNAVAILABLE = "Moving posts isn't available yet";
+// The workspace's automatic post writing (FR-E1): the Switch row's value and its change.
+export type CalendarAutoWrite = {
+  on: boolean;
+  canChange: boolean;
+  onChange: (on: boolean) => void;
+};
 const platformsOf = (item: CalendarItem) =>
   item.kind === "post" ? item.platforms : [item.platform];
 
 // The brand calendar (FR-D4, FR-H7). Items, loading and generation come in as props; without
 // `onMove` nothing can be moved. `onRange` hears the grid's days as [from, to) on every change.
-// `children` is the prototype's Prototype states pill.
+// `onWritePosts` and `autoWrite` are the real app's Write posts button and Switch row (the
+// prototype passes neither). `children` is the prototype's Prototype states pill.
 export function CalendarScreen({
   brand,
   basePath,
@@ -89,6 +98,9 @@ export function CalendarScreen({
   onRange,
   generating,
   onGenerate,
+  onWritePosts,
+  writing = false,
+  autoWrite,
   onMove,
   failedId = null,
   retrying = false,
@@ -108,6 +120,9 @@ export function CalendarScreen({
   onRange?: (from: string, to: string) => void;
   generating: CalendarGenerating | null;
   onGenerate: () => void;
+  onWritePosts?: () => void;
+  writing?: boolean; // a Write posts request is running
+  autoWrite?: CalendarAutoWrite;
   onMove?: (id: string, at: string) => void;
   failedId?: string | null; // a post that couldn't be written
   retrying?: boolean;
@@ -142,6 +157,21 @@ export function CalendarScreen({
     if (isGenerating && (!document.activeElement || document.activeElement === document.body))
       progressRef.current?.focus();
   }, [isGenerating]);
+
+  // A finished Write posts request gives focus back to its button, when focus was there or fell
+  // to the body while the button was disabled.
+  const writeRef = React.useRef<HTMLButtonElement>(null);
+  const wasWriting = React.useRef(writing);
+  React.useEffect(() => {
+    const active = document.activeElement;
+    if (
+      wasWriting.current &&
+      !writing &&
+      (!active || active === document.body || active === writeRef.current)
+    )
+      writeRef.current?.focus();
+    wasWriting.current = writing;
+  }, [writing]);
 
   const sorted = [...items].sort((a, b) => a.at.localeCompare(b.at));
   const last = [...planned].sort((a, b) => a.at.localeCompare(b.at)).at(-1);
@@ -380,12 +410,54 @@ export function CalendarScreen({
         actions={
           load === "ready" &&
           !empty && (
-            <Button onClick={onGenerate} loading={Boolean(generating)}>
-              Generate the next 4 weeks
-            </Button>
+            <>
+              {onWritePosts && (
+                <DisabledReason
+                  reason={generating ? "Wait until the calendar is planned" : undefined}
+                >
+                  <Button
+                    ref={writeRef}
+                    variant="secondary"
+                    onClick={onWritePosts}
+                    loading={writing}
+                    disabled={Boolean(generating)}
+                  >
+                    Write posts
+                  </Button>
+                </DisabledReason>
+              )}
+              <Button onClick={onGenerate} loading={Boolean(generating)}>
+                Generate the next 4 weeks
+              </Button>
+            </>
           )
         }
       />
+
+      {autoWrite && load === "ready" && !empty && (
+        <div className="flex max-w-xl flex-col gap-1">
+          <div className="flex min-h-11 items-center gap-3">
+            <DisabledReason
+              reason={autoWrite.canChange ? undefined : "Ask an owner or admin to change this"}
+            >
+              <Switch
+                id="auto-write"
+                checked={autoWrite.on}
+                disabled={!autoWrite.canChange}
+                aria-describedby="auto-write-help"
+                onCheckedChange={autoWrite.onChange}
+              />
+            </DisabledReason>
+            <Label htmlFor="auto-write" className="text-body font-normal">
+              Write posts automatically
+            </Label>
+          </div>
+          <FieldDescription id="auto-write-help">
+            We write each post 8 days before it goes out, for every brand in this workspace. Nothing
+            is posted until you approve it.
+          </FieldDescription>
+        </div>
+      )}
 
       {generating && (
         <div
