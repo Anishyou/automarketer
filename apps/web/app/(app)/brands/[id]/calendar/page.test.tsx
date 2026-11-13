@@ -366,3 +366,326 @@ describe("FR-H7 calendar times in the brand zone", () => {
     expect(gbp).toBeVisible();
   });
 });
+
+describe("FR-D4 write posts", () => {
+  const WRITE = "POST /v1/brands/b1/posts/generate";
+  const planned = () => withSlots("Europe/London", [slot("a", "2026-10-26T18:00:00Z")]);
+  const writeButton = () => screen.getByRole("button", { name: "Write posts" });
+  const toasts = () => document.querySelectorAll('[data-slot="toast"]');
+  // Holds the write request open until `release` is called.
+  const hold = () => {
+    let release: (r: Response) => void = () => {};
+    routes[WRITE] = () => new Promise<Response>((resolve) => (release = resolve));
+    return (r: Response) => release(r);
+  };
+  const shown = async (title: string, variant: string, description: string) => {
+    const el = (await screen.findByText(title, {}, SLOW)).closest('[data-slot="toast"]')!;
+    expect(el).toHaveAttribute("data-variant", variant);
+    expect(within(el as HTMLElement).getByText(description)).toBeVisible();
+    expect(toasts().length).toBe(1);
+  };
+
+  test("ac13_write_posts_sits_before_generate_in_the_title_row", async () => {
+    pin("2026-10-20T12:00:00Z");
+    planned();
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    const write = writeButton();
+    const generate = screen.getByRole("button", { name: "Generate the next 4 weeks" });
+    expect(write.parentElement).toBe(generate.parentElement);
+    expect(write.compareDocumentPosition(generate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("ac13_a_click_posts_once_shows_busy_and_gives_focus_back", async () => {
+    pin("2026-10-20T12:00:00Z");
+    planned();
+    const release = hold();
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    writeButton().focus();
+    click("Write posts");
+    await waitFor(() => expect(count(WRITE)).toBe(1), SLOW);
+    expect(calls.find((c) => `${c.method} ${c.path}` === WRITE)!.body).toBeUndefined();
+    await waitFor(() => expect(writeButton()).toHaveAttribute("aria-busy", "true"), SLOW);
+    expect(writeButton()).toBeDisabled();
+    release(json(202, { brand_id: "b1", queued: 3, over_limit: 0 }));
+    await screen.findByText("Writing 3 posts", {}, SLOW);
+    await waitFor(() => expect(writeButton()).toHaveFocus(), SLOW);
+    expect(writeButton()).not.toBeDisabled();
+    expect(count(WRITE)).toBe(1);
+  });
+
+  test.each([
+    [
+      "3_0",
+      { queued: 3, over_limit: 0 },
+      "success",
+      "Writing 3 posts",
+      "They appear in Review when they're ready. Nothing is posted until you approve it.",
+    ],
+    [
+      "1_0",
+      { queued: 1, over_limit: 0 },
+      "success",
+      "Writing 1 post",
+      "They appear in Review when they're ready. Nothing is posted until you approve it.",
+    ],
+    [
+      "2_4",
+      { queued: 2, over_limit: 4 },
+      "success",
+      "Writing 2 posts",
+      "4 more posts wait for the next daily limit. Use Write posts again after it resets.",
+    ],
+    [
+      "2_1",
+      { queued: 2, over_limit: 1 },
+      "success",
+      "Writing 2 posts",
+      "1 more post waits for the next daily limit. Use Write posts again after it resets.",
+    ],
+    [
+      "0_4",
+      { queued: 0, over_limit: 4 },
+      "error",
+      "Today's limit for new posts is reached",
+      "Use Write posts again after the daily limit resets.",
+    ],
+    [
+      "0_0",
+      { queued: 0, over_limit: 0 },
+      "default",
+      "All planned posts are written or being written",
+      "They appear in Review when they're ready.",
+    ],
+  ])("ac13_answer_%s_shows_its_toast", async (_name, body, variant, title, description) => {
+    pin("2026-10-20T12:00:00Z");
+    planned();
+    routes[WRITE] = () => json(202, { brand_id: "b1", ...body });
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    click("Write posts");
+    await shown(title, variant, description);
+  });
+
+  test("ac13_409_strategy_not_saved_offers_go_to_strategy", async () => {
+    pin("2026-10-20T12:00:00Z");
+    planned();
+    routes[WRITE] = () => json(409, err("strategy_not_saved"));
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    click("Write posts");
+    await shown("Save your strategy first", "error", "We write posts from your saved strategy.");
+    click("Go to strategy");
+    expect(nav.push).toHaveBeenCalledWith("/brands/b1/strategy");
+  });
+
+  test("ac13_403_says_you_cant_write_posts", async () => {
+    pin("2026-10-20T12:00:00Z");
+    planned();
+    routes[WRITE] = () => json(403, err("forbidden"));
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    click("Write posts");
+    await shown("You can't write posts for this brand", "error", "Ask someone who can edit it.");
+  });
+
+  test.each([
+    ["a_500", () => json(500, err("internal"))],
+    [
+      "a_network_failure",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+  ])("ac13_%s_shows_the_generic_error", async (_name, answer) => {
+    pin("2026-10-20T12:00:00Z");
+    planned();
+    routes[WRITE] = answer;
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    click("Write posts");
+    await shown("Couldn't write posts", "error", "Check your connection and try again.");
+  });
+
+  test("ac14_no_slots_means_no_write_posts_button", async () => {
+    pin("2026-10-20T12:00:00Z");
+    withSlots("Europe/London", []);
+    await mount();
+    expect(await screen.findByText("Nothing planned yet", {}, SLOW)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Generate the next 4 weeks" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Write posts" })).toBeNull();
+  });
+
+  test("ac14_while_a_generation_runs_write_posts_is_disabled_with_its_reason", async () => {
+    pin("2026-10-20T12:00:00Z");
+    planned();
+    routes["POST /v1/brands/b1/calendar/generate"] = () =>
+      json(202, { brand_id: "b1", job_id: "j1" });
+    routes["GET /v1/jobs/j1"] = () => json(200, job("running", { progress: 10 }));
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    click("Generate the next 4 weeks");
+    expect(await screen.findByText("Planning the next 4 weeks", {}, SLOW)).toBeVisible();
+    const write = writeButton();
+    expect(write).toBeDisabled();
+    write.parentElement!.focus();
+    expect(
+      (await screen.findAllByText("Wait until the calendar is planned")).length,
+    ).toBeGreaterThan(0);
+    expect(count(WRITE)).toBe(0);
+  });
+
+  test("ac14_generate_stays_enabled_while_posts_are_being_requested", async () => {
+    pin("2026-10-20T12:00:00Z");
+    planned();
+    hold();
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    click("Write posts");
+    await waitFor(() => expect(writeButton()).toHaveAttribute("aria-busy", "true"), SLOW);
+    expect(screen.getByRole("button", { name: "Generate the next 4 weeks" })).toBeEnabled();
+  });
+});
+
+describe("FR-D4 auto-write switch", () => {
+  const WS_GET = "GET /v1/workspaces/w1";
+  const WS_PATCH = "PATCH /v1/workspaces/w1";
+  const workspace = (auto_write = true) => ({
+    id: "w1",
+    name: "Ada workspace",
+    ai_images: "fallback_only",
+    auto_write,
+  });
+  const setup = (role = "owner", auto_write = true) => {
+    pin("2026-10-20T12:00:00Z");
+    withSlots("Europe/London", [slot("a", "2026-10-26T18:00:00Z")]);
+    routes["GET /v1/me"] = () =>
+      json(200, {
+        ...ME,
+        memberships: [{ workspace_id: "w1", workspace_name: "Ada workspace", role }],
+      });
+    routes[WS_GET] = () => json(200, workspace(auto_write));
+  };
+  const SWITCH = { name: "Write posts automatically" };
+  const toggle = () => screen.getByRole("switch", SWITCH);
+  const ready = async () => {
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    return screen.findByRole("switch", SWITCH, SLOW);
+  };
+  const patches = () => calls.filter((c) => `${c.method} ${c.path}` === WS_PATCH);
+  const shown = async (title: string, variant: string, description: string) => {
+    const el = (await screen.findByText(title, {}, SLOW)).closest('[data-slot="toast"]')!;
+    expect(el).toHaveAttribute("data-variant", variant);
+    expect(within(el as HTMLElement).getByText(description)).toBeVisible();
+  };
+
+  test("acs7_an_owner_sees_a_checked_switch_with_its_caption", async () => {
+    setup();
+    expect(await ready()).toBeChecked();
+    expect(
+      screen.getByText(
+        "We write each post 8 days before it goes out, for every brand in this workspace. Nothing is posted until you approve it.",
+      ),
+    ).toBeVisible();
+    expect(toggle()).toBeEnabled();
+    expect(document.getElementById("auto-write")).toBe(toggle());
+  });
+
+  test("acs7_switching_off_and_on_patches_once_each_keeps_focus_and_toasts", async () => {
+    setup();
+    let release: (r: Response) => void = () => {};
+    routes[WS_PATCH] = () => new Promise<Response>((resolve) => (release = resolve));
+    const sw = await ready();
+    sw.focus();
+    fireEvent.click(sw);
+    expect(toggle()).not.toBeChecked(); // at once, before the answer
+    expect(toggle()).toHaveFocus();
+    fireEvent.click(toggle()); // ignored while the request runs
+    await waitFor(() => expect(patches().length).toBe(1), SLOW);
+    expect(patches()[0].body).toEqual({ auto_write: false });
+    release(json(200, workspace(false)));
+    await shown(
+      "Automatic writing is off",
+      "default",
+      "We won't write posts until you use Write posts or turn this on again.",
+    );
+    expect(toggle()).not.toBeChecked();
+    expect(toggle()).toHaveFocus();
+    expect(patches().length).toBe(1);
+    routes[WS_PATCH] = () => json(200, workspace(true));
+    fireEvent.click(toggle());
+    await shown(
+      "Automatic writing is on",
+      "success",
+      "We write each post 8 days before it goes out.",
+    );
+    expect(patches().length).toBe(2);
+    expect(patches()[1].body).toEqual({ auto_write: true });
+    expect(toggle()).toBeChecked();
+  });
+
+  test.each([
+    [
+      "a_403",
+      () => json(403, err("forbidden")),
+      "You can't change this setting",
+      "Ask an owner or admin to change this.",
+    ],
+    [
+      "a_500",
+      () => json(500, err("internal")),
+      "Couldn't change automatic writing",
+      "Check your connection and try again.",
+    ],
+  ])("acs7_%s_shows_its_toast_and_reverts_the_switch", async (_name, answer, title, text) => {
+    setup();
+    routes[WS_PATCH] = answer;
+    const sw = await ready();
+    fireEvent.click(sw);
+    await shown(title, "error", text);
+    await waitFor(() => expect(toggle()).toBeChecked(), SLOW);
+  });
+
+  test.each(["editor", "viewer"])(
+    "acs7_a_%s_gets_a_disabled_switch_with_a_reason",
+    async (role) => {
+      setup(role);
+      const sw = await ready();
+      expect(sw).toBeDisabled();
+      sw.parentElement!.focus();
+      expect(
+        (await screen.findAllByText("Ask an owner or admin to change this")).length,
+      ).toBeGreaterThan(0);
+      expect(patches().length).toBe(0);
+    },
+  );
+
+  test("acs7_the_switch_is_absent_in_the_empty_state", async () => {
+    setup();
+    withSlots("Europe/London", []);
+    await mount();
+    expect(await screen.findByText("Nothing planned yet", {}, SLOW)).toBeVisible();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  test("acs7_the_switch_is_absent_while_the_workspace_is_pending", async () => {
+    setup();
+    routes[WS_GET] = () => new Promise<Response>(() => {});
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    await waitFor(() => expect(count(WS_GET)).toBe(1), SLOW);
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  test("acs7_the_switch_is_absent_when_the_workspace_request_fails", async () => {
+    setup();
+    routes[WS_GET] = () => json(500, err("internal"));
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    await waitFor(() => expect(count(WS_GET)).toBeGreaterThan(0), SLOW);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+});

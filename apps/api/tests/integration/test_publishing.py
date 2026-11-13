@@ -111,13 +111,18 @@ async def requeue_now(engine: AsyncEngine, job_id: uuid.UUID) -> None:
 
 
 def counts(
-    scheduled: int = 0, reconciled: int = 0, claimed: int = 0, digests: int = 0
+    scheduled: int = 0,
+    reconciled: int = 0,
+    claimed: int = 0,
+    digests: int = 0,
+    post_jobs: int = 0,
 ) -> dict[str, int]:
     return {
         "scheduled": scheduled,
         "reconciled": reconciled,
         "claimed": claimed,
         "digests": digests,
+        "post_jobs": post_jobs,
     }
 
 
