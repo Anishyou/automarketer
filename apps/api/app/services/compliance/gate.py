@@ -41,6 +41,8 @@ MODERATION_TEXT = "moderation_text"
 MODERATION_IMAGE = "moderation_image"
 MODERATION_FAILED = "moderation_failed"
 NO_VISUAL = "no_visual"  # set by post generation (FR-N2) when a post has no image
+# Set by post_generation.check_variant from Publisher.validate on the route a publish would take.
+PLATFORM_VALIDATION = "platform_validation"
 # Set on a variant a reviewer edited until the review_check job has run the gate again (FR-G2).
 RECHECK_PENDING = "recheck_pending"
 RECHECK_MESSAGE = "Checking your changes. Try again in a moment."
@@ -56,6 +58,7 @@ BUILT_IN = {
     MODERATION_IMAGE,
     MODERATION_FAILED,
     NO_VISUAL,
+    PLATFORM_VALIDATION,
     RECHECK_PENDING,
 }
 

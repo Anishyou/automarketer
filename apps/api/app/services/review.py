@@ -6,7 +6,7 @@ job 029 (the publisher) owns approved -> scheduled -> publishing -> published/fa
 import re
 import unicodedata
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -27,6 +27,7 @@ from app.domain.jobs import Job, JobStatus
 from app.domain.posts import Post, PostVariant
 from app.domain.reviews import ReviewEvent
 from app.domain.strategy import Platform
+from app.providers.publishers.base import Publisher
 from app.providers.registry import ProviderRegistry
 from app.providers.storage.base import Storage
 from app.services import brand_profile, links, post_generation
@@ -300,12 +301,14 @@ async def undo(
 async def retry(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -> tuple[Post, Job]:
     """The job the post waits for when it is still queued or running, else a new one for the
     current version (no event). A variant whose moderation could not run (a provider outage the
-    gate turns into a flag) waits for a new check."""
+    gate turns into a flag) or whose platform check depends on state outside its content
+    (connection, renditions) waits for a new check."""
     post = await _lock(db, workspace_id, post_id)
     failed = [
         v
         for v in post.variants
-        if post.status == "needs_review" and _holds(v, gate.MODERATION_FAILED)
+        if post.status == "needs_review"
+        and (_holds(v, gate.MODERATION_FAILED) or _holds(v, gate.PLATFORM_VALIDATION))
     ]
     for v in failed:
         v.review_flags = [RECHECK.model_dump(mode="json")]
@@ -345,6 +348,7 @@ async def recheck(
     version: int,
     job_id: uuid.UUID,
     ctx: JobContext,
+    publishers: Mapping[Platform, Publisher],
 ) -> dict[str, Any]:
     """FR-G2, FR-E5: the gate again on the variants holding recheck_pending. A post that moved on
     (another event, a status change) keeps what it has."""
@@ -353,6 +357,7 @@ async def recheck(
         if post is None or post.status != "needs_review" or post.version != version:
             return SKIPPED
         waiting = [v for v in post.variants if _holds(v, gate.RECHECK_PENDING)]
+        brand_id, starts_at = post.brand_id, post.slot.starts_at
         current = await brand_profile.get(db, workspace_id, post.brand_id)
         ids = [v.asset_id for v in waiting if v.asset_id is not None]
         assets = {
@@ -379,6 +384,10 @@ async def recheck(
             ai_generated=v.ai_generated,
             workspace_id=workspace_id,
             job_id=job_id,
+            publishers=publishers,
+            engine=engine,
+            brand_id=brand_id,
+            scheduled_for=starts_at,
         )
         flags[v.id] = [f.model_dump(mode="json") for f in found]
         await ctx.raise_if_cancelled()
@@ -405,6 +414,7 @@ async def regenerate(
     version: int,
     job_id: uuid.UUID,
     ctx: JobContext,
+    publishers: Mapping[Platform, Publisher],
 ) -> dict[str, Any]:
     """FR-G3: a new version of a rejected post in place, written with the latest reject's reasons
     and note. An undo or another event first makes it skip."""
@@ -432,6 +442,7 @@ async def regenerate(
         slot=slot,
         job_id=job_id,
         ctx=ctx,
+        publishers=publishers,
         feedback={"reasons": reasons, "note": rejected.note},
         avoid_asset=old.asset_id if "bad_image" in reasons else None,
     )
