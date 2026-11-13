@@ -134,7 +134,9 @@ The off switch is `Workspace.auto_write`, on by default for every workspace:
   queued automatic jobs (those with a `post_generation:` key); running jobs finish;
 - "Write posts" still works when the switch is off, and still spends;
 - under `PROVIDERS=real`, switch it off before a brand's calendar is planned if no drafts should
-  be written.
+  be written: with `PATCH /v1/workspaces/{workspace_id}` `{"auto_write": false}`, or from the
+  calendar of a brand that already has slots (the switch is not shown on an empty calendar, and
+  the onboarding wizard plans the first calendar without it).
 
 Retention (NFR-S8), enforced by the worker:
 
