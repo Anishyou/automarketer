@@ -1,0 +1,15 @@
+AutoMarketer
+
+Hi,
+
+{{ subject }}
+
+{{ line }}
+
+{% if reason %}Why: {{ reason }}
+
+{% endif %}{{ action }}: {{ url }}
+
+--
+You get this email because you approve posts for {{ brand }}.
+Sent by AutoMarketer to {{ to }}
