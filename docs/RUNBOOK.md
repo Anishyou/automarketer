@@ -53,8 +53,10 @@ a bucket) or a shared volume for `STORAGE_LOCAL_ROOT` when you need both.
 4. Run two kinds of process from the api image: the API (`uvicorn app.main:app`) and the worker
    (`python -m app.worker`). Run any number of workers: jobs are claimed with `SKIP LOCKED`, and
    the scheduler tick and the cleanup are safe to run side by side.
-5. Probes: `GET /health` (liveness, no dependencies) and `GET /ready` (database and storage;
-   503 `not_ready` when one fails).
+5. Probes: `GET /health` (liveness, no dependencies) and `GET /ready` (database, storage and the
+   queue (jobs table); 503 `not_ready` when one fails). `/ready` also reports
+   `queue_oldest_age_seconds`: seconds since the oldest due queued job became due, 0 when none is
+   due. It never fails the probe; alert on it from `/metrics` instead.
 6. Stop with SIGTERM: a worker finishes its in-flight job, claims nothing new and exits 0.
 
 Never seed a reachable stack. If a stack seeded with fake providers is about to be exposed, delete

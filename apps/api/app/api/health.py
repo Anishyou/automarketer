@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.errors import AppError
+from app.services import jobs
 
 log = structlog.get_logger()
 
@@ -20,14 +21,26 @@ async def health() -> dict[str, str]:
 
 @router.get("/ready")
 async def ready(request: Request) -> dict[str, object]:
-    # shortcut: the queue check (V0-05) is still pending; it lands with its own job.
+    engine: AsyncEngine = request.app.state.engine
+    queue_age: int | None = None
+
+    async def queue() -> None:
+        nonlocal queue_age
+        async with engine.connect() as conn:
+            age = await jobs.oldest_queued_age_seconds(conn)
+        queue_age = int(age)  # set only once nothing is left to time out, so a fail gives null
+
     checks = {
-        "database": await _check("database", _ping(request.app.state.engine)),
+        "database": await _check("database", _ping(engine)),
         "storage": await _check("storage", request.app.state.storage.check()),
+        "queue": await _check("queue", queue()),
     }
+    # The age is reported, never judged: old jobs mean the workers are down, not this API.
     if "fail" in checks.values():
-        raise AppError("not_ready", 503, "Not ready", {"checks": checks})
-    return {"status": "ok", "checks": checks}
+        raise AppError(
+            "not_ready", 503, "Not ready", {"checks": checks, "queue_oldest_age_seconds": queue_age}
+        )
+    return {"status": "ok", "checks": checks, "queue_oldest_age_seconds": queue_age}
 
 
 async def _ping(engine: AsyncEngine) -> None:
