@@ -24,6 +24,7 @@ from app.providers.publishers.base import Media, PostSpec, Publisher, PublishErr
 from app.providers.registry import _release_slots
 from app.providers.storage.keys import CONTENT_TYPES, asset_key
 from app.services import analytics, links, post_generation, social_accounts
+from app.services.approval import notices
 from app.services.post_generation import PLATFORM_RULES
 from app.workers.queue import JobContext, JobQueue
 
@@ -167,6 +168,8 @@ async def _publish(
         moved = not await _write(
             s, update(Post).where(*_guard(post_id, ctx.job_id)).values(**values)
         )
+        if not moved and name in notices.KINDS:
+            await notices.enqueue(s, post_id, name)
         await s.commit()
         return outcome("skipped" if moved else name)
 
