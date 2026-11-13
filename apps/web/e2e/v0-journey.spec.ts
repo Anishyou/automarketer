@@ -76,6 +76,15 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
       await expect(
         page.getByRole("heading", { level: 1, name: "What's your website?" }),
       ).toBeVisible();
+      // The 1 s tick would write the first week before the owner photos arrive (AC4), so this
+      // journey switches automatic writing off and writes every post with Write posts (AC5).
+      const me = await getJson(page, "/v1/me");
+      const off = await page.request.patch(
+        `${API}/v1/workspaces/${enc(me.memberships[0].workspace_id)}`,
+        { data: { auto_write: false } },
+      );
+      expect(off.status()).toBe(200);
+      expect(((await off.json()) as Json).auto_write).toBe(false);
     });
 
     await test.step("AC3 the fixture site becomes a profile and a strategy", async () => {
@@ -158,17 +167,18 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
     });
 
     await test.step("AC5 Write posts writes every planned slot for review", async () => {
-      // The e2e tick has already queued the slots inside 8 days, so this counts the rest.
-      await page.getByRole("button", { name: "Write posts" }).click();
-      await expect(page.getByText(/^Writing \d+ posts?$/)).toBeVisible({ timeout: 30_000 });
-
       const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
       const calendar = await getJson(
         page,
         `/v1/brands/${enc(brandId)}/calendar?from=${day(-1)}&to=${day(40)}`,
       );
       const planned = (calendar.slots as unknown[]).length;
-      expect(planned).toBeGreaterThan(0);
+      expect(planned).toBeGreaterThan(1);
+      // Automatic writing is off (AC2), so Write posts queues every planned slot.
+      await page.getByRole("button", { name: "Write posts" }).click();
+      await expect(page.getByText(`Writing ${planned} posts`, { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
       type Item = { id: string; starts_at: string; variants: Json[] };
       let items: Item[] = [];
       await expect

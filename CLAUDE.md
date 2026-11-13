@@ -83,7 +83,8 @@ make build       # docker build api + next build
   and migrated (`make migrate`) first. `e2e/v0-journey.spec.ts` is the V0 journey (NFR-T3).
   Playwright now also starts `tests.e2e.worker`: the real worker with HTTP handlers on the
   `example.com` fixture site, digests written to the `E2E_OUTBOX` JSONL, and a 1 s tick. The tick also runs
-  035's once-per-UTC-day retention purge on the worker's database, and writes posts for the slots in the next 8 days.
+  035's once-per-UTC-day retention purge on the worker's database, and writes posts for the slots in the next 8 days
+  (the V0 journey turns `auto_write` off after sign-up and writes its posts with Write posts).
   `tests.e2e.ctl` offers `digest-due`, `publish-due` and `short-link`. Both tools run only with
   `PROVIDERS=fake` and a loopback `DATABASE_URL`. Locally, stop `make dev-worker` before
   `make test-e2e`, or it claims the journey's jobs without the fixture site.
