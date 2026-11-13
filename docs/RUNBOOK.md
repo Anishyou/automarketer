@@ -117,6 +117,27 @@ worker logs `job_dead` with `error_code=quota_exceeded`. Recover after the reset
 routes: retry a rejected post, retry a recheck, or generate the slot again. To raise a cap, change
 the env variable and restart the API and the workers.
 
+Automatic post writing (FR-E1): the worker writes posts for every brand's calendar slots in the
+next 8 days (`post_generation.WRITE_AHEAD`) without a click, one `post_generation` job per slot
+per UTC day at most (dedupe key `post_generation:{slot_id}:{YYYY-MM-DD}`, at most 100 jobs a
+tick). Under `PROVIDERS=real` this spends LLM and image money, limited by the posts cap: the tick
+and the calendar's "Write posts" (`POST /v1/brands/{brand_id}/posts/generate`, every future slot of
+the brand) queue only as many jobs as today's posts cap leaves, after the jobs already waiting. A
+job that still dies `quota_exceeded` is queued again by a later day's tick while its slot is in
+the window.
+
+The off switch is `Workspace.auto_write`, on by default for every workspace:
+
+- set it with the calendar's "Write posts automatically" or `PATCH /v1/workspaces/{workspace_id}`
+  `{"auto_write": false}` (owner or admin);
+- off stops the tick's writing and the provider spend it causes, and cancels the workspace's
+  queued automatic jobs (those with a `post_generation:` key); running jobs finish;
+- "Write posts" still works when the switch is off, and still spends;
+- under `PROVIDERS=real`, switch it off before a brand's calendar is planned if no drafts should
+  be written: with `PATCH /v1/workspaces/{workspace_id}` `{"auto_write": false}`, or from the
+  calendar of a brand that already has slots (the switch is not shown on an empty calendar, and
+  the onboarding wizard plans the first calendar without it).
+
 Retention (NFR-S8), enforced by the worker:
 
 - raw crawl pages (`crawl_pages`): 30 days;

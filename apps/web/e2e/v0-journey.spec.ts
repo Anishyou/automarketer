@@ -54,27 +54,6 @@ async function getJson(page: Page, url: string): Promise<Json> {
   return (await res.json()) as Json;
 }
 
-async function waitForJob(page: Page, jobId: string, timeout: number): Promise<Json> {
-  let job: Json = {};
-  await expect
-    .poll(
-      async () => {
-        job = await getJson(page, `/v1/jobs/${enc(jobId)}`);
-        if (job.status === "dead" || job.status === "cancelled") {
-          throw new Error(`job ${jobId} ${job.status}: ${JSON.stringify(job.error)}`);
-        }
-        return job.status;
-      },
-      { timeout, intervals: [500] },
-    )
-    .toBe("succeeded");
-  // lesson 023: a succeeded job can still have skipped its work
-  if (job.result?.outcome === "skipped") {
-    throw new Error(`job ${jobId} skipped: ${JSON.stringify(job.result)}`);
-  }
-  return job;
-}
-
 test.describe("NFR-T3 V0 journey on the real API and worker", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -97,6 +76,15 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
       await expect(
         page.getByRole("heading", { level: 1, name: "What's your website?" }),
       ).toBeVisible();
+      // The 1 s tick would write the first week before the owner photos arrive (AC4), so this
+      // journey switches automatic writing off and writes every post with Write posts (AC5).
+      const me = await getJson(page, "/v1/me");
+      const off = await page.request.patch(
+        `${API}/v1/workspaces/${enc(me.memberships[0].workspace_id)}`,
+        { data: { auto_write: false } },
+      );
+      expect(off.status()).toBe(200);
+      expect(((await off.json()) as Json).auto_write).toBe(false);
     });
 
     await test.step("AC3 the fixture site becomes a profile and a strategy", async () => {
@@ -178,28 +166,50 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
       expect(list.filter((a) => a.source === "owner")).toHaveLength(5);
     });
 
-    await test.step("AC5 a facebook slot becomes a post in review", async () => {
-      const calendar = await getJson(page, `/v1/brands/${enc(brandId)}/calendar`);
-      const slots = (calendar.slots as { id: string; platform: string; starts_at: string }[])
-        .filter((s) => s.platform === "facebook")
-        .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-      expect(slots.length).toBeGreaterThan(0);
-      const gen = await page.request.post(`${API}/v1/calendar-slots/${enc(slots[0].id)}/generate`);
-      expect(gen.status()).toBe(202);
-      const { job_id: jobId } = (await gen.json()) as { job_id: string };
-      await waitForJob(page, jobId, 60_000);
+    await test.step("AC5 Write posts writes every planned slot for review", async () => {
+      const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+      const calendar = await getJson(
+        page,
+        `/v1/brands/${enc(brandId)}/calendar?from=${day(-1)}&to=${day(40)}`,
+      );
+      const planned = (calendar.slots as unknown[]).length;
+      expect(planned).toBeGreaterThan(1);
+      // Automatic writing is off (AC2), so Write posts queues every planned slot.
+      await page.getByRole("button", { name: "Write posts" }).click();
+      await expect(page.getByText(`Writing ${planned} posts`, { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
+      type Item = { id: string; starts_at: string; variants: Json[] };
+      let items: Item[] = [];
+      await expect
+        .poll(
+          async () => {
+            const queue = await getJson(
+              page,
+              `/v1/brands/${enc(brandId)}/posts?status=needs_review&limit=100`,
+            );
+            items = queue.items as Item[];
+            return items.length;
+          },
+          { timeout: 120_000, intervals: [1000] },
+        )
+        .toBe(planned);
 
-      const queue = await getJson(page, `/v1/brands/${enc(brandId)}/posts?status=needs_review`);
-      const items = queue.items as { id: string }[];
-      expect(items).toHaveLength(1);
-      postId = items[0].id;
-      const post = await getJson(page, `/v1/posts/${enc(postId)}`);
-      expect(post.variants).toHaveLength(1);
-      expect(post.variants[0].platform).toBe("facebook");
-      expect(post.variants[0].visual_source).toBe("owner");
+      // The digest's order: the slot time, then the post id.
+      const order = (a: Item, b: Item) =>
+        a.starts_at.localeCompare(b.starts_at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      items.sort(order);
+      const post = items.find((i) => i.variants[0]?.platform === "facebook");
+      expect(post, "a facebook post in review").toBeDefined();
+      expect(post!.variants).toHaveLength(1);
+      expect(post!.variants[0].visual_source).toBe("owner");
       expect(
-        (post.variants[0].review_flags as { level: string }[]).filter((f) => f.level === "block"),
+        (post!.variants[0].review_flags as { level: string }[]).filter((f) => f.level === "block"),
       ).toEqual([]);
+      expect(
+        items.slice(0, 10).some((i) => i.id === post!.id),
+        "the facebook post is not among the digest's 10 cards",
+      ).toBe(true);
     });
 
     await test.step("AC7 the facebook account is connected", async () => {
@@ -222,7 +232,7 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
             const found = outbox().filter(
               (m) =>
                 m.to.toLowerCase() === email.toLowerCase() &&
-                m.subject === "1 post is ready for your OK",
+                /^\d+ posts? (is|are) ready for your OK$/.test(m.subject),
             );
             mail = found[0];
             return found.length;
@@ -230,12 +240,25 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
           { timeout: 60_000 },
         )
         .toBe(1);
-      const match = /(\S*)\/a\/([0-9a-f]{32}\.a\.[A-Za-z0-9_-]+)/.exec(mail!.text);
+      // Each card ends with its Where, Approve and Skip lines.
+      const cards = mail!.text.split(/^Skip: \S+$/m);
+      const card = cards.find((c) => /^Where: .*Facebook/m.test(c));
+      expect(card, "no Facebook card in the digest").toBeDefined();
+      const match = /^Approve: (\S*)\/a\/([0-9a-f]{32}\.a\.[A-Za-z0-9_-]+)$/m.exec(card!);
       expect(match, "an Approve link in the digest").not.toBeNull();
       expect(match![1]).toBe(`http://localhost:${port}`);
       await page.goto(`/a/${match![2]}`);
       await expect(page.getByRole("heading", { level: 1, name: "Post approved" })).toBeVisible();
       await expect(page.getByText(/You can undo this until/)).toBeVisible();
+
+      const approved = await getJson(
+        page,
+        `/v1/brands/${enc(brandId)}/posts?status=approved&limit=100`,
+      );
+      const items = approved.items as { id: string; variants: { platform: string }[] }[];
+      expect(items).toHaveLength(1);
+      expect(items[0].variants[0].platform).toBe("facebook");
+      postId = items[0].id;
     });
 
     await test.step("AC7 published through the FakeAggregator", async () => {

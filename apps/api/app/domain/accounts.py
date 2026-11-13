@@ -5,6 +5,7 @@ from typing import Literal, get_args
 
 from email_validator import validate_email
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -51,6 +53,8 @@ class Workspace(Base):
 
     name: Mapped[str] = mapped_column(Text)
     ai_images: Mapped[str] = mapped_column(String(16), server_default=text("'fallback_only'"))
+    # FR-E1: whether the scheduler tick writes posts for upcoming slots; Write posts ignores it.
+    auto_write: Mapped[bool] = mapped_column(Boolean, server_default=true())
 
 
 class User(Base):

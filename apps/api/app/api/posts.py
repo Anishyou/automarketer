@@ -1,5 +1,6 @@
-"""Posts (FR-E1, FR-E2, FR-N2): the generate job under /v1/calendar-slots/{calendar_slot_id},
-one post under /v1/posts/{post_id} and a brand's posts under /v1/brands/{brand_id}/posts."""
+"""Posts (FR-E1, FR-E2, FR-N2, FR-D4): the generate job under
+/v1/calendar-slots/{calendar_slot_id}, one post under /v1/posts/{post_id}, a brand's posts under
+/v1/brands/{brand_id}/posts and Write posts at /v1/brands/{brand_id}/posts/generate."""
 
 import uuid
 from datetime import datetime
@@ -32,6 +33,12 @@ brand_router = APIRouter(prefix="/v1/brands", dependencies=[Depends(brand_access
 class PostJobOut(BaseModel):
     slot_id: uuid.UUID
     job_id: uuid.UUID
+
+
+class WritePostsOut(BaseModel):
+    brand_id: uuid.UUID
+    queued: int
+    over_limit: int  # open slots left without a job for lack of room under the daily cap
 
 
 class VariantOut(BaseModel):
@@ -104,6 +111,12 @@ class PostPage(BaseModel):
 async def generate_post(calendar_slot_id: uuid.UUID, db: Db, member: SlotAccess) -> PostJobOut:
     job = await post_generation.request(db, member.workspace_id, calendar_slot_id)
     return PostJobOut(slot_id=calendar_slot_id, job_id=job.id)
+
+
+@brand_router.post("/{brand_id}/posts/generate", status_code=202)
+async def write_posts(brand_id: uuid.UUID, db: Db, member: BrandAccess) -> WritePostsOut:
+    written = await post_generation.request_all(db, member.workspace_id, brand_id)
+    return WritePostsOut(brand_id=brand_id, queued=written.queued, over_limit=written.over_limit)
 
 
 @router.get("/{post_id}")

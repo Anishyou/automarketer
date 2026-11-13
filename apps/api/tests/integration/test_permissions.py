@@ -134,6 +134,7 @@ class TestFR_A3:
             "id": str(workspace.id),
             "name": "Nori Kitchen",
             "ai_images": "fallback_only",
+            "auto_write": True,
         }
         renamed = await auth_client.patch(
             url, json={"name": "  Night Owl Group  "}, headers=headers
@@ -143,6 +144,7 @@ class TestFR_A3:
             "id": str(workspace.id),
             "name": "Night Owl Group",
             "ai_images": "fallback_only",
+            "auto_write": True,
         }
         assert await name_of(db_session, workspace.id) == "Night Owl Group"
 
@@ -159,7 +161,7 @@ class TestFR_A3:
         url = WS.format(workspace.id)
         got = await auth_client.get(url, headers=headers)
         assert got.status_code == 200
-        assert set(got.json()) == {"id", "name", "ai_images"}
+        assert set(got.json()) == {"id", "name", "ai_images", "auto_write"}
         denied = await auth_client.patch(url, json={"name": "Hijacked"}, headers=headers)
         assert denied.status_code == 403
         assert err(denied)["code"] == "forbidden"
@@ -274,11 +276,21 @@ class TestFR_N2:
         assert (await auth_client.get(url, headers=headers)).json()["ai_images"] == "fallback_only"
         r = await auth_client.patch(url, json={"ai_images": "never"}, headers=headers)
         assert r.status_code == 200, r.text
-        assert r.json() == {"id": str(workspace.id), "name": "Nori Kitchen", "ai_images": "never"}
+        assert r.json() == {
+            "id": str(workspace.id),
+            "name": "Nori Kitchen",
+            "ai_images": "never",
+            "auto_write": True,
+        }
         assert (await auth_client.get(url, headers=headers)).json()["ai_images"] == "never"
         assert await name_of(db_session, workspace.id) == "Nori Kitchen"
         r = await auth_client.patch(url, json={"name": "Renamed"}, headers=headers)
-        assert r.json() == {"id": str(workspace.id), "name": "Renamed", "ai_images": "never"}
+        assert r.json() == {
+            "id": str(workspace.id),
+            "name": "Renamed",
+            "ai_images": "never",
+            "auto_write": True,
+        }
 
     async def test_fr_n2_17_editor_cannot_change_it(
         self, auth_client: AsyncClient, workspace: Any, sign_in: SignIn
@@ -308,6 +320,61 @@ class TestFR_N2:
         assert ("POST", "/v1/calendar-slots/{calendar_slot_id}/generate") in WRITES
         assert ("GET", "/v1/posts/{post_id}") in SCOPED
         assert ("GET", "/v1/brands/{brand_id}/posts") in SCOPED
+
+
+class TestFR_E1_AutoWrite:
+    async def test_fr_e1_auto_write_is_on_by_default(
+        self, auth_client: AsyncClient, workspace: Any, sign_in: SignIn
+    ) -> None:
+        got = await auth_client.get(WS.format(workspace.id), headers=as_(await sign_in("viewer")))
+        assert got.json() == {
+            "id": str(workspace.id),
+            "name": "Nori Kitchen",
+            "ai_images": "fallback_only",
+            "auto_write": True,
+        }
+
+    @pytest.mark.parametrize("role", ["owner", "admin"])
+    async def test_fr_e1_auto_write_owner_and_admin_can_switch_it_off(
+        self, role: str, auth_client: AsyncClient, workspace: Any, sign_in: SignIn
+    ) -> None:
+        headers = as_(await sign_in(role))
+        url = WS.format(workspace.id)
+        r = await auth_client.patch(url, json={"auto_write": False}, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["auto_write"] is False
+        assert (await auth_client.get(url, headers=headers)).json()["auto_write"] is False
+        r = await auth_client.patch(url, json={"auto_write": True}, headers=headers)
+        assert r.json()["auto_write"] is True
+
+    @pytest.mark.parametrize("role", ["editor", "viewer"])
+    async def test_fr_e1_auto_write_editor_and_viewer_get_403(
+        self, role: str, auth_client: AsyncClient, workspace: Any, sign_in: SignIn
+    ) -> None:
+        headers = as_(await sign_in(role))
+        url = WS.format(workspace.id)
+        r = await auth_client.patch(url, json={"auto_write": False}, headers=headers)
+        assert r.status_code == 403
+        assert err(r)["code"] == "forbidden"
+        assert (await auth_client.get(url, headers=headers)).json()["auto_write"] is True
+
+    @pytest.mark.parametrize("body", [{"auto_write": "no"}, {"auto_write": None}, {}])
+    async def test_fr_e1_auto_write_invalid_patch_is_422(
+        self, body: dict[str, Any], auth_client: AsyncClient, workspace: Any, sign_in: SignIn
+    ) -> None:
+        headers = as_(await sign_in("owner"))
+        r = await auth_client.patch(WS.format(workspace.id), json=body, headers=headers)
+        assert r.status_code == 422
+        assert err(r)["code"] == "validation_error"
+
+    async def test_fr_e1_auto_write_sets_with_the_name(
+        self, auth_client: AsyncClient, workspace: Any, sign_in: SignIn
+    ) -> None:
+        headers = as_(await sign_in("owner"))
+        url = WS.format(workspace.id)
+        r = await auth_client.patch(url, json={"name": "X", "auto_write": False}, headers=headers)
+        assert r.status_code == 200, r.text
+        assert (r.json()["name"], r.json()["auto_write"]) == ("X", False)
 
 
 class TestFR_H6:

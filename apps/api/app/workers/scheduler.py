@@ -1,8 +1,9 @@
-"""The scheduler tick (FR-H3): the worker runs it every 30 s. Four steps, each in its own
+"""The scheduler tick (FR-H3): the worker runs it every 30 s. Five steps, each in its own
 transaction: schedule approved posts, reconcile publishing posts whose run stopped, claim due
-posts with a "publish" job (these three on the database clock), and enqueue the approval digests
-that are due (FR-G6, on digest.now()). Rows are taken FOR UPDATE SKIP LOCKED, so a second tick or
-worker never waits for or repeats the first."""
+posts with a "publish" job (these three on the database clock), enqueue the approval digests
+that are due (FR-G6, on digest.now()), and queue post_generation jobs for the slots of the next
+WRITE_AHEAD days (FR-E1, post_generation.schedule, one transaction per workspace). Rows are taken
+FOR UPDATE SKIP LOCKED, so a second tick or worker never waits for or repeats the first."""
 
 from collections.abc import Mapping
 from datetime import timedelta
@@ -16,6 +17,7 @@ from app.domain.jobs import FINISHED, Job, JobStatus
 from app.domain.posts import Post, PostVariant
 from app.domain.strategy import Platform
 from app.providers.publishers.base import Publisher
+from app.services import post_generation
 from app.services.approval import digest, notices
 from app.services.publishing import (
     CANCELLED,
@@ -37,6 +39,7 @@ async def tick(engine: AsyncEngine, *, publishers: Mapping[Platform, Publisher])
         "reconciled": await _reconcile(engine),
         "claimed": await _claim(engine),
         "digests": await digest.schedule(engine),
+        "post_jobs": await post_generation.schedule(engine),
     }
 
 
