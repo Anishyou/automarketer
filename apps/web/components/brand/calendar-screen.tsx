@@ -435,7 +435,7 @@ export function CalendarScreen({
       />
 
       {autoWrite && load === "ready" && !empty && (
-        <div className="flex max-w-xl flex-col gap-1">
+        <div className="flex max-w-xl flex-col gap-2">
           <div className="flex min-h-11 items-center gap-3">
             <DisabledReason
               reason={autoWrite.canChange ? undefined : "Ask an owner or admin to change this"}
@@ -448,7 +448,11 @@ export function CalendarScreen({
                 onCheckedChange={autoWrite.onChange}
               />
             </DisabledReason>
-            <Label htmlFor="auto-write" className="text-body font-normal">
+            {/* The DisabledReason span breaks the Label's peer-disabled dimming, so it dims here. */}
+            <Label
+              htmlFor="auto-write"
+              className={cn("text-body font-normal", !autoWrite.canChange && "opacity-50")}
+            >
               Write posts automatically
             </Label>
           </div>

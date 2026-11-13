@@ -203,12 +203,16 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
     if (switching.current || !workspaceId) return; // changes made while one is saved are ignored
     switching.current = true;
     setAutoOn(on);
+    // A refetch that read the row before this change must not land after it.
+    const stale = () => queryClient.cancelQueries({ queryKey: ["workspace", workspaceId] });
+    await stale();
     try {
       const { data, response } = await api.PATCH("/v1/workspaces/{workspace_id}", {
         params: { path: { workspace_id: workspaceId } },
         body: { auto_write: on },
       });
       if (data) {
+        await stale();
         queryClient.setQueryData(["workspace", workspaceId], data);
         toast(
           data.auto_write
