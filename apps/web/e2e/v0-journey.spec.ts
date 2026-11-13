@@ -174,7 +174,7 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
 
     await test.step("AC4 owner photos are in the library", async () => {
       const assets = await getJson(page, `/v1/brands/${enc(brandId)}/assets`);
-      const list: { source: string }[] = Array.isArray(assets) ? assets : (assets.items as []);
+      const list = assets.items as { source: string }[];
       expect(list.filter((a) => a.source === "owner")).toHaveLength(5);
     });
 
@@ -190,7 +190,7 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
       await waitForJob(page, jobId, 60_000);
 
       const queue = await getJson(page, `/v1/brands/${enc(brandId)}/posts?status=needs_review`);
-      const items: { id: string }[] = Array.isArray(queue) ? queue : queue.items;
+      const items = queue.items as { id: string }[];
       expect(items).toHaveLength(1);
       postId = items[0].id;
       const post = await getJson(page, `/v1/posts/${enc(postId)}`);
@@ -256,9 +256,7 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
         )
         .toBe("published");
       const attempts = await getJson(page, `/v1/posts/${enc(postId)}/attempts`);
-      const list: { status: string; platform: string; url: string }[] = Array.isArray(attempts)
-        ? attempts
-        : attempts.items;
+      const list = attempts.items as { status: string; platform: string; url: string }[];
       const done = list.filter((a) => a.status === "succeeded" && a.platform === "facebook");
       expect(done).toHaveLength(1);
       expect(done[0].url.startsWith("https://social.fake.invalid/facebook/")).toBe(true);
@@ -294,11 +292,11 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
 
     await test.step("AC9 the post page shows it all", async () => {
       await page.goto(`/posts/${postId}`);
-      await expect(page.getByRole("heading", { level: 1, name: /^Post for / })).toBeVisible({
-        timeout: 30_000,
-      });
-      // The first "Published" is the title-row Badge (036 req 7); the attempt row's comes later.
-      await expect(page.getByText("Published", { exact: true }).first()).toBeVisible();
+      const title = page.getByRole("heading", { level: 1, name: /^Post for / });
+      await expect(title).toBeVisible({ timeout: 30_000 });
+      // The title-row Badge (036 req 7) sits next to the h1 in BrandTitle's row; scoped to that
+      // row so the attempt row's "Published" Badge can't stand in for it.
+      await expect(title.locator("xpath=..").getByText("Published", { exact: true })).toBeVisible();
       const live = page.locator(`a[href="${attemptUrl}"]`);
       await expect(live).toHaveCount(1);
       await expect(live).toHaveAccessibleName(/View on Facebook/);
