@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { createElement, type ComponentType, type ReactNode } from "react";
-import { focusManager } from "@tanstack/react-query";
+import { createElement, Fragment, type ComponentType, type ReactNode } from "react";
+import { focusManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // @ts-ignore module is built by this job
 import * as PageModule from "./page";
@@ -355,5 +355,42 @@ describe("FR-K2 re-crawl progress", () => {
     expect(
       await screen.findByText("A draft is already waiting. Accept or discard it first.", {}, SLOW),
     ).toBeVisible();
+  });
+});
+
+describe("FR-M1 profile save refreshes the brand list", () => {
+  test("ac20_a_saved_profile_marks_the_brands_queries_stale", async () => {
+    let client!: QueryClient;
+    const Probe = () => {
+      client = useQueryClient();
+      return null;
+    };
+    // The shell's own brands request stays pending, so only an invalidation can mark the seed stale.
+    routes["GET /v1/workspaces/w1/brands"] = () => new Promise<Response>(() => {});
+    routes["PATCH /v1/brands/b1/profile"] = () => json(200, version(4, "New line"));
+    render(
+      createElement(
+        Providers,
+        null,
+        createElement(
+          Fragment,
+          null,
+          createElement(Probe),
+          await node(Layout, {
+            children: await node(Page, { params: Promise.resolve({ id: "b1" }) }),
+          }),
+        ),
+      ),
+    );
+    await loaded();
+    client.setQueryData(["brands", "w1"], []);
+    expect(client.getQueryState(["brands", "w1"])?.isInvalidated).toBe(false);
+    await editTagline("New line");
+    click("Save changes");
+    expect(await screen.findByText("Saved as version 4", {}, SLOW)).toBeInTheDocument();
+    await waitFor(
+      () => expect(client.getQueryState(["brands", "w1"])?.isInvalidated).toBe(true),
+      SLOW,
+    );
   });
 });

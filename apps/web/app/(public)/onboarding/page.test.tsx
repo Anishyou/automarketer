@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { createElement, type ComponentType, type ReactNode } from "react";
+import { createElement, Fragment, type ComponentType, type ReactNode } from "react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // @ts-ignore module is built by this job
 import * as PageModule from "./page";
@@ -650,5 +651,36 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     ).toBeVisible();
     expect(count("POST /v1/brands/b1/calendar/generate")).toBe(2);
     expect(screen.queryByText(/^0 posts planned/)).toBeNull();
+  });
+});
+
+describe("FR-M1 leaving onboarding refreshes the brand list", () => {
+  test("ac21_unmounting_the_wizard_marks_the_brands_queries_stale", async () => {
+    let client!: QueryClient;
+    const Probe = () => {
+      client = useQueryClient();
+      return null;
+    };
+    const view = render(
+      createElement(
+        Providers,
+        null,
+        createElement(
+          Fragment,
+          null,
+          createElement(Probe),
+          createElement(
+            Layout as ComponentType<{ children: ReactNode }>,
+            null,
+            createElement(Page),
+          ),
+        ),
+      ),
+    );
+    await h1("What's your website?");
+    client.setQueryData(["brands", "w1"], []);
+    expect(client.getQueryState(["brands", "w1"])?.isInvalidated).toBe(false);
+    view.unmount();
+    expect(client.getQueryState(["brands", "w1"])?.isInvalidated).toBe(true);
   });
 });
