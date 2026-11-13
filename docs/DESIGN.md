@@ -436,9 +436,9 @@ BrandMark. It mounts the Tooltip provider and the Toast provider and viewport on
   plan. Check each section and try again." for a 422, else "Check your connection and try
   again.", and keeps the form.
 - `/brands/[id]/calendar` (in the shell, title "Calendar · AutoMarketer", no pill): the Calendar
-  screen on the API, showing the planned slots (no posts exist yet), every date and time in the
-  brand zone from `GET …/calendar`. It opens on the Month view on a desktop and on the Week view
-  below `lg` (month cells are too small for text cards); the Week view starts on today's week in
+  screen on the API, showing the planned slots (written posts appear in Review, not on the
+  cards), every date and time in the brand zone from `GET …/calendar`. It opens on the Month
+  view on a desktop and on the Week view below `lg` (month cells are too small for text cards); the Week view starts on today's week in
   the brand zone. The caption counts everything planned from today through today + 28, the last
   day a generation plans; each grid loads its
   own days, a Skeleton card per day with `aria-busy` while it loads; a failure (including a range
@@ -457,6 +457,33 @@ BrandMark. It mounts the Tooltip provider and the Toast provider and viewport on
   new one." (a skipped plan), "Save your strategy first" / "We plan the calendar from your saved
   strategy." with "Go to strategy" (409), or "Couldn't plan the calendar" / "Try again, or come
   back later.".
+  Real-app differences from the prototype, neither shown in the empty state or while the calendar
+  loads. A secondary Button "Write posts" sits before "Generate the next 4 weeks" in the title row
+  (`POST …/posts/generate`, `loading` while it runs); while a calendar generation runs it is
+  disabled with the Tooltip "Wait until the calendar is planned", and "Generate the next 4 weeks"
+  stays enabled while writing. When the request ends, focus goes back to "Write posts" if it was
+  there or fell to the body. It shows exactly one toast: "Writing {n} posts" ("Writing 1 post") /
+  "They appear in Review when they're ready. Nothing is posted until you approve it." (success);
+  with posts over the limit, "Writing {n} posts" / "{m} more posts wait for the next daily limit.
+  Use Write posts again after it resets." ("1 more post waits …", success); none queued over the
+  limit, "Today's limit for new posts is reached" / "Use Write posts again after the daily limit
+  resets." (error); nothing to queue, "All planned posts are written or being written" / "They
+  appear in Review when they're ready." (default); 409, "Save your strategy first" / "We write
+  posts from your saved strategy." with "Go to strategy" (error); 403, "You can't write posts for
+  this brand" / "Ask someone who can edit it." (error); anything else, "Couldn't write posts" /
+  "Check your connection and try again." (error). Between the title row and the generation
+  progress, a 44 px Switch row: Switch `auto-write` with the Label "Write posts automatically" and
+  the caption "We write each post 8 days before it goes out, for every brand in this workspace.
+  Nothing is posted until you approve it." It shows the first membership's workspace
+  `auto_write`, only once `GET /v1/me` and `GET /v1/workspaces/{id}` have answered (left out when
+  either fails); editors and viewers see it disabled with the Tooltip "Ask an owner or admin to
+  change this". A change shows at once and PATCHes `{"auto_write": on}`; changes while it saves are
+  ignored, and the Switch stays enabled so focus stays on it. Toasts: "Automatic writing is off" /
+  "We won't write posts until you use Write posts or turn this on again." (default), "Automatic
+  writing is on" / "We write each post 8 days before it goes out." (success), 403 "You can't change
+  this setting" / "Ask an owner or admin to change this." (error), else "Couldn't change automatic
+  writing" / "Check your connection and try again." (error); on an error the Switch returns to its
+  saved value.
 - `/review` (in the shell, title "Review · AutoMarketer", no pill): the Review queue on the API for
   the first membership's workspace (`GET …/review-queue`, 50 a page), brand names and colours from
   each brand's profile (a Skeleton while it loads, "Brand" on the monogram's `bg-secondary` when it
