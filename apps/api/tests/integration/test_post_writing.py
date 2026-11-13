@@ -391,7 +391,7 @@ class TestFR_E1:
         )
         assert inside >= 1
         assert (await tick(e))["post_jobs"] == inside
-        assert str(old) not in await slot_ids(e, ws)
+        assert Counter(await slot_ids(e, ws))[str(old)] == 1  # only the first, skipped job
 
 
 async def route(env: Env, token: str | None = None, brand: Any = None) -> Any:
