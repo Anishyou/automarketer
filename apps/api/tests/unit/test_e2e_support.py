@@ -8,8 +8,10 @@ import importlib
 import inspect
 import json
 import runpy
+import signal
 import sys
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,7 @@ import pytest
 from app.core.settings import get_settings
 from app.providers.email.base import Email
 from app.workers.handlers import HANDLERS
+from tests.helpers import REAL_ENV
 
 LOCAL_DB = "postgresql+asyncpg://u:p@localhost:5432/db"
 BOT_ID = str(uuid.uuid4())
@@ -52,6 +55,17 @@ def engines(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
     monkeypatch.setattr("sqlalchemy.ext.asyncio.create_async_engine", boom)
     monkeypatch.setattr("app.worker.create_async_engine", boom)
     return calls
+
+
+@pytest.fixture
+def restored_signals() -> Iterator[None]:
+    """main() installs SIGINT/SIGTERM handlers (signal.signal on Windows) bound to the test's
+    loop; put the previous ones back so a later Ctrl-C never reaches a closed loop."""
+    saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+    yield
+    for sig, handler in saved.items():
+        if handler is not None:
+            signal.signal(sig, handler)
 
 
 def run_entry(name: str, *argv: str) -> int | str | None:
@@ -124,11 +138,11 @@ class TestNFR_T3:
     def test_nfr_t3_12_guard_refuses_real_providers(
         self, entry: str, monkeypatch: pytest.MonkeyPatch, engines: list[Any], tmp_path: Path
     ) -> None:
-        monkeypatch.setenv("PROVIDERS", "real")
-        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-        monkeypatch.setenv("EMAIL_FROM", "hi@example.com")
-        monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+        for name, value in REAL_ENV.items():
+            monkeypatch.setenv(name, value)
         get_settings.cache_clear()
+        # A complete real configuration on a loopback database: only the providers check refuses.
+        assert get_settings().providers == "real"
         argv = (
             ["digest-due", BOT_ID] if entry.endswith("ctl") else ["--outbox", str(tmp_path / "o")]
         )
@@ -147,6 +161,26 @@ class TestNFR_T3:
         assert run_entry(entry, *argv) == 2
         assert engines == []
 
+    @pytest.mark.parametrize("entry", ["tests.e2e.ctl", "tests.e2e.worker"])
+    def test_nfr_t3_12_guard_refuses_an_invalid_configuration(
+        self,
+        entry: str,
+        monkeypatch: pytest.MonkeyPatch,
+        engines: list[Any],
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.setenv("DATABASE_URL", "postgresql://u:secret@localhost:5432/db")
+        get_settings.cache_clear()
+        argv = (
+            ["digest-due", BOT_ID] if entry.endswith("ctl") else ["--outbox", str(tmp_path / "o")]
+        )
+        assert run_entry(entry, *argv) == 2
+        assert engines == []
+        err = capsys.readouterr().err
+        assert err.count("\n") == 1 and "DATABASE_URL" in err
+        assert "secret" not in err
+
     @pytest.mark.parametrize("command", ["digest-due", "publish-due"])
     def test_nfr_t3_12_ctl_refuses_an_id_that_is_not_a_uuid(
         self, command: str, engines: list[Any]
@@ -161,7 +195,7 @@ class TestNFR_T3:
         assert engines == []
 
     async def test_nfr_t3_13_main_forwards_handlers_and_tick_interval(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, restored_signals: None
     ) -> None:
         worker = mod("app.worker")
         built: list[dict[str, Any]] = []
