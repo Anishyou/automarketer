@@ -83,7 +83,7 @@ the demo user and its `Demo workspace` first.
 | `SENTRY_DSN` | unset (off) | no | Sentry for api and worker |
 | `METRICS_TOKEN` | unset (`/metrics` is 404) | no | bearer token for `GET /metrics`, at least 32 characters |
 | `PUBLIC_WEB_URL` | `http://localhost:5111` | no | the web origin that emailed links point to |
-| `EMAIL_FROM` | none | with `PROVIDERS=real` | sender of photo request and approval emails |
+| `EMAIL_FROM` | none | with `PROVIDERS=real` | sender of photo request, approval and publish notice (failed / export ready) emails |
 | `SMTP_HOST` | none | with `PROVIDERS=real` | SMTP server |
 | `SMTP_PORT` | `587` | no | SMTP port (STARTTLS) |
 | `SMTP_USERNAME` | none | no | SMTP login |
