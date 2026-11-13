@@ -3,16 +3,44 @@
 import asyncio
 import functools
 import signal
+from collections.abc import Mapping
 
-from sqlalchemy.ext.asyncio import create_async_engine
+import structlog
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.core.logging import configure_logging
 from app.core.sentry import init_sentry
 from app.core.settings import get_settings
+from app.domain.strategy import Platform
 from app.providers.publishers import build_publishers
+from app.providers.publishers.base import Publisher
 from app.providers.storage import build_storage
+from app.providers.storage.base import Storage
+from app.services import retention
 from app.workers import scheduler
 from app.workers.runner import Worker
+
+log = structlog.get_logger()
+
+
+async def tick(
+    engine: AsyncEngine, *, publishers: Mapping[Platform, Publisher], storage: Storage
+) -> dict[str, int]:
+    """The scheduler's step, then the daily cleanup (NFR-S8). A cleanup error is logged and never
+    raised, and never hides the scheduler's own."""
+    failure: Exception | None = None
+    out: dict[str, int] = {}
+    try:
+        out |= await scheduler.tick(engine, publishers=publishers)
+    except Exception as exc:
+        failure = exc
+    try:
+        out |= await retention.run_daily(engine, storage)
+    except Exception as exc:
+        log.error("retention_failed", error=type(exc).__name__)
+    if failure is not None:
+        raise failure
+    return out
 
 
 async def main() -> None:
@@ -22,8 +50,9 @@ async def main() -> None:
     # hide_parameters: bind values (password hashes, tokens) stay out of error text,
     # which reaches the logs and Sentry.
     engine = create_async_engine(settings.database_url, pool_pre_ping=True, hide_parameters=True)
-    publishers = build_publishers(settings, build_storage(settings))
-    worker = Worker(engine, tick=functools.partial(scheduler.tick, publishers=publishers))
+    storage = build_storage(settings)
+    publishers = build_publishers(settings, storage)
+    worker = Worker(engine, tick=functools.partial(tick, publishers=publishers, storage=storage))
     loop = asyncio.get_running_loop()
     # SIGTERM/SIGINT: finish the in-flight job, claim nothing new, exit 0 (NFR-R3).
     for sig in (signal.SIGTERM, signal.SIGINT):

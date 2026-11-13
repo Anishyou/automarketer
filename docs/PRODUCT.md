@@ -529,9 +529,9 @@ Format: **FR-<Epic><n>** — requirement. *Acceptance:* how an agent proves it.
   responses, never in LLM prompts.
 - **NFR-S7** Rate limiting: per IP on auth routes, per API key on all routes (token bucket in
   Postgres or in-process with a shared store when scaled), 429 with `Retry-After`.
-- **NFR-S8** Retention: crawl raw data 30 d, job rows 30 d, soft-deleted assets 30 d, audit log
-  1 y; a daily cleanup job enforces it; job cleanup deletes only finished jobs, never queued or
-  running ones.
+- **NFR-S8** Retention: crawl raw data 30 d, job rows 30 d, soft-deleted assets 30 d, expired
+  rate-limit counters 7 d, audit log 1 y; a daily cleanup job enforces it; job cleanup deletes only
+  finished jobs, never queued or running ones.
 - **NFR-S9** Dependency scanning (`pip-audit`, `pnpm audit`) and secret scanning in CI; a
   `SECURITY.md`. Uploaded files are never executed or served with their original name/MIME.
 - **NFR-S10** Content moderation hook before image generation and before publishing (provider

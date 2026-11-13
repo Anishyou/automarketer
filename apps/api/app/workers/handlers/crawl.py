@@ -46,7 +46,7 @@ async def run(
     p = CrawlPayload.model_validate(payload)
     started = time.monotonic()
     async with AsyncSession(ctx.queue.engine) as db:
-        purged = await purge_expired_pages(db)  # every workspace, until the NFR-S8 cleanup job
+        purged = await purge_expired_pages(db)  # all workspaces; the daily cleanup runs it too
         await db.commit()
         if purged:
             log.info("crawl_pages_purged", count=purged)

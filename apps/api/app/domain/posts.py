@@ -90,7 +90,7 @@ class Post(WorkspaceScoped, Base):
     version: Mapped[int] = mapped_column(server_default=text("1"))
     # The review_check or post_regeneration job the post waits for.
     pending_job_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("jobs.id", ondelete="SET NULL")
+        ForeignKey("jobs.id", ondelete="SET NULL"), index=True
     )
     # Publishing (FR-H3, app/services/publishing.py): the next or last run time, the claimed job,
     # why it failed, the approval round and the recoveries in that round.

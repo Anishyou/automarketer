@@ -19,6 +19,12 @@ ORIGIN_RE = re.compile(r"https?://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*(:\d{1,5})?")
 HEADER_TOKEN_RE = re.compile(r"[\x21-\x7e]+")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}  # urlsplit hostnames, no brackets
 
+# Daily hard caps per workspace (FR-L3); every cap is between 1 and CAP_MAX.
+CAP_POSTS_DEFAULT = 50
+CAP_RENDERS_DEFAULT = 20
+CAP_REQUESTS_DEFAULT = 1000
+CAP_MAX = 100000
+
 
 class ConfigError(Exception):
     """Bad environment configuration. The message names env vars, never their values."""
@@ -63,6 +69,9 @@ class Settings(BaseSettings):
     aggregator_api_key: SecretStr | None = Field(None, validate_default=True)
     aggregator_domain: str | None = Field(None, validate_default=True)
     aggregator_private_key: SecretStr | None = Field(None, validate_default=True)
+    cap_posts_per_day: int = Field(CAP_POSTS_DEFAULT, ge=1, le=CAP_MAX)
+    cap_renders_per_day: int = Field(CAP_RENDERS_DEFAULT, ge=1, le=CAP_MAX)
+    cap_requests_per_day: int = Field(CAP_REQUESTS_DEFAULT, ge=1, le=CAP_MAX)
 
     @field_validator("email_from", "smtp_host")
     @classmethod

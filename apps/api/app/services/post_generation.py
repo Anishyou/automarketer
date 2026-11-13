@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.api.validation import CONTROL_CHARS
 from app.core.errors import AppError
 from app.core.safe_http import SafeHttpClient
+from app.core.settings import get_settings
 from app.domain.accounts import AiImages, Workspace
 from app.domain.assets import Asset
 from app.domain.brands import Brand, BrandProfile
@@ -29,7 +30,7 @@ from app.providers.image.base import PromptSpec
 from app.providers.registry import ProviderRegistry
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
-from app.services import brand_profile, image_generation, links
+from app.services import brand_profile, image_generation, links, quotas
 from app.services.compliance import gate
 from app.services.compliance.gate import GateImage, ReviewFlag
 from app.services.strategy import calendar
@@ -324,7 +325,8 @@ async def draft(
     avoid_asset: uuid.UUID | None = None,
 ) -> Draft:
     """The slot's variant: the copy from one LLM call, the visual, then the gate. `feedback` and
-    `avoid_asset` come from a reviewer's reject (FR-G3)."""
+    `avoid_asset` come from a reviewer's reject (FR-G3). Charged to the daily posts cap first."""
+    await quotas.charge(engine, workspace_id, "posts", get_settings().cap_posts_per_day)
     brand_id = slot.brand_id
     platform = cast(Platform, slot.platform)
     async with AsyncSession(engine) as db:

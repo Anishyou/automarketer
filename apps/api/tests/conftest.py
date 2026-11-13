@@ -1,7 +1,9 @@
+import asyncio
 import importlib
 import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -10,6 +12,7 @@ import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -175,6 +178,10 @@ async def committed(migrated_database_url: str) -> AsyncIterator[Committed]:
         finally:
             async with engine.begin() as conn:
                 await conn.execute(text("DELETE FROM workspaces WHERE id = :i"), {"i": ws.id})
+                # Daily cap counters (FR-L3) have no workspace FK.
+                await conn.execute(
+                    text("DELETE FROM rate_limits WHERE key LIKE :k"), {"k": f"quota:%:{ws.id}"}
+                )
                 await conn.execute(text("DELETE FROM users WHERE email LIKE '%@committed.test'"))
     finally:
         await engine.dispose()
@@ -190,3 +197,59 @@ def fake_providers(committed: Committed) -> Any:
         text_providers={"fake": fake.FakeTextProvider()},
         default=registry.Route("fake", "fake"),
     )
+
+
+def _admin(url: str, statement: str) -> None:
+    """One AUTOCOMMIT statement on `url`'s server, on its own loop in its own thread."""
+
+    async def go() -> None:
+        admin = create_async_engine(url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+        try:
+            async with admin.connect() as conn:
+                await conn.execute(text(statement))
+        finally:
+            await admin.dispose()
+
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(asyncio.run, go()).result()
+
+
+@pytest.fixture(scope="session")
+def scratch_template_url(database_url: str) -> Iterator[str]:
+    """A migrated template database `tpl_<hex>` on the database_url server."""
+    name = f"tpl_{uuid.uuid4().hex[:12]}"
+    server = make_url(database_url)
+    _admin(server.render_as_string(hide_password=False), f'CREATE DATABASE "{name}"')
+    url = server.set(database=name).render_as_string(hide_password=False)
+    try:
+        command.upgrade(alembic_config(url), "head")
+        yield url
+    finally:
+        _admin(
+            server.render_as_string(hide_password=False),
+            f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)',
+        )
+
+
+@pytest.fixture
+async def scratch_engine(
+    database_url: str, scratch_template_url: str
+) -> AsyncIterator[AsyncEngine]:
+    """An engine on a fresh, empty, migrated copy of the template, dropped afterwards. Tests that
+    count or delete rows use it, never the DATABASE_URL database."""
+    template = make_url(scratch_template_url).database
+    name = f"scr_{uuid.uuid4().hex[:12]}"
+    server = make_url(database_url)
+    admin = create_async_engine(server, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    try:
+        async with admin.connect() as conn:
+            await conn.execute(text(f'CREATE DATABASE "{name}" TEMPLATE "{template}"'))
+        engine = create_async_engine(server.set(database=name), hide_parameters=True)
+        try:
+            yield engine
+        finally:
+            await engine.dispose()
+            async with admin.connect() as conn:
+                await conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    finally:
+        await admin.dispose()

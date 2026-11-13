@@ -22,6 +22,7 @@ from app.domain.brands import BrandProfile
 from app.domain.strategy import Platform
 from app.providers.registry import ProviderRegistry
 from app.providers.text.base import ProviderError
+from app.services import quotas
 
 Level = Literal["block", "warn"]
 
@@ -267,7 +268,9 @@ async def _claim_flags(
             system=CLAIMS_SYSTEM,
             prompt=prompt,
         )
-    except AppError:
+    except AppError as exc:
+        if exc.code == quotas.QUOTA_EXCEEDED:
+            raise  # a cap must fail the job, never become a warn flag
         message = "The unsupported-claims check could not run; check the claims by hand."
         return [ReviewFlag(level="warn", code=CLAIMS_CHECK_FAILED, message=message)]
     return [

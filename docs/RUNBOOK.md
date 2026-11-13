@@ -1,0 +1,175 @@
+# AutoMarketer runbook
+
+The operator guide: running, deploying, configuring, backing up and fixing AutoMarketer.
+`CLAUDE.md` is the reference for agents working on the code; the two agree.
+
+## Run locally
+
+```bash
+make setup                          # uv sync (apps/api) + pnpm install (apps/web)
+docker compose up -d postgres minio
+make migrate                        # alembic upgrade head
+make seed                           # the demo workspace, on the fake providers
+PORT=5110 make dev-api              # http://localhost:5110 (docs at /docs)
+PORT=5111 make dev-web              # http://localhost:5111
+make dev-worker                     # python -m app.worker
+```
+
+Keep `PROVIDERS=fake` locally: no real LLM, image, email or social call happens.
+
+`make seed` builds a demo workspace: a user, `Demo workspace`, the brand Nori Kitchen with its
+profile, a saved strategy, a 4-week calendar and 3 posts waiting in the review queue, each with an
+image. It is idempotent: a step whose result exists is skipped, so a second run (also after you
+edited or approved the demo posts) changes nothing and prints the same workspace id, and a run
+that was interrupted or failed carries on from that step. It refuses to run unless
+`PROVIDERS=fake`.
+
+Sign in at http://localhost:5111/auth with `app.seed.DEMO_EMAIL` and `app.seed.DEMO_PASSWORD`;
+`make seed` prints both values and the workspace id. This login is public, because it is in the
+repository, so run the seed only on local or throwaway stacks, never on one anyone else can reach.
+
+The clickable prototype needs no API: `docker compose up web`, then
+http://localhost:5111/prototype.
+
+## The compose stack
+
+```bash
+docker compose up -d
+docker compose exec api alembic upgrade head
+docker compose exec api python -m app.seed
+```
+
+Run the seed in the `api` container, so the seeded images land in the storage the API serves
+them from. With `STORAGE_BACKEND=local` the api and worker containers have separate temp dirs:
+images the worker makes are not visible to the api. Use `STORAGE_BACKEND=s3` against `minio` (with
+a bucket) or a shared volume for `STORAGE_LOCAL_ROOT` when you need both.
+
+## Deploy
+
+1. Build: `make build` (the api Docker image and the Next.js build).
+2. Configure from the environment only (see Environment). A bad value stops the process at
+   startup with `Invalid configuration:` and one line per variable.
+3. Migrate before rollout: `alembic upgrade head` (migrations are forward-only).
+4. Run two kinds of process from the api image: the API (`uvicorn app.main:app`) and the worker
+   (`python -m app.worker`). Run any number of workers: jobs are claimed with `SKIP LOCKED`, and
+   the scheduler tick and the cleanup are safe to run side by side.
+5. Probes: `GET /health` (liveness, no dependencies) and `GET /ready` (database and storage;
+   503 `not_ready` when one fails).
+6. Stop with SIGTERM: a worker finishes its in-flight job, claims nothing new and exits 0.
+
+Never seed a reachable stack. If a stack seeded with fake providers is about to be exposed, delete
+the demo user and its `Demo workspace` first.
+
+## Environment
+
+| Variable | Default | Required | Purpose |
+|---|---|---|---|
+| `DATABASE_URL` | local compose Postgres | always (`postgresql+asyncpg://`) | Postgres connection |
+| `LOG_LEVEL` | `INFO` | no | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `PROVIDERS` | `fake` | no | `fake` (no outside calls) or `real` |
+| `CORS_ORIGINS` | `["http://localhost:5111"]` | no | exact web origins allowed to call the API |
+| `STORAGE_BACKEND` | `local` | no | `local` disk or `s3` |
+| `STORAGE_LOCAL_ROOT` | `automarketer-storage` under the temp dir | no | local storage root |
+| `STORAGE_SIGNING_KEY` | random per process | for local signed URLs across processes | at least 32 characters |
+| `PUBLIC_API_URL` | `http://localhost:5110` | no | the API's public origin (signed URLs, crawler user agent) |
+| `S3_BUCKET` | empty | with `STORAGE_BACKEND=s3` | bucket for assets and exports |
+| `S3_ENDPOINT_URL` | AWS | no | S3-compatible endpoint (minio) |
+| `S3_REGION` | `us-east-1` | no | S3 region; credentials come from the standard `AWS_*` variables |
+| `OPENAI_API_KEY` | none | with `PROVIDERS=real` | text, image and moderation calls |
+| `TEXT_PROVIDER` | `openai` | no | text provider |
+| `TEXT_MODEL` | `gpt-4o-mini` | no | text model; must be priced |
+| `TEXT_FALLBACK_PROVIDER` | none | with `TEXT_FALLBACK_MODEL` | fallback text provider (FR-L2) |
+| `TEXT_FALLBACK_MODEL` | none | with `TEXT_FALLBACK_PROVIDER` | fallback text model; must be priced |
+| `SENTRY_DSN` | unset (off) | no | Sentry for api and worker |
+| `METRICS_TOKEN` | unset (`/metrics` is 404) | no | bearer token for `GET /metrics`, at least 32 characters |
+| `PUBLIC_WEB_URL` | `http://localhost:5111` | no | the web origin that emailed links point to |
+| `EMAIL_FROM` | none | with `PROVIDERS=real` | sender of photo request and approval emails |
+| `SMTP_HOST` | none | with `PROVIDERS=real` | SMTP server |
+| `SMTP_PORT` | `587` | no | SMTP port (STARTTLS) |
+| `SMTP_USERNAME` | none | no | SMTP login |
+| `SMTP_PASSWORD` | none | no | SMTP password |
+| `APPROVAL_LINK_KEY` | fixed development key with `fake` | with `PROVIDERS=real` | signs the approval email's one-tap links, at least 32 characters; api and worker share it |
+| `APP_LINK_DOMAIN` | `PUBLIC_API_URL` | no | origin of published short links (`<origin>/l/<code>`); an exact origin that must reach the API |
+| `TOKEN_ENCRYPTION_KEY` | fixed fake-mode key with `fake` | with `PROVIDERS=real` | 32 bytes in strict standard base64 (`openssl rand -base64 32`); encrypts stored aggregator profile keys |
+| `AGGREGATOR_API_URL` | none | with `PROVIDERS=real` | the publishing aggregator's exact `https://host[:port]` origin |
+| `AGGREGATOR_API_KEY` | none | with `PROVIDERS=real` | aggregator API key (printable ASCII, no spaces or line breaks) |
+| `AGGREGATOR_DOMAIN` | none | with `PROVIDERS=real` | aggregator domain |
+| `AGGREGATOR_PRIVATE_KEY` | none | with `PROVIDERS=real` | aggregator private key |
+| `CAP_POSTS_PER_DAY` | `50` | no | daily cap on post generations per workspace (1 to 100000) |
+| `CAP_RENDERS_PER_DAY` | `20` | no | daily cap on video renders per workspace (1 to 100000) |
+| `CAP_REQUESTS_PER_DAY` | `1000` | no | daily cap on provider requests per workspace (1 to 100000) |
+
+## Limits and retention
+
+Daily hard caps (FR-L3) hold per workspace per UTC day, on the database clock; every counter
+resets at 00:00 UTC. There is no unlimited value.
+
+- `CAP_POSTS_PER_DAY`: every post generation and every regeneration after a reject or retry.
+  Jobs that find their work already done are not charged. A charge is never refunded.
+- `CAP_REQUESTS_PER_DAY`: every text call (the retry after invalid output and the fallback call
+  each count) and every image call. Content moderation is free and not counted.
+- `CAP_RENDERS_PER_DAY` is defined but not enforced until a render job calls
+  `quotas.charge(..., "renders", ...)`.
+
+A job over a cap fails at once without a retry: it ends `dead`, and `GET /v1/jobs/{job_id}` shows
+`error.code` `quota_exceeded` (HTTP 429 in the error envelope) with the limit in the message. The
+worker logs `job_dead` with `error_code=quota_exceeded`. Recover after the reset with the normal
+routes: retry a rejected post, retry a recheck, or generate the slot again. To raise a cap, change
+the env variable and restart the API and the workers.
+
+Retention (NFR-S8), enforced by the worker:
+
+- raw crawl pages (`crawl_pages`): 30 days;
+- finished jobs (`succeeded`, `dead`, `cancelled`): 30 days after their last update; queued and
+  running jobs are never deleted;
+- soft-deleted assets: 30 days after the delete (the restore window), rows and bytes, children
+  before their original;
+- rate-limit and cap counters: 7 days after their window started.
+
+The cleanup starts at the first worker tick after 00:00 UTC and drains in bounded batches: at most
+20 batches per kind and about 5 seconds per tick (`retention.TICK_BUDGET`, plus one storage call
+in flight), so publishing is never held up for long and a backlog takes several ticks. Once a run
+completes, nothing runs until the next UTC day. An asset whose bytes cannot be deleted keeps its
+row (and its original), is logged once as `retention_asset_failed` and is retried the next day; it
+never keeps the day's run from completing. With
+`STORAGE_BACKEND=local` and separate containers, the worker cannot delete bytes the API stored.
+
+Not purged yet: `usage_records`, `review_events`, `publish_attempts`, `photo_requests` and
+`approval_links`. Audit log retention (1 year) arrives with the audit log in V1-02.
+
+## Backups and restore
+
+Database, compose Postgres:
+
+```bash
+docker compose exec -T postgres pg_dump -U automarketer -Fc automarketer > automarketer.dump
+docker compose exec -T postgres pg_restore -U automarketer -d automarketer --clean --if-exists < automarketer.dump
+```
+
+Database, managed Postgres: use the provider's automated backups and point-in-time recovery, plus
+a periodic `pg_dump -Fc "$URL"` (the `DATABASE_URL` without `+asyncpg`) kept outside the provider.
+
+Object storage: for S3, sync the bucket to a second bucket or region (`aws s3 sync
+s3://<bucket> s3://<backup-bucket>`, or bucket replication); for local storage, copy
+`STORAGE_LOCAL_ROOT` (for example `rsync -a`).
+
+Restore order: the database first, then storage, then `alembic upgrade head` with the release you
+run.
+
+Restore drill, once a quarter: restore the latest dump into a scratch database (`createdb
+restore_drill && pg_restore -d restore_drill automarketer.dump`), run `alembic upgrade head`
+against it, start an API on it and check `GET /ready`, a sign-in and one asset URL, then drop the
+scratch database.
+
+## Incidents
+
+| Symptom | Check | Action |
+|---|---|---|
+| A process exits at startup with `Invalid configuration:` | the lines under it name each bad variable, never its value | fix the env (see Environment) and restart |
+| The queue grows | `automarketer_queue_depth{type}` and `automarketer_queue_oldest_age_seconds` on `/metrics`; are workers running and logging `job_started`? | start more workers; look for one job type stuck on a provider |
+| Jobs end dead | `GET /v1/jobs/{job_id}` `error.code`: `quota_exceeded` (a daily cap, see Limits), `provider_error` (the provider failed after the fallback), `lease_expired` (the worker stopped mid-job) | wait for the reset or raise the cap; check the provider; check worker crashes and restarts |
+| Publishing fails | the post's `failure_reason`, `GET /v1/posts/{post_id}/attempts` | retryable failures retry on their own; use the `ExportPublisher` fallback (a ZIP to post by hand) and check the aggregator's status page (PRODUCT §11.8) |
+| A provider outage | `provider_call` logs with `error`, `provider_fallback` logs | set `TEXT_FALLBACK_PROVIDER` and `TEXT_FALLBACK_MODEL` and restart; image calls have no fallback: generate or retry the posts once the provider is back |
+| A storage outage | `GET /ready` shows `storage: fail`; `ready_check_failed` logs | restore the bucket or disk; exports retry on their own; uploads fail until it is back |
+| Errors in Sentry | Sentry for api and worker (`SENTRY_DSN`); `AppError`s are never reported | follow the stack trace; requests are scrubbed to method and user id |
+| A secret leaked or is due for rotation | which one | `STORAGE_SIGNING_KEY`: set a new key and restart (old signed URLs stop working); `METRICS_TOKEN`: set a new token, restart, update the scraper; `OPENAI_API_KEY`: create a new key, set it, restart, revoke the old one |
