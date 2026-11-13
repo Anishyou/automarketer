@@ -301,7 +301,9 @@ async def _write_lock(db: AsyncSession, workspace_id: uuid.UUID, *, wait: bool) 
 
 async def room(db: AsyncSession, workspace_id: uuid.UUID) -> int:
     """The posts the cap still allows today, less the jobs that will charge it. Only draft()
-    charges the cap."""
+    charges the cap. A running job counts as pending even when draft() has already charged it:
+    nothing records whether it has, so room may read one low per running job (until it ends)
+    but never high, and the tick and Write posts never queue past the cap."""
     pending = await db.scalar(
         select(func.count())
         .select_from(Job)
