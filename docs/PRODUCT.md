@@ -588,7 +588,7 @@ Format: **FR-<Epic><n>** — requirement. *Acceptance:* how an agent proves it.
   recorder; a test fails if a real socket is opened (`pytest-socket`).
 - **NFR-T3** Test pyramid: unit (pure services), integration (Postgres via `testcontainers` or
   the compose DB, real Alembic migrations), API (httpx against the app), E2E (Playwright: signup →
-  URL → approve → "published" with `FakePublisher`), contract tests per `Publisher` against
+  URL → approve → "published" with `FakeAggregator`), contract tests per `Publisher` against
   recorded platform fixtures.
 - **NFR-T4** `ruff` + `mypy --strict` (api), `eslint` + `tsc --noEmit` (web) clean; pre-commit
   mirrors CI.

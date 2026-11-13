@@ -336,7 +336,6 @@ make build       # docker build api + next build
   click stores only post, variant, brand, platform, `ua_class` (`in_app|mobile|desktop|other`) and the referrer's
   host. Router `app/api/links.py`: public `GET /l/{code}` (302 `no-store`, 404 `link_not_found`),
   `GET /v1/posts/{post_id}/clicks`, `GET /v1/brands/{brand_id}/clicks?from=&to=` (local dates, 28 days by default).
-  The `link_*` rows in `rate_limits` are never purged yet
 - Aggregator (FR-H8, NFR-C1, NFR-S6): `app/providers/aggregator/` — `AggregatorClient` (`client.py`: the
   Ayrshare-compatible contract over `SafeHttpClient.post`/`get(follow_redirects=False)`; `AggregatorError(code,
   retryable)`, `AggregatorInDoubt`, `ERROR_CODES`, `facebook_text`), `FakeAggregator` (`fake.py`: in-process server,
