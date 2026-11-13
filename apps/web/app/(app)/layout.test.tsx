@@ -236,6 +236,18 @@ describe("FR-M1 shell brand switcher", () => {
     expect(screen.queryByRole("button", { name: /Switch brand/ })).toBeNull();
   });
 
+  test("v1_a_brand_route_whose_brand_is_not_listed_hides_the_switcher", async () => {
+    // Just created (the cached list predates it) or still setting up: no other brand is current.
+    nav.path = "/brands/b9/calendar";
+    serve(ME, { w1: [apiBrand("b1", "Nori Kitchen"), apiBrand("b9", null)] });
+    mount();
+    await waitFor(() => expect(brandCalls()).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.queryByRole("button", { name: /Switch brand/ })).toBeNull();
+    const side = document.querySelector<HTMLElement>('[data-slot="sidebar-nav"]')!;
+    expect(within(side).getByRole("link", { name: "Calendar" })).toHaveAttribute("href", "/brands");
+  });
+
   test("ac18_a_401_on_me_sends_exactly_one_request_and_no_brands_request", async () => {
     calls.mockResolvedValue(json(401, err("unauthenticated")));
     mount();
