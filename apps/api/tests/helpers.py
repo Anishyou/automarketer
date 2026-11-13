@@ -377,3 +377,50 @@ async def seed_post(
         asset_id=uuid.UUID(str(original.id)) if original is not None else None,
         renditions={r.variant: uuid.UUID(str(r.id)) for r in rows[1:]},
     )
+
+
+async def link_brand(
+    engine: AsyncEngine,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    platforms: tuple[str, ...] = ("instagram", "facebook", "gbp"),
+) -> str:
+    """Stores the brand's encrypted profile key (fake-mode SecretBox) and a current social account
+    per platform: what a connected brand looks like to `social_accounts.publish_key`."""
+    mod = importlib.import_module
+    box = mod("app.core.security").secret_box(Settings(_env_file=None))
+    key = f"fake-profile-{uuid.uuid4().hex}"
+    blob = box.encrypt(key, mod("app.domain.social_accounts").profile_key_aad(brand_id))
+    await sql(
+        engine,
+        "INSERT INTO aggregator_profiles (id, workspace_id, brand_id, profile_key) "
+        "VALUES (gen_random_uuid(), :w, :b, :k)",
+        w=workspace_id,
+        b=brand_id,
+        k=blob,
+    )
+    for platform in platforms:
+        await sql(
+            engine,
+            "INSERT INTO social_accounts "
+            "(id, workspace_id, brand_id, platform, handle, consented_at) "
+            "VALUES (gen_random_uuid(), :w, :b, :p, 'nori', now())",
+            w=workspace_id,
+            b=brand_id,
+            p=platform,
+        )
+    return key
+
+
+async def set_dims(engine: AsyncEngine, asset_id: uuid.UUID, width: int, height: int) -> None:
+    await sql(
+        engine,
+        "UPDATE assets SET width = :w, height = :h WHERE id = :i",
+        w=width,
+        h=height,
+        i=asset_id,
+    )
+
+
+async def delete_asset(engine: AsyncEngine, asset_id: uuid.UUID) -> None:
+    await sql(engine, "UPDATE assets SET deleted_at = now() WHERE id = :i", i=asset_id)
