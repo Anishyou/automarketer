@@ -82,7 +82,8 @@ make build       # docker build api + next build
   Playwright also starts the API (port 5110) for `e2e/auth-smoke.spec.ts`, so Postgres must be up
   and migrated (`make migrate`) first. `e2e/v0-journey.spec.ts` is the V0 journey (NFR-T3).
   Playwright now also starts `tests.e2e.worker`: the real worker with HTTP handlers on the
-  `example.com` fixture site, digests written to the `E2E_OUTBOX` JSONL, and a 1 s tick.
+  `example.com` fixture site, digests written to the `E2E_OUTBOX` JSONL, and a 1 s tick. The tick also runs
+  035's once-per-UTC-day retention purge on the worker's database.
   `tests.e2e.ctl` offers `digest-due`, `publish-due` and `short-link`. Both tools run only with
   `PROVIDERS=fake` and a loopback `DATABASE_URL`. Locally, stop `make dev-worker` before
   `make test-e2e`, or it claims the journey's jobs without the fixture site.
