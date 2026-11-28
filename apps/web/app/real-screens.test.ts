@@ -130,11 +130,11 @@ describe("FR-M5 real screens use no fixtures (brand list)", () => {
 describe("FR-M1 shared post, settings and analytics screens (section list)", () => {
   const read = (f: string) => readFileSync(join(root, f), "utf8");
   const sharedImport =
-    /import\s*\{[^}]*SectionList[^}]*\}\s*from\s*["']@\/components\/settings\/section["']/;
+    /import\s*\{[^}]*\bSectionList\b[^}]*\}\s*from\s*["']@\/components\/settings\/section["']/;
 
   test("ac13_the_section_list_is_shared_by_the_prototype_frame_and_the_real_index", () => {
     expect(read("components/settings/section.tsx")).toMatch(
-      /export\s+(function|const)\s+SectionList/,
+      /export\s+(function|const)\s+SectionList\b/,
     );
     const frame = read("app/prototype/(app)/settings/settings-frame.tsx");
     expect(frame).toMatch(sharedImport);
@@ -219,6 +219,6 @@ describe("FR-M1 docs name the real Accounts step and the settings index", () => 
     const claude = squash("CLAUDE.md");
     expect(claude).toContain("`lib/api/social-accounts.ts`");
     expect(claude).toMatch(/`(apps\/web\/)?app\/\(app\)\/settings\/`/);
-    expect(claude).toMatch(/Accounts step.{0,300}connect.{0,200}sync/);
+    expect(claude).toMatch(/Accounts step.{0,300}\bconnect\b.{0,200}\bsync\b/);
   });
 });

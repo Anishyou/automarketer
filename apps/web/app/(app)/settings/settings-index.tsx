@@ -1,0 +1,39 @@
+"use client";
+
+import { Share2 } from "lucide-react";
+import { SectionList } from "@/components/settings/section";
+import { useShellBrand } from "@/components/shell/app-shell";
+import { Skeleton } from "@/components/ui/skeleton";
+
+// The settings index (FR-M1): the phone's section list at every width. Social accounts is the
+// only real section yet, for the shell's current brand.
+export function SettingsIndex() {
+  const { brand, loading } = useShellBrand();
+  return (
+    <div className="flex max-w-3xl flex-col gap-6">
+      <h1 className="text-display">Settings</h1>
+      {loading ? (
+        <div
+          aria-busy="true"
+          className="flex min-h-16 items-center gap-3 rounded-2xl border px-4 py-3"
+        >
+          <span className="sr-only">Loading</span>
+          <Skeleton className="size-5" />
+          <Skeleton className="h-5 w-40" />
+        </div>
+      ) : (
+        <SectionList
+          layout="list"
+          sections={[
+            {
+              href: `/settings/social-accounts${brand ? `?brand=${encodeURIComponent(brand.id)}` : ""}`,
+              label: "Social accounts",
+              description: "The accounts we post to",
+              Icon: Share2,
+            },
+          ]}
+        />
+      )}
+    </div>
+  );
+}

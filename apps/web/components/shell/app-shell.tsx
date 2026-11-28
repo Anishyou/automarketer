@@ -67,10 +67,19 @@ function currentKey(path: string): Destination["key"] | null {
   return top ? (top[1] as Destination["key"]) : null;
 }
 
+const ShellBrandContext = React.createContext<{ brand: ShellBrand | undefined; loading: boolean }>({
+  brand: undefined,
+  loading: false,
+});
+
+// The brand the switcher shows, and whether the brands are still loading (FR-M1).
+export const useShellBrand = () => React.useContext(ShellBrandContext);
+
 export function AppShell({
   user,
   workspaces,
   brands,
+  brandsLoading = false,
   basePath,
   onSignOut,
   children,
@@ -78,6 +87,7 @@ export function AppShell({
   user: ShellUser;
   workspaces: ShellWorkspace[];
   brands: ShellBrand[];
+  brandsLoading?: boolean;
   basePath: string;
   onSignOut?: () => void;
   children: React.ReactNode;
@@ -93,6 +103,15 @@ export function AppShell({
     ? (brands.find((b) => b.id === urlBrand[1]) ?? brands[0])
     : (brands.find((b) => b.id === pickedId) ?? brands[0]);
   const active = currentKey(path);
+  // A listed brand in the URL becomes the picked one, so leaving its routes keeps it.
+  const listedUrlBrand = urlBrand && brands.some((b) => b.id === urlBrand[1]) ? urlBrand[1] : null;
+  React.useEffect(() => {
+    if (listedUrlBrand) setPickedId(listedUrlBrand);
+  }, [listedUrlBrand]);
+  const shellBrand = React.useMemo(
+    () => ({ brand: current, loading: brandsLoading }),
+    [current, brandsLoading],
+  );
 
   const chooseBrand = (brandId: string) => {
     setPickedId(brandId);
@@ -166,7 +185,11 @@ export function AppShell({
               // --bottom-bar: what is fixed at the bottom (the tab bar), so floating controls clear it.
               className="min-w-0 flex-1 px-4 pt-6 pb-[calc(80px+env(safe-area-inset-bottom))] [--bottom-bar:calc(56px+env(safe-area-inset-bottom))] focus:outline-none lg:p-8 lg:[--bottom-bar:0px]"
             >
-              <div className="max-w-6xl">{children}</div>
+              <div className="max-w-6xl">
+                <ShellBrandContext.Provider value={shellBrand}>
+                  {children}
+                </ShellBrandContext.Provider>
+              </div>
             </main>
           </div>
         </div>
