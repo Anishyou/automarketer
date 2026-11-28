@@ -188,6 +188,119 @@ class TestFR_D3:
         assert row["payload"]["starts_on"] == tomorrow.isoformat()
         assert row["payload"]["weeks"] == 4
 
+    async def _window_env(self, env: Env, monkeypatch: pytest.MonkeyPatch) -> tuple[date, Any]:
+        """Brand in Kiritimati, clock at 12:00 UTC: local today is the UTC day + 1."""
+        await env.ready("Pacific/Kiritimati")
+        utc_today = datetime.now(UTC).date()
+        monkeypatch.setattr(cal(), "now", lambda: datetime.combine(utc_today, time(12), UTC))
+        return utc_today + timedelta(days=1), get_zonefile_instance().get("Pacific/Kiritimati")
+
+    async def test_fr_d3_default_window_is_tomorrow_through_tomorrow_plus_27(
+        self, env: Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        today, tz = await self._window_env(env, monkeypatch)
+        tomorrow = today + timedelta(days=1)
+        ids = await self._insert_window_slots(env, tomorrow, tz, today)
+        r = await env.req("GET", "/calendar")
+        assert r.status_code == 200, r.text
+        assert [s["id"] for s in r.json()["slots"]] == [ids["tomorrow"], ids["last"]]
+
+    async def _insert_window_slots(
+        self, env: Env, tomorrow: date, tz: Any, today: date
+    ) -> dict[str, str]:
+        def local(day: date, hour: int) -> datetime:
+            return datetime.combine(day, time(hour), tz).astimezone(UTC)
+
+        spec = {
+            "today": local(today, 12),
+            "tomorrow": local(tomorrow, 0),
+            "last": local(tomorrow + timedelta(days=27), 23),
+            "after": local(tomorrow + timedelta(days=28), 0),
+        }
+        slot_cls = importlib.import_module("app.domain.calendar").CalendarSlot
+        made = {
+            k: slot_cls(
+                workspace_id=env.c.workspace_id,
+                brand_id=env.brand_id,
+                platform="instagram",
+                starts_at=at,
+                pillar=k,
+                format="image",
+                idea=f"{k} idea",
+                why_now=k,
+                cites_kind="season",
+                cites_label="winter",
+            )
+            for k, at in spec.items()
+        }
+        async with AsyncSession(env.c.engine, expire_on_commit=False) as s:
+            s.add_all(made.values())
+            await s.commit()
+            return {k: str(v.id) for k, v in made.items()}
+
+    async def test_fr_d3_default_window_matches_default_generation(
+        self, env: Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        today, tz = await self._window_env(env, monkeypatch)
+        tomorrow = today + timedelta(days=1)
+        six = [{"name": f"P{i}", "angles": ["a"]} for i in range(6)]
+        daily = {"per_week": 7, "auto": True, "days": [], "time": "18:00"}
+        await env.save_strategy(pillars=six, cadence={"instagram": daily})
+        r = await env.generate()
+        assert r.status_code == 202, r.text
+        job_id = uuid.UUID(r.json()["job_id"])
+        registry, _ = registry_for(env.c.engine)
+        await env.run(registry)
+        got = (await env.req("GET", "/calendar")).json()["slots"]
+        assert len(got) == 28
+        days = [datetime.fromisoformat(s["starts_at"]).astimezone(tz).date() for s in got]
+        assert days[0] == tomorrow
+        assert days[-1] == tomorrow + timedelta(days=27)
+        assert len(got) == (await job_row(env.c.engine, job_id))["result"]["slots"]
+        ids = {s["id"] for s in got}
+        explicit = await env.req("GET", f"/calendar?from={tomorrow}&to={tomorrow + timedelta(28)}")
+        assert {s["id"] for s in explicit.json()["slots"]} == ids
+        stored = await rows(
+            env.c.engine, "SELECT id FROM calendar_slots WHERE brand_id = :b", b=env.brand_id
+        )
+        assert {str(x["id"]) for x in stored} == ids
+
+    async def test_fr_d3_default_window_lone_bounds(
+        self, env: Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        today, tz = await self._window_env(env, monkeypatch)
+        tomorrow = today + timedelta(days=1)
+        ids = await self._insert_window_slots(env, tomorrow, tz, today)
+
+        async def get(query: str) -> httpx.Response:
+            return await env.req("GET", f"/calendar?{query}")
+
+        def day(n: int) -> date:
+            return tomorrow + timedelta(days=n)
+
+        r = await get(f"from={today}")
+        assert r.status_code == 200, r.text
+        assert [s["id"] for s in r.json()["slots"]] == [
+            ids["today"],
+            ids["tomorrow"],
+            ids["last"],
+        ]
+        r = await get(f"from={day(27)}")
+        assert [s["id"] for s in r.json()["slots"]] == [ids["last"]]
+        r = await get(f"from={day(28)}")
+        assert r.status_code == 422
+        assert r.json()["error"]["code"] == "invalid_range"
+        assert (await get(f"from={day(-64)}")).status_code == 200
+        r = await get(f"from={day(-65)}")
+        assert r.status_code == 422
+        assert r.json()["error"]["code"] == "invalid_range"
+        r = await get(f"to={day(1)}")
+        assert r.status_code == 200, r.text
+        assert [s["id"] for s in r.json()["slots"]] == [ids["tomorrow"]]
+        r = await get(f"to={tomorrow}")
+        assert r.status_code == 422
+        assert r.json()["error"]["code"] == "invalid_range"
+
     async def test_fr_d3_9_no_strategy_is_409(self, env: Env) -> None:
         await seed(env.c, env.brand_id, profile())
         r = await env.generate()

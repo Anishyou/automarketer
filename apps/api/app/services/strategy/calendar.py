@@ -454,7 +454,11 @@ async def list_slots(
     from_: date | None,
     to: date | None,
 ) -> tuple[str, list[CalendarSlot]]:
-    """The brand's time zone and its slots from local midnight `from_` to local midnight `to`."""
+    """The brand's time zone and its slots from local midnight `from_` to local midnight `to`.
+
+    By default the window is tomorrow through tomorrow + 27 in the brand zone, the
+    default generation window (the window a default generate requested now would plan).
+    """
     timezone = (
         await db.execute(
             select(Brand.timezone).where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
@@ -462,7 +466,8 @@ async def list_slots(
     ).scalar_one()
     tz = zone(timezone)
     today = now().astimezone(tz).date()
-    start, end = from_ or today, to or today + timedelta(days=28)
+    tomorrow = today + timedelta(days=1)
+    start, end = from_ or tomorrow, to or tomorrow + timedelta(days=28)
     # Comparisons and a difference only, so far dates cannot overflow.
     if not (EARLIEST <= start < end <= today + MAX_AHEAD and (end - start).days <= 92):
         raise AppError(
