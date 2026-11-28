@@ -677,3 +677,21 @@ describe("FR-N2 AI image badge", () => {
     ).toBeNull();
   });
 });
+
+describe("FR-D4 empty why now", () => {
+  test("ac19_a_post_with_no_why_now_shows_no_why_this_slot_row", async () => {
+    withQueue([post("p1", { why_now: "" })]);
+    await mount();
+    await ready();
+    expect(screen.getByText("Goes out")).toBeVisible();
+    expect(screen.queryByText("Why this slot")).toBeNull();
+  });
+
+  test("ac19_a_post_with_a_why_now_still_shows_it", async () => {
+    withQueue([post("p1")]);
+    await mount();
+    await ready();
+    expect(screen.getByText("Why this slot")).toBeVisible();
+    expect(screen.getByText("Why p1")).toBeVisible();
+  });
+});

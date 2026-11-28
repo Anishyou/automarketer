@@ -90,4 +90,20 @@ describe("FR-M1 strategy mapping", () => {
       pillar: "Menu",
     });
   });
+
+  test("fr_d4_ac13_to_slot_maps_the_post_id", () => {
+    const base = {
+      id: "s1",
+      platform: "instagram",
+      starts_at: "2026-10-26T18:00:00Z",
+      pillar: "Menu",
+      format: "image",
+      idea: "Idea",
+      why_now: "",
+      cites: { kind: "season", label: "autumn" },
+    };
+    expect(toSlot({ ...base, post_id: "post-1" })).toMatchObject({ id: "s1", postId: "post-1" });
+    expect(toSlot({ ...base, post_id: null }).postId ?? null).toBeNull();
+    expect(toSlot({ ...base, post_id: null })).toMatchObject({ whyNow: "" });
+  });
 });
