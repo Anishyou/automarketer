@@ -322,3 +322,54 @@ describe("FR-M5 shell with API data", () => {
     );
   });
 });
+
+describe("FR-M1 shell current brand", () => {
+  type Seen = { brand?: { id: string }; loading: boolean };
+  const A = { id: "a1", workspaceId: "w1", name: "Nori Kitchen", vertical: "restaurant" };
+  const B = { id: "b1", workspaceId: "w1", name: "Pulse Club", vertical: "nightlife" };
+  const props = {
+    user: { email: "ada@example.com", role: "owner" },
+    workspaces: [{ id: "w1", name: "Ada workspace" }],
+    basePath: "",
+  };
+  const seen: { now?: Seen } = {};
+
+  async function mountSeen(pathname: string, extra: Record<string, unknown>) {
+    nav.pathname = pathname;
+    const mod = (await import("@/components/shell/app-shell")) as unknown as {
+      AppShell: ComponentType<Record<string, unknown>>;
+      useShellBrand: () => Seen;
+    };
+    const Probe = () => {
+      seen.now = mod.useShellBrand();
+      return null;
+    };
+    const tree = (path: string, more: Record<string, unknown>) => {
+      nav.pathname = path;
+      return createElement(mod.AppShell, { ...props, ...more }, createElement(Probe));
+    };
+    const view = render(tree(pathname, extra));
+    return { view, tree };
+  }
+
+  test("ac12_the_shell_brand_is_the_first_and_the_loading_flag_follows_the_prop", async () => {
+    await mountSeen("/settings", { brands: [A, B] });
+    expect(seen.now).toEqual({ brand: expect.objectContaining({ id: "a1" }), loading: false });
+    cleanup();
+    await mountSeen("/settings", { brands: [], brandsLoading: true });
+    expect(seen.now).toEqual({ brand: undefined, loading: true });
+  });
+
+  test("ac12_a_listed_brand_in_the_url_is_remembered_after_leaving_its_routes", async () => {
+    const { view, tree } = await mountSeen("/brands/b1/calendar", { brands: [A, B] });
+    expect(seen.now?.brand?.id).toBe("b1");
+    view.rerender(tree("/settings", { brands: [A, B] }));
+    expect(seen.now?.brand?.id).toBe("b1");
+  });
+
+  test("ac12_an_unlisted_brand_in_the_url_is_not_remembered", async () => {
+    const { view, tree } = await mountSeen("/brands/zzz/calendar", { brands: [A, B] });
+    view.rerender(tree("/settings", { brands: [A, B] }));
+    expect(seen.now?.brand?.id).toBe("a1");
+  });
+});

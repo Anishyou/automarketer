@@ -1,6 +1,16 @@
+/* eslint-disable @typescript-eslint/ban-ts-comment */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { createElement, type ComponentType } from "react";
+import { describe, expect, test, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/settings",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), back: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  useParams: () => ({}),
+}));
 
 const root = join(__dirname, "..");
 const walk = (dir: string): string[] =>
@@ -114,5 +124,101 @@ describe("FR-M5 real screens use no fixtures (brand list)", () => {
     const real = dirOf("app/(app)/brands").filter((f) => !f.includes("[id]"));
     expect(prototype.some((f) => uses(readFileSync(f, "utf8")))).toBe(true);
     expect(real.some((f) => uses(readFileSync(f, "utf8")))).toBe(true);
+  });
+});
+
+describe("FR-M1 shared post, settings and analytics screens (section list)", () => {
+  const read = (f: string) => readFileSync(join(root, f), "utf8");
+  const sharedImport =
+    /import\s*\{[^}]*SectionList[^}]*\}\s*from\s*["']@\/components\/settings\/section["']/;
+
+  test("ac13_the_section_list_is_shared_by_the_prototype_frame_and_the_real_index", () => {
+    expect(read("components/settings/section.tsx")).toMatch(
+      /export\s+(function|const)\s+SectionList/,
+    );
+    const frame = read("app/prototype/(app)/settings/settings-frame.tsx");
+    expect(frame).toMatch(sharedImport);
+    expect(frame).not.toContain('aria-label="Settings"');
+    expect(read("app/(app)/settings/settings-index.tsx")).toMatch(sharedImport);
+  });
+
+  test("ac13_the_real_index_nav_has_no_lg_classes", async () => {
+    window.matchMedia = ((q: string) => ({
+      matches: false,
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+    const { AppShell } = (await import("@/components/shell/app-shell")) as unknown as {
+      AppShell: ComponentType<Record<string, unknown>>;
+    };
+    // A glob, so the import is only resolved once the module this job builds exists.
+    // @ts-ignore import.meta.glob is vite's
+    const pages = import.meta.glob("./(app)/settings/page.tsx") as Record<
+      string,
+      () => Promise<{ default: ComponentType }>
+    >;
+    const page = await pages["./(app)/settings/page.tsx"]();
+    render(
+      createElement(
+        AppShell,
+        {
+          user: { email: "ada@example.com", role: "owner" },
+          workspaces: [{ id: "w1", name: "Ada workspace" }],
+          brands: [{ id: "a1", workspaceId: "w1", name: "Nori Kitchen", vertical: "restaurant" }],
+          basePath: "",
+        },
+        createElement(page.default),
+      ),
+    );
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    expect(within(nav).getAllByRole("link")).toHaveLength(1);
+    const tokens = [nav, ...nav.querySelectorAll("*")].flatMap((e) => [...e.classList]);
+    expect(tokens.length).toBeGreaterThan(0);
+    expect(tokens.filter((t) => t.startsWith("lg:"))).toEqual([]);
+    cleanup();
+  });
+});
+
+describe("FR-M1 docs name the real Accounts step and the settings index", () => {
+  const squash = (f: string) => readFileSync(join(root, "../..", f), "utf8").replace(/\s+/g, " ");
+
+  test("ac16_design_md_describes_the_accounts_step_and_the_settings_index", () => {
+    const design = squash("docs/DESIGN.md");
+    expect(design).not.toContain("Accounts is not available yet");
+    const start = design.indexOf("`/onboarding` (`app/(public)/onboarding/`");
+    expect(start).toBeGreaterThan(-1);
+    const end = design.indexOf(" - `/", start + 1);
+    const paragraph = design.slice(start, end > start ? end : undefined);
+    for (const text of [
+      "partner",
+      "Couldn't open our partner's window",
+      "{Platform} connected",
+      "{Platform} isn't connected",
+      "Couldn't load social accounts",
+      "Reconnect",
+      "Disconnected",
+      "no Disconnect",
+      "Continue",
+      "Skip for now",
+    ])
+      expect(paragraph, text).toContain(text);
+    expect(design).toContain("Real app (`/settings`)");
+    expect(design).not.toContain("no section list");
+  });
+
+  test("ac16_claude_md_lists_the_index_the_client_and_the_accounts_step", () => {
+    const claude = squash("CLAUDE.md");
+    expect(claude).toContain("`lib/api/social-accounts.ts`");
+    expect(claude).toMatch(/`(apps\/web\/)?app\/\(app\)\/settings\/`/);
+    expect(claude).toMatch(/Accounts step.{0,300}connect.{0,200}sync/);
   });
 });

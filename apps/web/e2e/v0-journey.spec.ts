@@ -124,6 +124,11 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
       await expect(
         page.getByRole("heading", { level: 1, name: "Connect your accounts" }),
       ).toBeVisible();
+      await test.step("FR-H8 the Accounts step lists Facebook to connect", async () => {
+        const rows = page.locator('[data-toasts="top"]');
+        await expect(rows.getByRole("button", { name: "Connect Facebook" })).toBeVisible();
+        await expect(page.getByText("Not available yet")).toHaveCount(0);
+      });
       await page.getByRole("button", { name: "Skip for now" }).click();
     });
 
