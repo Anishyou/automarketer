@@ -63,6 +63,21 @@ def _decode(data: bytes, size: tuple[int, int]) -> Image.Image:
         raise _invalid() from None
 
 
+def check_image(data: bytes) -> None:
+    """Raises the ProviderError render would raise for this scene or logo image."""
+    _decode(data, (64, 64))
+
+
+def check_font(data: bytes) -> None:
+    """Raises invalid_font for a font render could not load."""
+    if len(data) > MAX_INPUT_BYTES:
+        raise ProviderError("invalid_font", retryable=False)
+    try:
+        load_font(data, 12)
+    except Exception:
+        raise ProviderError("invalid_font", retryable=False) from None
+
+
 def _layer(
     size: tuple[int, int],
     blocks: list[tuple[str | Image.Image, float]],
@@ -119,12 +134,7 @@ def _prepare(spec: SlideshowSpec, root: Path) -> list[str]:
     """Writes every input PNG into root and returns ffmpeg's arguments (without the binary)."""
     size = w, h = SIZES[spec.aspect]
     if spec.font is not None:
-        if len(spec.font) > MAX_INPUT_BYTES:
-            raise _invalid()
-        try:
-            load_font(spec.font, 12)
-        except Exception:
-            raise _invalid() from None
+        check_font(spec.font)
     inputs: list[Path] = []
 
     def add(im: Image.Image, name: str) -> int:

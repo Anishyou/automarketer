@@ -3,10 +3,12 @@ AggregatorPublisher over the FakeAggregator. The publishing rig is imported by n
 test_publishing (never its Test* classes), so its autouse `isolate` applies here too."""
 
 import importlib
+import io
 import json
 import os
 import socket
 import uuid
+import zipfile
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,6 +19,7 @@ import httpx
 import pytest
 import structlog
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings import Settings
 from tests.api.test_storage_route import request_target
@@ -25,14 +28,17 @@ from tests.helpers import job_row, sql
 from tests.integration import test_publishing, test_social_accounts
 from tests.integration.test_publishing import (
     IN_DOUBT_IG,
+    PAST,
     Api,
     Rig,
     attempts_of,
     claimed,
+    counts,
     export_publisher,
     make_due,
     post_row,
     requeue_now,
+    set_variant,
     sha,
     short_links,
 )
@@ -673,3 +679,70 @@ class TestNFR_S6:
         )
         assert repr(blob) not in repr(spec)
         assert "aggregator_profile_key" not in repr(spec)
+
+
+MP4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2" + b"slideshow-payload"
+
+
+async def video_post(r: Rig, platform: str) -> Any:
+    """A due, approved post of one platform whose visual is a rendered video (job 046)."""
+    s = await r.seed(starts_in=PAST, platforms=(platform,), asset=False)
+    asset = mod("app.domain.assets").Asset(
+        workspace_id=r.c.workspace_id,
+        brand_id=s.brand_id,
+        variant="original",
+        type="video",
+        source="owner",
+        name="slideshow.mp4",
+        ext="mp4",
+        size_bytes=len(MP4),
+        width=1080,
+        height=1920,
+        provider="video_render",
+        model="slideshow",
+        prompt_used="[]",
+    )
+    async with AsyncSession(r.engine, expire_on_commit=False) as session:
+        session.add(asset)
+        await session.commit()
+    key = mod("app.providers.storage.keys").asset_key(r.c.workspace_id, s.brand_id, asset.id, "mp4")
+    await r.storage.put(key, MP4)
+    await set_variant(r.engine, s.variants[platform], asset_id=asset.id, visual_source="owner")
+    assert await r.tick() == counts(scheduled=1, claimed=1)
+    return s
+
+
+class TestFR_E2_Video:
+    # AC 22 (job 046): a rendered video publishes through MEDIA_RULES or exports
+    async def test_fr_e2_22_instagram_publishes_the_video_through_the_aggregator(
+        self, committed: Committed, api: tuple[Api, Any]
+    ) -> None:
+        client, store = api
+        r = Rig(committed, store)
+        a = Agg(r)
+        s = await video_post(r, "instagram")
+        await a.link(s.brand_id)
+        await r.run_once()
+        assert (await post_row(r.engine, s.post_id))["status"] == "published"
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["via_aggregator"]) == ("succeeded", True)
+        assert attempt["export_key"] is None
+        [request] = a.sent()
+        [media_url] = json.loads(request.content)["mediaUrls"]
+        assert urlsplit(media_url).path.endswith(".mp4")
+        got = await client.client.get(request_target(media_url))
+        assert (got.status_code, got.content) == (200, MP4)
+
+    async def test_fr_e2_22_gbp_exports_the_video(self, committed: Committed, storage: Any) -> None:
+        r = Rig(committed, storage)
+        a = Agg(r)
+        s = await video_post(r, "gbp")
+        await a.link(s.brand_id)
+        await r.run_once()
+        assert (await post_row(r.engine, s.post_id))["status"] == "exported"
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["via_aggregator"]) == ("succeeded", False)
+        assert attempt["export_key"] is not None
+        archive = zipfile.ZipFile(io.BytesIO(await storage.get(attempt["export_key"])))
+        assert archive.read("media.mp4") == MP4
+        assert a.sent() == []

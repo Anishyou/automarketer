@@ -1,4 +1,5 @@
 import asyncio
+import importlib
 import io
 import struct
 import zlib
@@ -8,11 +9,14 @@ import pytest
 from PIL import Image
 from pydantic import ValidationError
 
+from app.core.settings import Settings
 from app.providers.text.base import ProviderError
 from app.providers.video.base import RenderControl, SlideshowSpec
 from app.providers.video.fake import FakeVideoProvider
 from app.providers.video.ffmpeg import FfmpegSlideshowProvider
+from app.services import asset_media
 from app.workers.queue import JobContext
+from tests.helpers import real_settings
 
 
 def png(color: str = "red", size: tuple[int, int] = (64, 64)) -> bytes:
@@ -153,7 +157,9 @@ async def test_fr_f1_bad_font_is_invalid_image(monkeypatch: pytest.MonkeyPatch) 
     s = spec(scenes=[scene(2.0, "hello")], font=b"not a font")
     with pytest.raises(ProviderError) as e:
         await FfmpegSlideshowProvider(ffmpeg="ffmpeg", ffprobe="ffprobe").render(s, Control())
-    assert e.value.code == "invalid_image"
+    # Job 046: _prepare checks the font through check_font, which says invalid_font.
+    assert e.value.code in ("invalid_image", "invalid_font")
+    assert not e.value.retryable
 
 
 def test_fr_f8_job_context_satisfies_render_control() -> None:
@@ -162,3 +168,34 @@ def test_fr_f8_job_context_satisfies_render_control() -> None:
         return ctx
 
     assert callable(accept)
+
+
+def test_fr_f1_25_build_video_picks_the_provider() -> None:
+    build_video = importlib.import_module("app.providers.video").build_video
+    assert isinstance(build_video(Settings(_env_file=None)), FakeVideoProvider)
+    assert isinstance(build_video(real_settings()), FfmpegSlideshowProvider)
+
+
+async def test_fr_f1_25_the_fake_output_is_an_mp4_the_asset_sniff_reads() -> None:
+    out = await FakeVideoProvider().render(spec(), Control())
+    assert out.data.startswith(b"\x00\x00\x00\x18ftypisom")
+    assert asset_media.sniff(out.data) == ("video", "mp4")
+
+
+def test_fr_f1_25_check_image_refuses_what_the_renderer_refuses() -> None:
+    ffmpeg = importlib.import_module("app.providers.video.ffmpeg")
+    ffmpeg.check_image(png())  # a normal photo passes
+    with pytest.raises(ProviderError) as e:
+        ffmpeg.check_image(_png_header(7000, 6500))  # 45.5 M pixels
+    assert (e.value.code, e.value.retryable) == ("invalid_image", False)
+    with pytest.raises(ProviderError) as e:
+        ffmpeg.check_image(b"not an image")
+    assert e.value.code == "invalid_image"
+
+
+def test_fr_f1_25_check_font_refuses_garbage_and_oversized_fonts() -> None:
+    ffmpeg = importlib.import_module("app.providers.video.ffmpeg")
+    for bad in (b"\x00\x01\x00\x00" + b"garbage" * 20, b"x" * (ffmpeg.MAX_INPUT_BYTES + 1)):
+        with pytest.raises(ProviderError) as e:
+            ffmpeg.check_font(bad)
+        assert (e.value.code, e.value.retryable) == ("invalid_font", False)

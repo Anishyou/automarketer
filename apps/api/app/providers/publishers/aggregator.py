@@ -35,11 +35,12 @@ class MediaRule:
     ratio: tuple[float, float] | None = None  # width / height, inclusive
     min_side: int | None = None  # px, both sides
     max_bytes: int | None = None
+    video_max_bytes: int | None = None  # an MP4's limit; None: no video through the aggregator
 
 
 MEDIA_RULES: dict[str, MediaRule] = {
-    "instagram": MediaRule(ratio=(0.8, 1.91), max_bytes=8 * MiB),
-    "facebook": MediaRule(),
+    "instagram": MediaRule(ratio=(0.8, 1.91), max_bytes=8 * MiB, video_max_bytes=300 * MiB),
+    "facebook": MediaRule(video_max_bytes=1024 * MiB),
     "gbp": MediaRule(min_side=250, max_bytes=5 * MiB),
 }
 
@@ -64,6 +65,10 @@ def broken_rule(platform: str, media: Media | None) -> str | None:
     if media is None:
         return None
     rule = MEDIA_RULES[platform]
+    if media.content_type == "video/mp4":  # the ratio and side rules are for images
+        if rule.video_max_bytes is None:
+            return "content_type"
+        return "max_bytes" if (media.size_bytes or 0) > rule.video_max_bytes else None
     if media.content_type not in IMAGE_TYPES:
         return "content_type"
     w, h = media.width, media.height

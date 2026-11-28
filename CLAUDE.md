@@ -109,7 +109,8 @@ make build       # docker build api + next build
 - Call LLMs only through `ProviderRegistry.structured()` (this is the `TextProvider.structured()`
   FR-B4 refers to); it records a `UsageRecord` per call; add a model to `PRICES` before using it.
 - Caps (FR-L3): charge them only through `quotas.charge(engine, workspace_id, kind, limit)`; a job
-  that raises `quota_exceeded` goes `dead` without a retry. A job that renders a video calls
+  that raises `quota_exceeded` goes `dead` without a retry, except `video_render`, which falls back to
+  one photo (outcome `fallback`, code `quota_exceeded`) and ends `succeeded`. A job that renders a video calls
   `quotas.charge(engine, workspace_id, "renders", get_settings().cap_renders_per_day)` before
   `VideoProvider.render`.
 - Logging: `log.info("event_name", key=value)` (structlog); never log secrets or payloads.
@@ -215,7 +216,23 @@ make build       # docker build api + next build
 - `apps/api/app/providers/text/` — `TextProvider`, `ProviderError` (base), `FakeTextProvider` and its `CANNED` outputs (fake), `OpenAITextProvider` (openai)
 - `apps/api/app/providers/video/` — `VideoProvider`, `SlideshowSpec`, `RenderedVideo`, `RenderControl` (base),
   `FakeVideoProvider` (fake), `FfmpegSlideshowProvider` (ffmpeg); ffmpeg comes from `imageio-ffmpeg`, ffprobe from
-  PATH, so the end-to-end render tests in `tests/integration/test_video_ffmpeg.py` skip when ffprobe is absent
+  PATH, so the end-to-end render tests in `tests/integration/test_video_ffmpeg.py` skip when ffprobe is absent;
+  `build_video(settings)`; `ffmpeg.check_image`/`check_font` raise what a render would for an image or a font
+- Video render (FR-E2, FR-F1, FR-F2, FR-F8): service `app/services/video_render.py`, the `video_render` job in
+  `app/workers/handlers/video_render.py` (payload `{post_id, version, avoid}`, `max_attempts`
+  `post_generation.RENDER_ATTEMPTS` (3), queued by `post_generation.enqueue_render`, which sets `pending_job_id`). A
+  video post waits in `generating` on its interim photo; the job skips unless the post is still `generating` at its
+  version with this job as `pending_job_id`, reuses its own earlier video by name (`slideshow-{post_id}-v{version}.mp4`), else takes 3 to 5 real photos
+  (the interim first; row, storage, `ffmpeg.check_image` and moderation checks), the brand name, `@handle`, newest
+  logo (moderated too) and ttf/otf font as text layers, `VIDEO_ASPECT` per platform, charges `renders` and renders with the
+  `JobContext` as `RenderControl` (progress, cancel), stores it with `assets.create_rendered` (marker
+  `RENDER_PROVIDER`/`RENDER_MODEL` in `provider`/`model`, `prompt_used` holding the scene ids as JSON; read with
+  `assets.is_rendered`/`scene_ids`), runs `check_variant` (no image bytes for a rendered video) and attaches it,
+  moving the post to `needs_review` without an event. Fallback codes (outcome `fallback`, the interim photo stays):
+  `too_few_photos`, `moderation_unavailable`, `quota_exceeded`, `request_limit` (the gate hit the requests cap),
+  `cancelled` (also a cancel during an error), `photo_deleted`, `render_failed`, `output_invalid`, logged as
+  `video_render_fallback`. `assets.soft_delete` of a photo also deletes the rendered videos made from it. MEDIA_RULES `video_max_bytes` (Instagram 300 MiB, Facebook 1024 MiB, GBP None, so
+  exported) lets an MP4 through the aggregator; the digest shows a video as a note, never an `<img>`
 - `apps/api/app/services/overlay.py` — overlay/branding step (FR-E4): `compose`/`render` (CPU-bound, run in a
   thread) an `OverlaySpec` onto a base image with the `band`, `caption` or `corner` template inside the
   placement's `SAFE_ZONES` box; text is laid out by `app/core/text_layout.py` (`load_font`, `wrap`, `text_image`,
@@ -288,8 +305,10 @@ make build       # docker build api + next build
   writes posts; turning it off cancels the queued keyed jobs) in `app/domain/accounts.py`, set by
   `PATCH /v1/workspaces/{workspace_id}`; service `app/services/post_generation.py` (`PLATFORM_RULES` per platform:
   caption limit, hashtag counts, link, first comment, image aspect; `compose` builds the caption; `post_copy_model`
-  caps every field so the worst case fits; `plan_visual` picks real photo / AI image / none; owner, uploaded, then
-  crawled photos, least used first; the gate's flags plus `no_visual` are stored, then `platform_validation`:
+  caps every field so the worst case fits; `plan_visual` picks real photo / AI image / none; `_real_photos`: owner,
+  uploaded, then crawled photos, least used first (by variants and live rendered videos); a `video` slot with plan
+  real and `MIN_SCENES` (3) photos is a video plan: the first photo is the interim visual, the post is written in
+  `generating` and waits for its `video_render` job; the gate's flags plus `no_visual` are stored, then `platform_validation`:
   `check_variant` runs `Publisher.validate` on the spec a new attempt would send, its media and route from
   `publishing.route_for` and its text, first comment and link from `links.as_sent`, reading and validating before
   the gate and writing nothing); the `post_generation` job
@@ -314,7 +333,8 @@ make build       # docker build api + next build
   (block flags or a gone visual → 409 `post_blocked`), `/reject` (queues `post_regeneration`), `PATCH /v1/posts/{post_id}`
   (edited variants get the `recheck_pending` block flag and a `review_check` job), `/undo` (10 minutes), `/retry`
   (also re-checks a variant holding `moderation_failed` or `platform_validation`: reset to `recheck_pending`, a new
-  `review_check`). Jobs `app/workers/handlers/review_check.py` and `post_regeneration.py` (payload
+  `review_check`). `/retry` on a `generating` post re-queues its `video_render` job. Jobs
+  `app/workers/handlers/review_check.py` and `post_regeneration.py` (payload
   `{post_id, version}`; another version skips); both run the gate and `Publisher.validate` through
   `post_generation.check_variant`, and regeneration reuses `post_generation.draft`. The three handlers
   (`post_generation`, `review_check`, `post_regeneration`) take an optional `publishers` mapping, built with

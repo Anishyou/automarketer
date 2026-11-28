@@ -806,3 +806,43 @@ class TestFR_H8:
         assert [e for e in logs if e["event"] == "aggregator_media_export"] == []
         exported = await p.publish(self.spec(box, linked=False, route_fixed=True, media=m), "k:1")
         assert exported.export_key is not None
+
+
+def rules() -> Any:
+    return mod("app.providers.publishers.aggregator")
+
+
+class TestFR_E2_VideoMedia:
+    """FR-E2, job 046: MEDIA_RULES lets an MP4 through the aggregator by `video_max_bytes`."""
+
+    @staticmethod
+    def video(content_type: str = "video/mp4", size: int = 1000) -> Any:
+        ext = "mov" if content_type == "video/quicktime" else "mp4"
+        key = storage_mod("keys").asset_key(WS_ID, BRAND_ID, ASSET_ID, ext)
+        media = mod("app.providers.publishers.base").Media
+        return media(key, content_type, ext, 1080, 1920, size)
+
+    @pytest.mark.parametrize("platform", ["instagram", "facebook"])
+    def test_fr_e2_21_an_mp4_fits_instagram_and_facebook(self, platform: str) -> None:
+        assert rules().broken_rule(platform, self.video()) is None
+
+    def test_fr_e2_21_gbp_takes_no_video(self) -> None:
+        assert rules().broken_rule("gbp", self.video()) == "content_type"
+        assert rules().MEDIA_RULES["gbp"].video_max_bytes is None
+
+    @pytest.mark.parametrize(("platform", "mib"), [("instagram", 300), ("facebook", 1024)])
+    def test_fr_e2_21_the_video_size_limit_is_inclusive(self, platform: str, mib: int) -> None:
+        assert rules().MEDIA_RULES[platform].video_max_bytes == mib * MiB
+        assert rules().broken_rule(platform, self.video(size=mib * MiB)) is None
+        assert rules().broken_rule(platform, self.video(size=mib * MiB + 1)) == "max_bytes"
+
+    @pytest.mark.parametrize("platform", ["instagram", "facebook", "gbp"])
+    def test_fr_e2_21_other_video_types_stay_content_type(self, platform: str) -> None:
+        assert rules().broken_rule(platform, self.video("video/quicktime")) == "content_type"
+
+    def test_fr_e2_21_the_image_rules_still_apply_to_images(self) -> None:
+        media = mod("app.providers.publishers.base").Media
+        key = storage_mod("keys").asset_key(WS_ID, BRAND_ID, ASSET_ID, "png")
+        tall = media(key, "image/png", "png", 1080, 1920, 1000)
+        assert rules().broken_rule("instagram", tall) == "ratio"
+        assert rules().broken_rule("instagram", None) is None

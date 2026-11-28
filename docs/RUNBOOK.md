@@ -110,14 +110,32 @@ resets at 00:00 UTC. There is no unlimited value.
   Jobs that find their work already done are not charged. A charge is never refunded.
 - `CAP_REQUESTS_PER_DAY`: every text call (the retry after invalid output and the fallback call
   each count) and every image call. Content moderation is free and not counted.
-- `CAP_RENDERS_PER_DAY` is defined but not enforced until a render job calls
-  `quotas.charge(..., "renders", ...)`.
+- `CAP_RENDERS_PER_DAY`: every `video_render` attempt that reaches the render, just before it
+  starts. A job that skips, reuses the video an earlier attempt stored or falls back before the
+  render is not charged; a retried attempt is charged again, so one video can use up to 3.
 
 A job over a cap fails at once without a retry: it ends `dead`, and `GET /v1/jobs/{job_id}` shows
 `error.code` `quota_exceeded` (HTTP 429 in the error envelope) with the limit in the message. The
-worker logs `job_dead` with `error_code=quota_exceeded`. Recover after the reset with the normal
-routes: retry a rejected post, retry a recheck, or generate the slot again. To raise a cap, change
-the env variable and restart the API and the workers.
+worker logs `job_dead` with `error_code=quota_exceeded`. The exception is `video_render`: over the
+renders cap it falls back to the post's one photo (outcome `fallback`, code `quota_exceeded`) and
+the job ends `succeeded`, not `dead`. Recover after the reset with the normal routes: retry a
+rejected post, retry a recheck, or generate the slot again. To raise a cap, change the env
+variable and restart the API and the workers.
+
+Slideshow videos (FR-F1): a video slot with at least 3 real photos is written in `generating` and
+waits for its `video_render` job, which renders the video and moves the post to `needs_review`.
+A render that can't be made falls back to the interim photo (outcome `fallback`, job `succeeded`)
+and logs `video_render_fallback` with `code` (`too_few_photos`, `moderation_unavailable`,
+`quota_exceeded`, `request_limit`, `cancelled`, `photo_deleted`, `render_failed`, `output_invalid`)
+and `error_code` (the provider or app error code, else the exception class).
+`error_code=ffprobe_not_found` means the worker image lacks ffprobe: install it, then reject each
+affected post (a fallen-back post is in `needs_review`, so `/retry` answers `nothing_to_retry`); its
+rewrite is planned as a video again. Deleting a photo also deletes the rendered videos made from
+it, so their posts are blocked until they are rejected and rewritten.
+
+A post stuck in `generating` (its `video_render` job was cancelled while still queued, or ended
+`dead` after a worker crash on its last attempt) is recovered with
+`POST /v1/posts/{post_id}/retry`, which queues a new `video_render` job for its current version.
 
 Automatic post writing (FR-E1): the worker writes posts for every brand's calendar slots in the
 next 8 days (`post_generation.WRITE_AHEAD`) without a click, one `post_generation` job per slot
