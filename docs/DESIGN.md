@@ -385,9 +385,23 @@ provider and viewport once.
   invalid field (or scrolls to the section's error). The form is locked while it saves. Until the
   strategy has loaded the primary is "Skip for now". "Continue" sends `PUT …/strategy` (a failure
   toasts the strategy screen's save failure and stays), then `POST …/calendar/generate` `{}`, and goes on
-  even when that POST fails. Accounts is not available yet: its h1, then Banner "Not available
-  yet" / "We're still building this step. Skip it for now; you can set it up later.", primary
-  "Skip for now". First calendar: while the job runs, "Planning posts" with "{n} %" and a Progress
+  even when that POST fails. Accounts (FR-H8) has the designed h1, lead and rows on the brand's
+  social accounts: each arrival lists them again (`GET …/social-accounts`, Skeleton rows in an
+  `aria-busy` block only while there are none) and then checks with the partner once (`POST
+  …/sync`). The rows are the platforms the saved strategy posts to, in the API's order, or all of
+  them when it names none the partner supports: "Not connected" with secondary "Connect", the
+  handle with Badge "Connected" and no action, or the handle with Badge danger "Disconnected" and
+  primary "Reconnect" ("Connect {Platform}" / "Reconnect {Platform}", the short name); there is no
+  Disconnect (unlinking happens on the partner's page). Connect opens our partner's page in a new
+  window at once (a blocked pop-up toasts "Couldn't open our partner's window" / "Allow pop-ups for
+  this site, then try again."), so the wizard keeps everything typed; a failed connect closes the
+  window and toasts the settings page's messages. Coming back to the wizard's tab checks again:
+  "{Platform} connected" (focus on the h1) or "{Platform} isn't connected. Try again, or skip for
+  now." (focus on its button, and the next return checks again). A list that fails shows Banner
+  danger "Couldn't load social accounts" / "Check your connection and try again." with "Try
+  again"; a failed check shows the settings page's partner warning above the rows. Leaving the step
+  drops every late answer. "Continue" needs one listed account Connected; "Skip for now" always
+  goes on. First calendar: while the job runs, "Planning posts" with "{n} %" and a Progress
   "Planning posts"; when it is done, the designed lead, "Times in {zone}." ("UTC" for UTC, else
   the zone's last part, `_` as spaces, and "time") and `CalendarPreview` from tomorrow in the
   brand zone (`GET …/calendar` 28 days); a failed job or POST shows Banner danger "Couldn't plan
@@ -1209,8 +1223,15 @@ warning at 80%, danger at 100%), Notifications (review digest, approval emails p
 webhooks with Send test) and Export and delete (delete needs the workspace name typed; 7-day
 grace with Cancel deletion).
 
+Real app (`/settings`): title "Settings · AutoMarketer", the h1 "Settings" and the phone's section
+list at every width (bordered, descriptions and chevrons shown) with one section, Social accounts /
+"The accounts we post to", linked for the shell's current brand (the switcher's, which keeps the
+brand last opened) or without `?brand=` when there is none; while the brands load, one Skeleton row
+in an `aria-busy` block. The other sections come with V1-23.
+
 Real app (`/settings/social-accounts?brand={id}`): one brand from `?brand=` with its name and mark,
-no section list and no workspace name; without a valid brand it says "Open a brand to see its
+reached from the `/settings` index (the phone's "‹ Settings" back link comes with V1-23) and no
+workspace name; without a valid brand it says "Open a brand to see its
 social accounts." with "Go to brands". Rows come from the API in its order (Connected, Disconnected
 with Reconnect and the problem Banner, Not connected with Connect); Token expiring never shows. The
 page checks with the publishing partner once it loads; when that fails a warning Banner "Couldn't

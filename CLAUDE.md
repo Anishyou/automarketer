@@ -180,7 +180,13 @@ make build       # docker build api + next build
 - `apps/web/app/(app)/settings/social-accounts/` — social accounts for `?brand={id}` (`SocialAccountsSettings` in
   `components/settings/social-accounts-settings.tsx`; `SettingsHeader`/`Rows` in `components/settings/section.tsx`):
   032's `GET …/social-accounts`, one `POST …/sync` per visit (and on a back/forward-cache return), `POST …/connect`
-  with `{"return_to":"settings"}`
+  with `{"return_to":"settings"}`; `lib/api/social-accounts.ts` — the one client for both
+  (`socialAccountsQuery`, `useSocialAccountsSync`: only the latest sync applies, `connectSocialAccount`: the URL or
+  the toast). The onboarding wizard's Accounts step (`useAccounts` in `app/(public)/onboarding/api-onboarding.tsx`)
+  lists and syncs on every arrival; its Connect opens a new window, calls connect and points the window at the partner,
+  and each return to the tab sends one sync until that account is connected; `apps/web/app/(app)/settings/` — the `/settings` index (`settings-index.tsx`: `SectionList` from
+  `components/settings/section.tsx` with Social accounts for the shell's brand, `useShellBrand()` from
+  `components/shell/app-shell.tsx`)
 - `apps/web/app/(app)/brands/[id]/analytics/` — the minimal overview (`AnalyticsScreen` in
   `components/insights/analytics-screen.tsx`): 034's `GET …/analytics/overview` (first without a window; its `to`
   gives the server's today), 032's social accounts for the disconnected Banner, `GET …/posts?status=published|exported
