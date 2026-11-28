@@ -259,9 +259,12 @@ async def edit(
         )
         post.slot.starts_at = moved.astimezone(UTC)
     for variant, values in planned:
+        replaced = await db.get(Asset, variant.asset_id) if "asset_id" in values else None
         for name, value in values.items():
             setattr(variant, name, value)
         variant.review_flags = [RECHECK.model_dump(mode="json")]
+        if replaced is not None and replaced.variant == assets.OVERLAY:
+            await post_generation.discard_video(db, replaced.id)
     _event(db, post, "edit", user_id, diff=diff)
     job = await _settle(db, post)
     await db.commit()
@@ -429,8 +432,8 @@ async def regenerate(
     publishers: Mapping[Platform, Publisher],
 ) -> dict[str, Any]:
     """FR-G3: a new version of a rejected post in place, written with the latest reject's reasons
-    and note; a video draft waits in `generating` for its video_render job. The rendered video it
-    replaces is soft-deleted. An undo or another event first makes it skip."""
+    and note; a video draft waits in `generating` for its video_render job. The rendered video or
+    overlay composite it replaces is soft-deleted. An undo or another event first makes it skip."""
     async with AsyncSession(engine) as db:
         post = await _read(db, workspace_id, post_id)
         if post is None or post.status != "rejected" or post.version != version:
@@ -450,7 +453,10 @@ async def regenerate(
     video = old_asset if old_asset is not None and assets.is_rendered(old_asset) else None
     avoid: list[uuid.UUID] = []
     if "bad_image" in reasons and old_asset is not None:
-        avoid = assets.scene_ids(video) if video is not None else [old_asset.id]
+        # An overlay composite's photo is its parent; any other variant asset is an original.
+        avoid = (
+            assets.scene_ids(video) if video is not None else [old_asset.parent_id or old_asset.id]
+        )
     values = await post_generation.draft(
         engine,
         registry,
@@ -468,6 +474,7 @@ async def regenerate(
         await brand_profile._lock_brand(db, workspace_id, slot.brand_id)
         post = await _read(db, workspace_id, post_id, lock=True)
         if post is None or post.status != "rejected" or post.version != version:
+            await post_generation.discard_overlay(engine, values.asset_id)
             return SKIPPED
         variant = next(v for v in post.variants if v.id == old.id)
         for name, value in values.columns().items():
@@ -478,8 +485,8 @@ async def regenerate(
         if values.as_video:
             post.status = "generating"
             await post_generation.enqueue_render(db, post, avoid)
-        if video is not None:  # superseded by the new version
-            await post_generation.discard_video(db, video.id)
+        if old_asset is not None and (video is not None or old_asset.variant == assets.OVERLAY):
+            await post_generation.discard_video(db, old_asset.id)  # superseded by the new version
         await db.commit()
     log.info("post_regenerated", post_id=str(post_id), version=version + 1)
     return {"outcome": "regenerated", "post_id": str(post_id)}
@@ -640,6 +647,11 @@ async def _variant_values(
             ai_generated=asset.source == "generated",
             visual_reason="Chosen by a reviewer.",
         )
+    elif "text" in values and values["text"] != variant.text and variant.asset_id is not None:
+        current = await db.get(Asset, variant.asset_id)
+        if current is not None and current.variant == assets.OVERLAY:
+            # FR-E4: the composite shows the old hook, so the post goes back to its plain photo.
+            values["asset_id"] = current.parent_id
     length = links.published_length(
         platform, values.get("text", variant.text), values.get("hashtags", variant.hashtags)
     )
