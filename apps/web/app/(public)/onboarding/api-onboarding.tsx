@@ -4,10 +4,12 @@ import * as React from "react";
 import { format } from "date-fns";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { flushSync } from "react-dom";
 import { addDays } from "@/components/brand/calendar-screen";
 import { saveFailed } from "@/components/brand/strategy-screen";
 import {
   OnboardingWizard,
+  type WizardAccounts,
   type WizardAsk,
   type WizardBusiness,
   type WizardCalendar,
@@ -17,14 +19,20 @@ import {
   type WizardStrategy,
 } from "@/components/brand/onboarding-wizard";
 import { photoRequestError, type SentRequest } from "@/components/brand/photo-request-form";
-import type { ProfileFields } from "@/components/brand/types";
+import { platform, type Platform, type ProfileFields } from "@/components/brand/types";
+import { focusHeading } from "@/components/post/post-detail";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiError, isUnauthenticated } from "@/lib/api/client";
 import { jobQuery, useJob } from "@/lib/api/jobs";
 import { toFields, toPatch } from "@/lib/api/profile";
-import { NEXT_4_WEEKS, toSlot, useStrategy } from "@/lib/api/strategy";
+import {
+  connectSocialAccount,
+  socialAccountsQuery,
+  useSocialAccountsSync,
+} from "@/lib/api/social-accounts";
+import { NEXT_4_WEEKS, toSlot, toView, useStrategy } from "@/lib/api/strategy";
 import { upload } from "@/lib/api/upload";
 
 // Crawl failure codes by the failure block they show; any other code is "other".
@@ -145,9 +153,158 @@ function usePlan(brandId: string | null, ready: boolean, zone: string) {
   return { step, first };
 }
 
+const BLOCKED = {
+  variant: "error" as const,
+  title: "Couldn't open our partner's window",
+  description: "Allow pop-ups for this site, then try again.",
+};
+
+// One visit to the Accounts step: everything a late answer checks before it acts.
+type Visit = {
+  alive: boolean;
+  armed: boolean; // a return from the partner's window syncs
+  syncing: boolean; // a return sync is in flight
+  win: Window | null; // the latest partner window this visit opened
+  waiting: boolean; // its connect request has not answered
+  pressed: Platform | null;
+  fresh: boolean; // a return sync started: it cancels the arrival's list request and replaces its sync
+};
+
+const focusAction = (p: Platform) => document.getElementById(`wizard-account-action-${p}`)?.focus();
+
+// One path's Accounts step (FR-H8): each visit lists the brand's accounts again, then syncs once.
+// Connect opens the partner in a new window, so the wizard keeps its state; coming back to this
+// tab syncs until the pressed platform is connected. Leaving the step drops every late answer.
+function useAccounts(brandId: string | null): WizardAccounts {
+  const { show: toast } = useToast();
+  const queryClient = useQueryClient();
+  const list = useQuery({ ...socialAccountsQuery(brandId), enabled: false });
+  const { problem, sync } = useSocialAccountsSync(brandId);
+  const [pending, setPending] = React.useState<Platform | null>(null);
+  const [failed, setFailed] = React.useState(false); // this visit's list request failed
+  const visit = React.useRef<Visit | null>(null);
+
+  // Lists again; answers whether there are rows now.
+  const load = React.useCallback(async () => {
+    if (!brandId) return false;
+    const query = socialAccountsQuery(brandId);
+    try {
+      await queryClient.fetchQuery(query);
+    } catch {}
+    return queryClient.getQueryData(query.queryKey) !== undefined;
+  }, [brandId, queryClient]);
+
+  const onOpen = React.useCallback(() => {
+    const now: Visit = {
+      alive: true,
+      armed: false,
+      syncing: false,
+      win: null,
+      waiting: false,
+      pressed: null,
+      fresh: false,
+    };
+    visit.current = now;
+    setFailed(false);
+    void load().then((rows) => {
+      if (!now.alive) return;
+      setFailed(!rows);
+      if (rows && !now.fresh) void sync();
+    });
+    const back = () => {
+      if (document.visibilityState !== "visible" || !now.armed || now.syncing) return;
+      now.syncing = true;
+      now.fresh = true;
+      const { win, pressed } = now;
+      void sync().then(({ data, stale }) => {
+        // A Connect pressed meanwhile owns the visit now: this answer is about an older window.
+        if (!now.alive || now.win !== win) return;
+        now.syncing = false;
+        if (stale || !pressed) return;
+        const name = platform(pressed).short;
+        const on = data?.items.some(
+          (i) => toView(i.platform) === pressed && i.status === "connected",
+        );
+        if (on) {
+          now.armed = false;
+          toast({ variant: "success", title: `${name} connected` });
+          focusHeading();
+        } else {
+          if (data) toast({ title: `${name} isn't connected. Try again, or skip for now.` });
+          focusAction(pressed);
+        }
+        if (win?.closed) now.armed = false;
+      });
+    };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      now.alive = false;
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+      // A window still waiting for its partner URL would stay blank; one on the partner stays.
+      if (now.waiting) now.win?.close();
+      setPending(null);
+    };
+  }, [load, sync, toast]);
+
+  // The window opens inside the click, before any await, so pop-up blockers allow it.
+  const onConnect = React.useCallback(
+    (p: Platform) => {
+      const now = visit.current;
+      if (!now?.alive || !brandId) return;
+      const win = window.open("", "_blank");
+      if (!win) return toast(BLOCKED);
+      win.opener = null;
+      if (now.win && !now.win.closed) now.win.close();
+      Object.assign(now, { win, waiting: true, armed: false, syncing: false, pressed: p });
+      setPending(p);
+      void connectSocialAccount(brandId).then((answer) => {
+        if (!now.alive || now.win !== win) return;
+        now.waiting = false;
+        // Rendered at once, so the pressed button is enabled again before it gets focus back.
+        flushSync(() => setPending(null));
+        if (!("url" in answer)) {
+          win.close();
+          toast(answer.toast);
+        } else if (!win.closed) {
+          win.location.href = answer.url;
+          now.armed = true;
+          return;
+        } // else closed by the user meanwhile: cancelled
+        focusAction(p);
+      });
+    },
+    [brandId, toast],
+  );
+
+  return {
+    // A Try again keeps "failed" while it runs; a new visit shows Skeletons until its list answers.
+    load: list.data ? "ready" : failed ? "failed" : "loading",
+    items: (list.data?.items ?? []).map((i) => ({
+      platform: toView(i.platform),
+      status: i.status,
+      handle: i.handle,
+    })),
+    problem,
+    pending,
+    onOpen,
+    onConnect,
+    onRetry: async () => {
+      const now = visit.current;
+      const rows = await load();
+      if (!now?.alive) return rows;
+      setFailed(!rows);
+      if (rows) void sync();
+      return rows;
+    },
+    onSyncRetry: async () => (await sync()).ok,
+  };
+}
+
 // The onboarding wizard on the API (FR-M1): POST a brand from the address, poll its crawl job
 // (FR-K2), then the profile it made; set the brand's zone to the browser's (FR-H7); load, save
-// and plan the strategy (FR-D1, FR-D4). Accounts have no API yet.
+// and plan the strategy (FR-D1, FR-D4); connect the brand's social accounts (FR-H8).
 export function ApiOnboarding() {
   const { show: toast } = useToast();
   const queryClient = useQueryClient();
@@ -183,6 +340,8 @@ export function ApiOnboarding() {
   const zoneOf = (brandId: string | null) => (brandId && zones[brandId]) || "UTC";
   const website = usePlan(run?.brandId ?? null, Boolean(fields), zoneOf(run?.brandId ?? null));
   const none = usePlan(manual, FINISHED.includes(manualStatus ?? ""), zoneOf(manual));
+  const websiteAccounts = useAccounts(run?.brandId ?? null);
+  const noneAccounts = useAccounts(manual);
   // However the wizard is left, the brand list then shows the brand it created.
   React.useEffect(
     () => () => void queryClient.invalidateQueries({ queryKey: ["brands"] }),
@@ -403,6 +562,7 @@ export function ApiOnboarding() {
       photos={{ website: NO_PHOTOS, none: NO_PHOTOS }}
       sendPhotos={sendPhotos}
       strategySteps={{ website: website.step, none: none.step }}
+      accountsSteps={{ website: websiteAccounts, none: noneAccounts }}
       firstCalendars={{ website: website.first, none: none.first }}
       finish={{ website: toCalendar(run?.brandId), none: toCalendar(manual) }}
       basePath=""

@@ -100,6 +100,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         logo: null,
         colour: b.colour,
       }))}
+      brandsLoading={brands.isPending}
       basePath=""
       onSignOut={signOut}
     >

@@ -75,6 +75,32 @@ let routes: Record<string, (body: unknown) => Response | Promise<Response>>;
 const count = (key: string) => calls.filter((c) => `${c.method} ${c.path}` === key).length;
 const bodyOf = (key: string) => calls.find((c) => `${c.method} ${c.path}` === key)?.body;
 
+// FR-H8 social accounts routes (the website path's brand is b1, the no-website one is m1)
+const LIST = (id: string) => `GET /v1/brands/${id}/social-accounts`;
+const SYNC = (id: string) => `POST /v1/brands/${id}/social-accounts/sync`;
+const CONNECT = (id: string) => `POST /v1/brands/${id}/social-accounts/connect`;
+const acct = (platform: string, status: string, handle: string | null = null) => ({
+  platform,
+  status,
+  handle,
+  connected_at: status === "not_connected" ? null : "2026-10-01T10:00:00Z",
+});
+const accounts = (...items: object[]) => ({ items });
+const NONE = accounts(
+  acct("instagram", "not_connected"),
+  acct("facebook", "not_connected"),
+  acct("gbp", "not_connected"),
+);
+// The stand-in for the partner's window that window.open returns.
+type Win = {
+  opener: unknown;
+  closed: boolean;
+  location: { href: string };
+  close: ReturnType<typeof vi.fn>;
+};
+let opened: Win[];
+let blocked: boolean;
+
 class FakeXhr {
   static opened: { url: string; withCredentials: boolean }[] = [];
   status = 0;
@@ -106,7 +132,31 @@ beforeEach(() => {
   nav.replace.mockReset();
   calls = [];
   FakeXhr.opened = [];
-  routes = { "GET /v1/me": () => json(200, ME) };
+  routes = {
+    "GET /v1/me": () => json(200, ME),
+    // Tests that pass through the Accounts step on the way on answer its list and sync.
+    [LIST("b1")]: () => json(200, NONE),
+    [SYNC("b1")]: () => json(200, NONE),
+  };
+  opened = [];
+  blocked = false;
+  vi.stubGlobal(
+    "open",
+    vi.fn(() => {
+      if (blocked) return null;
+      const w: Win = {
+        opener: {},
+        closed: false,
+        location: { href: "" },
+        close: vi.fn(() => {
+          w.closed = true;
+        }),
+      };
+      opened.push(w);
+      return w;
+    }),
+  );
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
   vi.stubGlobal("XMLHttpRequest", FakeXhr);
   vi.stubGlobal("fetch", async (input: Request | string, init?: RequestInit) => {
     const req = input instanceof Request ? input : new Request(input, init);
@@ -266,15 +316,14 @@ describe("FR-M1 real onboarding wizard", () => {
     expect(count("PATCH /v1/brands/b1/profile")).toBe(0);
   });
 
-  test("ac6_accounts_step_is_not_available_and_sends_no_request", async () => {
+  test("ac6_accounts_step_is_live_and_skip_for_now_leads_to_photos", async () => {
     await toStrategy();
     await skipFrom("Choose how you'll post");
     await h1("Connect your accounts");
-    const before = calls.length;
-    expect(screen.getByText("Not available yet")).toBeInTheDocument();
+    expect(screen.queryByText("Not available yet")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Connect Facebook" }, SLOW)).toBeVisible();
     click("Skip for now");
     await h1(/photos/i);
-    expect(calls.length).toBe(before);
   });
 
   test("ac7_photos_step_sends_the_request_and_shows_pin_and_link", async () => {
@@ -464,7 +513,7 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     expect(screen.queryByRole("button", { name: "Save strategy" })).toBeNull();
     click("Continue");
     await h1("Connect your accounts");
-    expect(screen.getByText("Not available yet")).toBeInTheDocument();
+    expect(screen.queryByText("Not available yet")).toBeNull();
     const order = calls
       .filter((c) => c.path === "/v1/brands/b1/strategy" || c.path.endsWith("/generate"))
       .map((c) => `${c.method} ${c.path}`);
@@ -682,5 +731,647 @@ describe("FR-M1 leaving onboarding refreshes the brand list", () => {
     expect(client.getQueryState(["brands", "w1"])?.isInvalidated).toBe(false);
     view.unmount();
     expect(client.getQueryState(["brands", "w1"])?.isInvalidated).toBe(true);
+  });
+});
+
+// ---- FR-H8 the Accounts step on the real social accounts API ----
+const ORDER = accounts(
+  acct("gbp", "not_connected"),
+  acct("instagram", "not_connected"),
+  acct("facebook", "not_connected"),
+);
+const FB_ON = accounts(
+  acct("instagram", "not_connected"),
+  acct("facebook", "connected", "Nori Kitchen"),
+  acct("gbp", "not_connected"),
+);
+const NAMES = ["Instagram", "Facebook Page", "Google Business Profile", "LinkedIn"];
+const PARTNER_URL = "https://partner.example/connect";
+const errm = (code: string, message: string) => ({
+  error: { code, message, details: null, request_id: "r" },
+});
+const cad = (ids: string[]) =>
+  Object.fromEntries(ids.map((id) => [id, { per_week: 2, auto: true, days: [], time: "18:00" }]));
+const gate = () => {
+  let release!: () => void;
+  const wait = new Promise<void>((r) => (release = r));
+  return { wait, release };
+};
+const settle = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+const rowList = () => document.querySelector<HTMLElement>('[data-toasts="top"]')!;
+const titles = () =>
+  within(rowList())
+    .getAllByRole("listitem")
+    .map((li) => NAMES.find((n) => li.textContent?.includes(n)));
+const button = (name: string) => screen.findByRole("button", { name }, SLOW);
+const syncs = (n: number, id = "b1") => waitFor(() => expect(count(SYNC(id))).toBe(n), SLOW);
+const comeBack = () => fireEvent(window, new Event("focus"));
+const becomeVisible = () => fireEvent(document, new Event("visibilitychange"));
+// The toasts' titles; a row's "Not connected" is not one of them.
+const toastAbout = /Couldn't connect|Couldn't open|isn't connected|(Instagram|Facebook) connected$/;
+const stepH1 = () => screen.getByRole("heading", { level: 1, name: "Connect your accounts" });
+
+// The website path to Accounts, with the strategy saved on Continue holding these platforms
+// (null: the strategy never loads and is skipped).
+async function toAccounts(cadence: string[] | null = ["instagram", "facebook"]) {
+  if (cadence) {
+    withStrategy();
+    routes["GET /v1/brands/b1/strategy"] = () => json(200, { ...STRATEGY, cadence: cad(cadence) });
+    // The PUT answers what was saved, so a second visit saves the same platforms again.
+    routes["PUT /v1/brands/b1/strategy"] = () =>
+      json(200, { ...STRATEGY, cadence: cad(cadence), proposed: false });
+    await toStrategyStep();
+    click("Continue");
+  } else {
+    await toStrategy();
+    click("Skip for now");
+  }
+  await h1("Connect your accounts");
+}
+// Connect Facebook, answered at once; resolves once the partner's window shows the URL.
+async function connectFacebook() {
+  routes[CONNECT("b1")] = () => json(200, { url: PARTNER_URL });
+  fireEvent.click(await button("Connect Facebook"));
+  await waitFor(() => expect(opened[0]?.location.href).toBe(PARTNER_URL), SLOW);
+}
+
+describe("FR-H8 onboarding accounts step", { timeout: 25000 }, () => {
+  test("ac1_reaching_accounts_lists_then_syncs_and_shows_the_chosen_rows", async () => {
+    const list = gate();
+    routes[LIST("b1")] = async () => {
+      await list.wait;
+      return json(200, NONE);
+    };
+    await toAccounts();
+    await waitFor(() => expect(count(LIST("b1"))).toBe(1), SLOW);
+    const busy = within(screen.getByRole("main"))
+      .getByText("Loading")
+      .closest('[aria-busy="true"]');
+    expect(busy).not.toBeNull();
+    expect(busy!.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
+    expect(count(SYNC("b1"))).toBe(0);
+    list.release();
+    expect(await button("Connect Facebook")).toBeVisible();
+    expect(screen.queryByText("Not available yet")).toBeNull();
+    expect(within(rowList()).getByText("Facebook Page")).toBeVisible();
+    expect(within(rowList()).getAllByText("Not connected")).toHaveLength(2);
+    await syncs(1);
+    const order = calls
+      .filter((c) => c.path.endsWith("/social-accounts") || c.path.endsWith("/sync"))
+      .map((c) => `${c.method} ${c.path}`);
+    expect(order).toEqual([LIST("b1"), SYNC("b1")]);
+    await settle();
+    expect(count(SYNC("b1"))).toBe(1);
+
+    // Back, then Accounts again: the list and the sync go out a second time.
+    click("Back");
+    await h1("Choose how you'll post");
+    click("Continue");
+    await h1("Connect your accounts");
+    await waitFor(() => expect(count(LIST("b1"))).toBe(2), SLOW);
+    await syncs(2);
+  });
+
+  test("ac1_gbp_chosen_shows_connect_google_business", async () => {
+    await toAccounts(["gbp"]);
+    expect(await button("Connect Google Business")).toBeVisible();
+    expect(within(rowList()).getByText("Google Business Profile")).toBeVisible();
+  });
+
+  test("ac2_the_saved_strategys_platforms_pick_the_rows_in_api_order", async () => {
+    routes[LIST("b1")] = () => json(200, ORDER);
+    routes[SYNC("b1")] = () => json(200, ORDER);
+    await toAccounts(["facebook", "instagram"]);
+    await button("Connect Instagram");
+    expect(titles()).toEqual(["Instagram", "Facebook Page"]);
+  });
+
+  test("ac2_a_connected_platform_outside_the_strategy_is_absent_and_continue_stays_disabled", async () => {
+    const answer = accounts(
+      acct("gbp", "connected", "@nori.gbp"),
+      acct("instagram", "not_connected"),
+      acct("facebook", "not_connected"),
+    );
+    routes[LIST("b1")] = () => json(200, answer);
+    routes[SYNC("b1")] = () => json(200, answer);
+    await toAccounts(["instagram", "facebook"]);
+    await button("Connect Instagram");
+    await syncs(1);
+    expect(titles()).toEqual(["Instagram", "Facebook Page"]);
+    expect(screen.queryByText("@nori.gbp")).toBeNull();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  test("ac2_a_strategy_that_did_not_load_shows_all_rows", async () => {
+    routes[LIST("b1")] = () => json(200, ORDER);
+    routes[SYNC("b1")] = () => json(200, ORDER);
+    await toAccounts(null);
+    await button("Connect Instagram");
+    expect(titles()).toEqual(["Google Business Profile", "Instagram", "Facebook Page"]);
+  });
+
+  test("ac2_a_strategy_with_only_linkedin_shows_all_rows", async () => {
+    routes[LIST("b1")] = () => json(200, ORDER);
+    routes[SYNC("b1")] = () => json(200, ORDER);
+    await toAccounts(["linkedin"]);
+    await button("Connect Instagram");
+    expect(titles()).toEqual(["Google Business Profile", "Instagram", "Facebook Page"]);
+  });
+
+  test("ac3_connect_opens_the_window_at_once_then_sends_the_partner_url_to_it", async () => {
+    const answer = gate();
+    routes[CONNECT("b1")] = async () => {
+      await answer.wait;
+      return json(200, { url: PARTNER_URL });
+    };
+    await toAccounts();
+    const facebook = await button("Connect Facebook");
+    fireEvent.click(facebook);
+    expect(window.open).toHaveBeenCalledWith("", "_blank");
+    expect(opened).toHaveLength(1);
+    expect(opened[0].opener).toBeNull();
+    await waitFor(() => expect(count(CONNECT("b1"))).toBe(1), SLOW);
+    expect(bodyOf(CONNECT("b1"))).toEqual({ return_to: "settings" });
+    await waitFor(() => expect(facebook).toHaveAttribute("aria-busy", "true"));
+    expect(screen.getByRole("button", { name: "Connect Instagram" })).toBeDisabled();
+    expect(opened[0].location.href).toBe("");
+    answer.release();
+    await waitFor(() => expect(opened[0].location.href).toBe(PARTNER_URL), SLOW);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Connect Facebook" })).toBeEnabled(),
+    );
+    expect(screen.getByRole("button", { name: "Connect Instagram" })).toBeEnabled();
+  });
+
+  const GENERIC = ["Couldn't connect", "Check your connection and try again."] as const;
+  const failures: [string, () => Response, string, string][] = [
+    ["a_non_http_url", () => json(200, { url: "javascript:alert(1)" }), ...GENERIC],
+    [
+      "a_network_failure",
+      () => {
+        throw new TypeError("offline");
+      },
+      ...GENERIC,
+    ],
+    ["a_409_without_a_message", () => json(409, errm("conflict", "")), ...GENERIC],
+    ["a_502_without_a_message", () => json(502, {}), ...GENERIC],
+    [
+      "a_502_with_a_message",
+      () => json(502, errm("aggregator_unavailable", "Partner is down.")),
+      "Couldn't connect",
+      "Partner is down.",
+    ],
+    [
+      "a_409_with_a_message",
+      () => json(409, errm("conflict", "Reconnect it from settings.")),
+      "Couldn't connect",
+      "Reconnect it from settings.",
+    ],
+    [
+      "a_403",
+      () => json(403, errm("forbidden", "m")),
+      "You can't connect accounts",
+      "Ask an owner, admin or editor to connect them.",
+    ],
+  ];
+  test.each(failures)(
+    "ac4_connect_fails_with_%s_closes_the_window_and_toasts",
+    async (_name, answer, title, text) => {
+      await toAccounts();
+      routes[CONNECT("b1")] = answer;
+      fireEvent.click(await button("Connect Facebook"));
+      expect(await screen.findByText(title, {}, SLOW)).toBeVisible();
+      expect(screen.getByText(text)).toBeVisible();
+      expect(opened[0].close).toHaveBeenCalled();
+      expect(opened[0].location.href).toBe("");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Connect Facebook" })).toHaveFocus(),
+      );
+    },
+  );
+
+  test("ac4_a_blocked_window_toasts_and_sends_no_request", async () => {
+    await toAccounts();
+    blocked = true;
+    fireEvent.click(await button("Connect Facebook"));
+    expect(await screen.findByText("Couldn't open our partner's window", {}, SLOW)).toBeVisible();
+    expect(screen.getByText("Allow pop-ups for this site, then try again.")).toBeVisible();
+    await settle();
+    expect(count(CONNECT("b1"))).toBe(0);
+  });
+
+  test("ac4_a_window_closed_before_the_answer_means_cancelled_with_no_toast_and_no_return_sync", async () => {
+    const answer = gate();
+    routes[CONNECT("b1")] = async () => {
+      await answer.wait;
+      return json(200, { url: PARTNER_URL });
+    };
+    await toAccounts();
+    fireEvent.click(await button("Connect Facebook"));
+    await waitFor(() => expect(count(CONNECT("b1"))).toBe(1), SLOW);
+    opened[0].closed = true;
+    answer.release();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Connect Facebook" })).toHaveFocus(),
+    );
+    await syncs(1);
+    expect(opened[0].location.href).toBe("");
+    expect(screen.queryByText(toastAbout)).toBeNull();
+    comeBack();
+    await settle();
+    expect(count(SYNC("b1"))).toBe(1);
+  });
+
+  test("ac5_each_return_syncs_once_and_toasts_until_the_platform_connects", async () => {
+    await toAccounts();
+    await connectFacebook();
+    await syncs(1);
+    comeBack();
+    await syncs(2);
+    expect(
+      await screen.findByText("Facebook isn't connected. Try again, or skip for now.", {}, SLOW),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Connect Facebook" })).toHaveFocus(),
+    );
+
+    routes[SYNC("b1")] = () => json(200, FB_ON);
+    comeBack();
+    await syncs(3);
+    expect(await screen.findByText("Facebook connected", {}, SLOW)).toBeVisible();
+    const row = within(rowList()).getAllByRole("listitem")[1];
+    expect(row).toHaveTextContent("Nori Kitchen");
+    expect(row).toHaveTextContent("Connected");
+    await waitFor(() => expect(stepH1()).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+
+    comeBack();
+    await settle();
+    expect(count(SYNC("b1"))).toBe(3);
+  });
+
+  test("ac6_a_return_to_the_tab_alone_sends_one_sync", async () => {
+    await toAccounts();
+    await connectFacebook();
+    await syncs(1);
+    becomeVisible();
+    await syncs(2);
+    await settle();
+    expect(count(SYNC("b1"))).toBe(2);
+  });
+
+  test("ac6_focus_and_visibilitychange_together_send_one_sync", async () => {
+    await toAccounts();
+    await connectFacebook();
+    await syncs(1);
+    comeBack();
+    becomeVisible();
+    await syncs(2);
+    await settle();
+    expect(count(SYNC("b1"))).toBe(2);
+  });
+
+  test("ac6_a_focus_while_the_connect_request_is_pending_sends_none", async () => {
+    const answer = gate();
+    routes[CONNECT("b1")] = async () => {
+      await answer.wait;
+      return json(200, { url: PARTNER_URL });
+    };
+    await toAccounts();
+    fireEvent.click(await button("Connect Facebook"));
+    await waitFor(() => expect(count(CONNECT("b1"))).toBe(1), SLOW);
+    await syncs(1);
+    comeBack();
+    becomeVisible();
+    await settle();
+    expect(count(SYNC("b1"))).toBe(1);
+    answer.release();
+    await waitFor(() => expect(opened[0].location.href).toBe(PARTNER_URL), SLOW);
+  });
+
+  test("ac6_a_focus_with_no_connect_sends_none", async () => {
+    await toAccounts();
+    await button("Connect Facebook");
+    await syncs(1);
+    comeBack();
+    becomeVisible();
+    await settle();
+    expect(count(SYNC("b1"))).toBe(1);
+  });
+
+  test.each([
+    ["Back", "Choose how you'll post"],
+    ["Skip for now", /photos/i],
+  ] as const)(
+    "ac7_%s_while_the_connect_request_is_pending_closes_the_window_and_drops_the_answer",
+    async (leave, next) => {
+      const answer = gate();
+      routes[CONNECT("b1")] = async () => {
+        await answer.wait;
+        return json(200, { url: PARTNER_URL });
+      };
+      await toAccounts();
+      fireEvent.click(await button("Connect Facebook"));
+      await waitFor(() => expect(count(CONNECT("b1"))).toBe(1), SLOW);
+      click(leave);
+      await h1(next);
+      expect(opened[0].close).toHaveBeenCalled();
+      answer.release();
+      await settle();
+      expect(opened[0].location.href).toBe("");
+      expect(screen.queryByText(toastAbout)).toBeNull();
+    },
+  );
+
+  test("ac7_a_return_sync_in_flight_when_leaving_shows_no_toast_and_moves_no_focus", async () => {
+    const late = gate();
+    let n = 0;
+    routes[SYNC("b1")] = async () => {
+      if (++n === 1) return json(200, NONE);
+      await late.wait;
+      return json(200, FB_ON);
+    };
+    await toAccounts();
+    await connectFacebook();
+    await syncs(1);
+    comeBack();
+    await syncs(2);
+    click("Skip for now");
+    const photos = await h1(/photos/i);
+    late.release();
+    await settle();
+    expect(screen.queryByText(toastAbout)).toBeNull();
+    expect(photos).toHaveFocus();
+  });
+
+  test("ac7_after_leaving_while_armed_a_focus_sends_no_sync", async () => {
+    await toAccounts();
+    await connectFacebook();
+    await syncs(1);
+    click("Skip for now");
+    await h1(/photos/i);
+    comeBack();
+    becomeVisible();
+    await settle();
+    expect(count(SYNC("b1"))).toBe(1);
+  });
+
+  test("ac7_connecting_another_platform_closes_the_first_window_and_the_next_return_names_it", async () => {
+    await toAccounts();
+    await connectFacebook();
+    routes[CONNECT("b1")] = () => json(200, { url: `${PARTNER_URL}?ig` });
+    fireEvent.click(await button("Connect Instagram"));
+    await waitFor(() => expect(opened).toHaveLength(2), SLOW);
+    expect(opened[0].close).toHaveBeenCalled();
+    await waitFor(() => expect(opened[1].location.href).toBe(`${PARTNER_URL}?ig`), SLOW);
+    await syncs(1);
+    comeBack();
+    await syncs(2);
+    expect(
+      await screen.findByText("Instagram isn't connected. Try again, or skip for now.", {}, SLOW),
+    ).toBeVisible();
+    expect(screen.queryByText(/Facebook isn't connected/)).toBeNull();
+  });
+
+  // A return sync for Facebook still in flight when Connect Instagram is pressed.
+  async function connectInstagramDuringAFacebookReturnSync() {
+    const late = gate();
+    let n = 0;
+    routes[SYNC("b1")] = async () => {
+      if (++n === 2) await late.wait;
+      return json(200, NONE);
+    };
+    await toAccounts();
+    await connectFacebook();
+    await syncs(1);
+    comeBack();
+    await syncs(2);
+    routes[CONNECT("b1")] = () => json(200, { url: `${PARTNER_URL}?ig` });
+    fireEvent.click(await button("Connect Instagram"));
+    await waitFor(() => expect(opened[1]?.location.href).toBe(`${PARTNER_URL}?ig`), SLOW);
+    return late;
+  }
+
+  test("ac7_a_return_sync_answering_after_another_connect_neither_toasts_nor_disarms_it", async () => {
+    const late = await connectInstagramDuringAFacebookReturnSync();
+    late.release();
+    await settle();
+    expect(screen.queryByText(/Facebook isn't connected/)).toBeNull();
+    comeBack();
+    await syncs(3);
+    expect(
+      await screen.findByText("Instagram isn't connected. Try again, or skip for now.", {}, SLOW),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Connect Instagram" })).toHaveFocus(),
+    );
+  });
+
+  test("ac7_a_return_after_another_connect_syncs_while_the_older_return_sync_is_in_flight", async () => {
+    const late = await connectInstagramDuringAFacebookReturnSync();
+    comeBack();
+    await syncs(3);
+    expect(
+      await screen.findByText("Instagram isn't connected. Try again, or skip for now.", {}, SLOW),
+    ).toBeVisible();
+    late.release();
+    await settle();
+    expect(screen.queryByText(/Facebook isn't connected/)).toBeNull();
+  });
+
+  test("ac7_a_return_sync_answer_survives_a_list_refetch_that_was_already_in_flight", async () => {
+    const stale = gate();
+    let lists = 0;
+    let syncCalls = 0;
+    routes[LIST("b1")] = async () => {
+      if (++lists === 2) await stale.wait;
+      return json(200, NONE);
+    };
+    routes[SYNC("b1")] = async () => {
+      if (++syncCalls === 1) return json(200, NONE);
+      if (syncCalls === 2) return json(200, FB_ON);
+      return new Promise<Response>(() => {}); // an arrival sync after the stale list stays out
+    };
+    await toAccounts();
+    await button("Connect Facebook");
+    await syncs(1);
+    click("Back");
+    await h1("Choose how you'll post");
+    click("Continue");
+    await h1("Connect your accounts");
+    await waitFor(() => expect(count(LIST("b1"))).toBe(2), SLOW);
+    await connectFacebook(); // the first answer's rows stay on screen while the list refetches
+    comeBack();
+    await syncs(2);
+    expect(await screen.findByText("Facebook connected", {}, SLOW)).toBeVisible();
+    stale.release();
+    await settle();
+    const row = within(rowList()).getAllByRole("listitem")[1];
+    expect(row).toHaveTextContent("Connected");
+    expect(row).not.toHaveTextContent("Not connected");
+  });
+
+  test("ac8_a_connected_row_has_no_disconnect_and_a_disconnected_row_reconnects", async () => {
+    const answer = accounts(
+      acct("instagram", "connected", "@nori"),
+      acct("facebook", "disconnected", "Nori Kitchen"),
+      acct("gbp", "not_connected"),
+    );
+    routes[LIST("b1")] = () => json(200, answer);
+    routes[SYNC("b1")] = () => json(200, answer);
+    await toAccounts();
+    const reconnect = await button("Reconnect Facebook");
+    expect(reconnect).toHaveClass("bg-primary");
+    const rows = within(rowList()).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("@nori");
+    expect(rows[0]).toHaveTextContent("Connected");
+    expect(rows[1]).toHaveTextContent("Disconnected");
+    expect(screen.queryByRole("button", { name: /Disconnect/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Connect Instagram" })).toBeNull();
+    const next = screen.getByRole("button", { name: "Continue" });
+    expect(next).toBeEnabled();
+    fireEvent.click(next);
+    await h1("Ask for real photos");
+  });
+
+  test("ac8_continue_is_disabled_with_no_connected_row_and_skip_for_now_leads_to_photos", async () => {
+    await toAccounts();
+    await button("Connect Facebook");
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    click("Skip for now");
+    await h1("Ask for real photos");
+  });
+
+  test("ac9_a_502_sync_shows_the_warning_and_try_again_syncs_on_the_step", async () => {
+    let n = 0;
+    routes[SYNC("b1")] = () =>
+      ++n === 1 ? json(502, errm("aggregator_unavailable", "Partner is down.")) : json(200, NONE);
+    await toAccounts();
+    expect(
+      await screen.findByText("Couldn't check with our publishing partner", {}, SLOW),
+    ).toBeVisible();
+    expect(screen.getByText("These may be out of date. Try again in a minute.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await syncs(2);
+    await waitFor(() =>
+      expect(screen.queryByText("Couldn't check with our publishing partner")).toBeNull(),
+    );
+    expect(stepH1()).toBeVisible();
+    await waitFor(() => expect(stepH1()).toHaveFocus());
+  });
+
+  test("ac9_a_409_sync_shows_the_api_message_without_try_again", async () => {
+    routes[SYNC("b1")] = () => json(409, errm("conflict", "Reconnect this brand in settings."));
+    await toAccounts();
+    expect(await screen.findByText("Reconnect this brand in settings.", {}, SLOW)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("ac9_a_403_sync_shows_nothing", async () => {
+    routes[SYNC("b1")] = () => json(403, errm("forbidden", "m"));
+    await toAccounts();
+    await button("Connect Facebook");
+    await syncs(1);
+    await settle();
+    expect(screen.queryByText("Couldn't check with our publishing partner")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("ac9_a_500_on_the_list_shows_the_banner_sends_no_sync_and_try_again_stays_on_the_step", async () => {
+    const LONG = { timeout: 12000 };
+    let broken = true;
+    routes[LIST("b1")] = () => (broken ? json(500, err("internal")) : json(200, NONE));
+    await toAccounts();
+    expect(await screen.findByText("Couldn't load social accounts", {}, LONG)).toBeVisible();
+    expect(screen.getByText("Check your connection and try again.")).toBeVisible();
+    expect(count(SYNC("b1"))).toBe(0);
+    // A second failure shows the Banner again, with focus on its Try again.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(
+      () => expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus(),
+      LONG,
+    );
+    expect(stepH1()).toBeVisible();
+    expect(screen.getByText("Couldn't load social accounts")).toBeVisible();
+    expect(count(SYNC("b1"))).toBe(0);
+    broken = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await button("Connect Facebook")).toBeVisible();
+    await syncs(1);
+    await waitFor(() => expect(stepH1()).toHaveFocus());
+    await settle();
+    expect(count(SYNC("b1"))).toBe(1);
+  }, 60000);
+
+  test("ac9_after_a_failed_list_the_next_arrival_shows_skeletons_and_syncs_once", async () => {
+    const list = gate();
+    let lists = 0;
+    routes[LIST("b1")] = async () => {
+      if (++lists <= 4) return json(500, err("internal")); // the first arrival and its 3 retries
+      await list.wait;
+      return json(200, NONE);
+    };
+    await toAccounts();
+    expect(
+      await screen.findByText("Couldn't load social accounts", {}, { timeout: 12000 }),
+    ).toBeVisible();
+    click("Back");
+    await h1("Choose how you'll post");
+    click("Continue");
+    await h1("Connect your accounts");
+    await waitFor(() => expect(lists).toBe(5), SLOW);
+    expect(screen.queryByText("Couldn't load social accounts")).toBeNull();
+    expect(within(screen.getByRole("main")).getByText("Loading")).toBeVisible();
+    list.release();
+    expect(await button("Connect Facebook")).toBeVisible();
+    await syncs(1);
+    await settle();
+    expect(count(SYNC("b1"))).toBe(1);
+  }, 30000);
+
+  test("ac9_a_failed_list_still_lets_the_user_skip", async () => {
+    routes[LIST("b1")] = () => json(500, err("internal"));
+    await toAccounts();
+    expect(
+      await screen.findByText("Couldn't load social accounts", {}, { timeout: 12000 }),
+    ).toBeVisible();
+    click("Skip for now");
+    await h1("Ask for real photos");
+  }, 30000);
+
+  test.each([404, 422])("ac9_a_%i_on_the_list_shows_the_same_banner", async (status) => {
+    routes[LIST("b1")] = () => json(status, err("brand_not_found"));
+    await toAccounts();
+    expect(
+      await screen.findByText("Couldn't load social accounts", {}, { timeout: 12000 }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(count(SYNC("b1"))).toBe(0);
+  });
+
+  test("ac10_the_no_website_path_uses_the_manual_brands_id", async () => {
+    routes["POST /v1/workspaces/w1/brands/manual"] = () =>
+      json(202, { brand_id: "m1", job_id: "j1" });
+    routes[LIST("m1")] = () => json(200, NONE);
+    routes[SYNC("m1")] = () => json(200, NONE);
+    routes[CONNECT("m1")] = () => json(200, { url: PARTNER_URL });
+    mount();
+    await h1("What's your website?");
+    click("I don't have a website");
+    await h1("Tell us about your business");
+    fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Nori" } });
+    fireEvent.change(screen.getByLabelText("What you do"), { target: { value: "Sushi." } });
+    fireEvent.click(screen.getByLabelText("Industry"));
+    fireEvent.click(await screen.findByRole("option", { name: "Restaurant" }));
+    click("Continue");
+    await h1("Choose how you'll post");
+    click("Skip for now");
+    await h1("Connect your accounts");
+    fireEvent.click(await button("Connect Facebook"));
+    await waitFor(() => expect(opened[0]?.location.href).toBe(PARTNER_URL), SLOW);
+    expect(count(LIST("m1"))).toBe(1);
+    await syncs(1, "m1");
+    expect(bodyOf(CONNECT("m1"))).toEqual({ return_to: "settings" });
+    expect(calls.filter((c) => c.path.startsWith("/v1/brands/b1/"))).toEqual([]);
   });
 });

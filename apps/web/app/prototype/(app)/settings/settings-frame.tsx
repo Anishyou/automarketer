@@ -3,18 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  Bell,
-  Building2,
-  ChevronLeft,
-  ChevronRight,
-  Gauge,
-  KeyRound,
-  Share2,
-  Trash2,
-  Users,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Bell, Building2, ChevronLeft, Gauge, KeyRound, Share2, Trash2, Users } from "lucide-react";
+import { SectionList } from "@/components/settings/section";
 
 export { Rows, SettingsHeader } from "@/components/settings/section";
 
@@ -62,41 +52,17 @@ export function SettingsFrame({
     <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12">
       <div className={index ? "flex flex-col gap-6 lg:block" : "hidden lg:block"}>
         <h1 className="text-display lg:hidden">Settings</h1>
-        <nav aria-label="Settings" className="lg:sticky lg:top-22">
-          <ul className="flex flex-col divide-y overflow-hidden rounded-2xl border lg:gap-1 lg:divide-y-0 lg:rounded-none lg:border-0">
-            {sections.map((s) => (
-              <li key={s.key}>
-                <Link
-                  href={`${BASE}/${s.key}`}
-                  aria-current={s.key === current ? "page" : undefined}
-                  className="flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-accent lg:min-h-11 lg:rounded-xl lg:px-3 lg:py-2 lg:aria-[current=page]:bg-primary-subtle lg:aria-[current=page]:font-semibold"
-                >
-                  <s.Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-body font-medium">{s.label}</span>
-                    <span className="text-caption text-muted-foreground lg:hidden">
-                      {s.description}
-                    </span>
-                  </span>
-                  {notes[s.key] && (
-                    <>
-                      <Badge variant="warning" className="lg:hidden">
-                        {notes[s.key]}
-                      </Badge>
-                      <span className="hidden size-2 shrink-0 rounded-full bg-warning lg:block">
-                        <span className="sr-only">{notes[s.key]}</span>
-                      </span>
-                    </>
-                  )}
-                  <ChevronRight
-                    className="size-4 shrink-0 text-muted-foreground lg:hidden"
-                    aria-hidden
-                  />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
+        <SectionList
+          layout="responsive"
+          current={`${BASE}/${current}`}
+          sections={sections.map((s) => ({
+            href: `${BASE}/${s.key}`,
+            label: s.label,
+            description: s.description,
+            Icon: s.Icon,
+            note: notes[s.key],
+          }))}
+        />
       </div>
       <div className={index ? "hidden min-w-0 lg:block" : "min-w-0"}>
         {!index && (
