@@ -8,7 +8,7 @@ queues them for all of a brand's future slots (`request_all`, FR-D4)."""
 import json
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
@@ -18,6 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model
 from sqlalchemy import String, case, exists, func, or_, select, text, true
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.validation import CONTROL_CHARS
@@ -35,7 +36,7 @@ from app.providers.image.base import PromptSpec
 from app.providers.registry import ProviderRegistry
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
-from app.services import brand_profile, image_generation, links, quotas, rate_limit
+from app.services import assets, brand_profile, image_generation, links, quotas, rate_limit
 from app.services.compliance import gate
 from app.services.compliance.gate import GateImage, ReviewFlag
 from app.services.strategy import calendar
@@ -75,7 +76,14 @@ BODY_MAX = 5000
 HASHTAG = rf"[^\s#,{CONTROL_CHARS}]{{1,{TAG_MAX}}}"
 # Multi-line text keeps tab, LF and CR (app.api.validation.TEXT_CONTROL).
 MULTILINE_CHARS = r"\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f"
-ONE_IMAGE = " It is planned as one image, because carousels and videos come later."
+VIDEO_PLANNED = (
+    " A slideshow video of real photos is being made; this photo shows until it is ready."
+)
+ONE_IMAGE_FEW_PHOTOS = " It is planned as one image, because a video needs at least 3 real photos."
+ONE_IMAGE_NO_REAL = " It is planned as one image, because videos are made only from real photos."
+ONE_IMAGE_CAROUSEL = " It is planned as one image, because carousels come later."
+MIN_SCENES = 3  # a video slot needs this many real photos
+RENDER_ATTEMPTS = 3
 NO_VISUAL_MESSAGE = (
     "This post has no image. Add a photo from the asset library, or ask the owner for photos."
 )
@@ -443,6 +451,42 @@ class Draft:
     ai_generated: bool
     visual_reason: str
     review_flags: list[dict[str, Any]]
+    as_video: bool = False  # the post waits in `generating` for a video_render job
+
+    def columns(self) -> dict[str, Any]:
+        """The PostVariant columns."""
+        values = asdict(self)
+        del values["as_video"]
+        return values
+
+
+async def enqueue_render(db: AsyncSession, post: Post, avoid: Sequence[uuid.UUID]) -> Job:
+    """FR-E2: the video_render job for the post's current version, in the caller's transaction;
+    the post waits for it."""
+    job = await JobQueue.enqueue(
+        db,
+        workspace_id=post.workspace_id,
+        type="video_render",
+        # No dedupe key: retry must be able to queue another; the version makes old ones skip.
+        payload={
+            "post_id": str(post.id),
+            "version": post.version,
+            "avoid": [str(a) for a in avoid],
+        },
+        max_attempts=RENDER_ATTEMPTS,
+    )
+    post.pending_job_id = job.id
+    return job
+
+
+async def discard_video(db: AsyncSession, video_id: uuid.UUID) -> None:
+    """Soft-deletes a rendered video no variant uses (any more), in the caller's transaction."""
+    await db.flush()  # a variant rewritten in this transaction no longer points at it
+    if await db.scalar(select(PostVariant.id).where(PostVariant.asset_id == video_id).limit(1)):
+        return
+    video = await db.scalar(select(Asset).where(Asset.id == video_id, Asset.deleted_at.is_(None)))
+    if video is not None:
+        await assets.soft_delete(db, video)
 
 
 async def check_variant(
@@ -497,7 +541,8 @@ async def check_variant(
         )
     )
     images = []
-    if asset is not None:
+    # A rendered video's photos were moderated by its job; its MP4 bytes are no image.
+    if asset is not None and not assets.is_rendered(asset):
         data = await storage.get(asset_key(asset.workspace_id, asset.brand_id, asset.id, asset.ext))
         images.append(GateImage(data, ai_generated))
     flags = await gate.check(
@@ -533,10 +578,11 @@ async def draft(
     ctx: JobContext,
     publishers: "Mapping[Platform, Publisher]",
     feedback: dict[str, Any] | None = None,
-    avoid_asset: uuid.UUID | None = None,
+    avoid_assets: Sequence[uuid.UUID] = (),
 ) -> Draft:
     """The slot's variant: the copy from one LLM call, the visual, then the gate. `feedback` and
-    `avoid_asset` come from a reviewer's reject (FR-G3). Charged to the daily posts cap first."""
+    `avoid_assets` come from a reviewer's reject (FR-G3). A video slot with MIN_SCENES real photos
+    gets the first as its interim photo and `as_video`. Charged to the daily posts cap first."""
     await quotas.charge(engine, workspace_id, "posts", get_settings().cap_posts_per_day)
     brand_id = slot.brand_id
     platform = cast(Platform, slot.platform)
@@ -554,7 +600,8 @@ async def draft(
             AiImages,
             await db.scalar(select(Workspace.ai_images).where(Workspace.id == workspace_id)),
         )
-        photo = await _real_photo(db, workspace_id, brand_id, avoid_asset)
+        photos = await _real_photos(db, workspace_id, brand_id, avoid_assets, MIN_SCENES)
+    photo = photos[0] if photos else None
     profile = BrandProfile.model_validate(current.fields)
     guide = guide_for(profile.industry.value.vertical)
     rule = PLATFORM_RULES[platform]
@@ -576,8 +623,14 @@ async def draft(
     first_comment: str | None = getattr(copy, "first_comment", None)
 
     plan, reason = plan_visual(ai_images, copy.shows_real, photo is not None)
-    if slot.format != "image":
-        reason += ONE_IMAGE
+    as_video = slot.format == "video" and plan == "real" and len(photos) >= MIN_SCENES
+    if slot.format == "video":
+        if as_video:
+            reason += VIDEO_PLANNED
+        else:
+            reason += ONE_IMAGE_FEW_PHOTOS if plan == "real" else ONE_IMAGE_NO_REAL
+    elif slot.format != "image":
+        reason += ONE_IMAGE_CAROUSEL
     asset: Asset | None = photo if plan == "real" else None
     if plan == "generated":
         spec = PromptSpec(
@@ -637,6 +690,7 @@ async def draft(
         ai_generated=ai_generated,
         visual_reason=reason,
         review_flags=[f.model_dump(mode="json") for f in flags],
+        as_video=as_video,
     )
 
 
@@ -652,8 +706,9 @@ async def generate(
     ctx: JobContext,
     publishers: "Mapping[Platform, Publisher]",
 ) -> dict[str, Any]:
-    """FR-E1: writes the slot's post and its one variant, in `needs_review`. A post already on the
-    slot, or a slot gone, wins: nothing is written."""
+    """FR-E1: writes the slot's post and its one variant, in `needs_review`, or in `generating`
+    with its video_render job for a video draft. A post already on the slot, or a slot gone, wins:
+    nothing is written."""
     async with AsyncSession(engine) as db:
         slot = await db.scalar(
             select(CalendarSlot).where(
@@ -691,15 +746,21 @@ async def generate(
             brand_id=slot.brand_id,
             slot_id=slot_id,
             job_id=job_id,
-            status="needs_review",
+            status="generating" if values.as_video else "needs_review",
+            version=1,  # set here, not by the server default, so enqueue_render can read it
         )
         db.add(post)
         await db.flush()
         db.add(
             PostVariant(
-                workspace_id=workspace_id, post_id=post.id, platform=slot.platform, **asdict(values)
+                workspace_id=workspace_id,
+                post_id=post.id,
+                platform=slot.platform,
+                **values.columns(),
             )
         )
+        if values.as_video:
+            await enqueue_render(db, post, [])
         post_id = post.id
         await db.commit()
     log.info(
@@ -749,33 +810,56 @@ async def _post_on(
     return {"outcome": "generated" if row.job_id == job_id else "exists", "post_id": str(row.id)}
 
 
-async def _real_photo(
-    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, avoid: uuid.UUID | None = None
-) -> Asset | None:
-    """FR-N2: the brand's next real photo other than `avoid`. Owner photos, then uploaded, then
-    crawled ones with confirmed rights; inside a tier the one fewest variants use, then the
-    newest."""
+async def _real_photos(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    avoid: Collection[uuid.UUID],
+    limit: int,
+) -> list[Asset]:
+    """FR-N2: the brand's next real photos other than `avoid`, best first. Owner photos, then
+    uploaded, then crawled ones with confirmed rights; inside a tier the ones used least (by
+    variants and by live rendered videos), then the newest."""
     tier = case({"owner": 0, "uploaded": 1}, value=Asset.source, else_=2)
-    uses = (
+    in_variants = (
         select(func.count())
         .select_from(PostVariant)
         .where(PostVariant.asset_id == Asset.id)
         .scalar_subquery()
     )
-    return await db.scalar(
-        select(Asset)
+    video = aliased(Asset)
+    in_videos = (
+        select(func.count())
+        .select_from(video)
         .where(
-            Asset.workspace_id == workspace_id,
-            Asset.brand_id == brand_id,
-            Asset.parent_id.is_(None),
-            Asset.type == "image",
-            Asset.deleted_at.is_(None),
-            Asset.id != avoid if avoid is not None else true(),
-            or_(
-                Asset.source.in_(["owner", "uploaded"]),
-                (Asset.source == "crawled") & Asset.rights_confirmed_at.is_not(None),
-            ),
+            video.workspace_id == Asset.workspace_id,
+            video.brand_id == Asset.brand_id,
+            video.type == "video",
+            video.provider == assets.RENDER_PROVIDER,
+            video.model == assets.RENDER_MODEL,
+            video.created_by.is_(None),
+            video.deleted_at.is_(None),
+            # prompt_used is the JSON array of the scene ids, each in quotes.
+            func.strpos(video.prompt_used, func.concat('"', sql_cast(Asset.id, String), '"')) > 0,
         )
-        .order_by(tier, uses, Asset.created_at.desc(), Asset.id.desc())
-        .limit(1)
+        .scalar_subquery()
+    )
+    return list(
+        await db.scalars(
+            select(Asset)
+            .where(
+                Asset.workspace_id == workspace_id,
+                Asset.brand_id == brand_id,
+                Asset.parent_id.is_(None),
+                Asset.type == "image",
+                Asset.deleted_at.is_(None),
+                Asset.id.not_in(avoid) if avoid else true(),
+                or_(
+                    Asset.source.in_(["owner", "uploaded"]),
+                    (Asset.source == "crawled") & Asset.rights_confirmed_at.is_not(None),
+                ),
+            )
+            .order_by(tier, in_variants + in_videos, Asset.created_at.desc(), Asset.id.desc())
+            .limit(limit)
+        )
     )

@@ -17,6 +17,7 @@ from app.workers.handlers import (
     publish_notice,
     review_check,
     strategy_pillars,
+    video_render,
 )
 from app.workers.queue import JobContext
 
@@ -35,4 +36,5 @@ HANDLERS: dict[str, Handler] = {
     "digest": digest.run,
     "publish_notice": publish_notice.run,
     "metrics_pull": metrics_pull.run,
+    "video_render": video_render.run,
 }

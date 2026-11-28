@@ -4,6 +4,7 @@ their derived set, reads, edits, soft delete and restore. Every query is filtere
 
 import asyncio
 import contextlib
+import json
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -20,6 +21,7 @@ from app.core.settings import get_settings
 from app.domain.assets import Asset
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
+from app.providers.video.base import RenderedVideo
 from app.services import asset_media
 from app.services.asset_media import Rendition
 
@@ -27,6 +29,9 @@ log = structlog.get_logger()
 
 RESTORE_WINDOW = timedelta(days=30)
 URL_EXPIRES_IN = 900
+# The video_render job's marker on the videos it stores (FR-F1), whatever provider rendered them.
+RENDER_PROVIDER = "video_render"
+RENDER_MODEL = "slideshow"
 
 
 @dataclass(frozen=True)
@@ -109,6 +114,64 @@ async def create_generated(
     return await _create(
         db, storage, workspace_id, brand_id, None, data, name, logo=False, provenance=provenance
     )
+
+
+async def create_rendered(
+    db: AsyncSession,
+    storage: Storage,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    video: RenderedVideo,
+    *,
+    name: str,
+    source: str,
+    scenes: list[uuid.UUID],
+) -> Asset:
+    """FR-F1: a slideshow the video_render job made, stored byte for byte as one original with the
+    render marker; `prompt_used` holds the scene photo ids in order."""
+    if asset_media.sniff(video.data) != ("video", "mp4"):
+        raise asset_media.unsupported()
+    asset_media.check_size("video", len(video.data))
+    row = Asset(
+        workspace_id=workspace_id,
+        brand_id=brand_id,
+        variant="original",
+        type="video",
+        source=source,
+        name=name,
+        ext="mp4",
+        size_bytes=len(video.data),
+        width=video.width,
+        height=video.height,
+        created_by=None,
+        rights_confirmed_at=datetime.now(UTC),
+        tags=[],
+        alt_text="",
+        provider=RENDER_PROVIDER,
+        model=RENDER_MODEL,
+        prompt_used=json.dumps([str(i) for i in scenes]),
+    )
+    db.add(row)
+    await db.flush()
+    await _store(db, storage, [(asset_key(workspace_id, brand_id, row.id, "mp4"), video.data)])
+    log.info("asset_created", asset_id=str(row.id), type="video", source=source)
+    return row
+
+
+def is_rendered(asset: Asset) -> bool:
+    return (
+        asset.type == "video"
+        and asset.provider == RENDER_PROVIDER
+        and asset.model == RENDER_MODEL
+        and asset.created_by is None
+    )
+
+
+def scene_ids(asset: Asset) -> list[uuid.UUID]:
+    """A rendered video's scene photo ids, in scene order; [] for any other asset."""
+    if not is_rendered(asset) or asset.prompt_used is None:
+        return []
+    return [uuid.UUID(i) for i in json.loads(asset.prompt_used)]
 
 
 async def upload_from_owner(
@@ -194,18 +257,11 @@ async def _create(
         db.add(row)
         await db.flush()  # the id the next child points at
         rows.append(row)
-    written: list[str] = []
-    try:
-        for row, r in zip(rows, renditions, strict=True):
-            key = asset_key(workspace_id, brand_id, row.id, row.ext)
-            await storage.put(key, r.data)
-            written.append(key)
-        await db.commit()
-    except BaseException:
-        for key in written:
-            with contextlib.suppress(Exception):
-                await storage.delete(key)
-        raise
+    objects = [
+        (asset_key(workspace_id, brand_id, row.id, row.ext), r.data)
+        for row, r in zip(rows, renditions, strict=True)
+    ]
+    await _store(db, storage, objects)
     original = rows[0]
     log.info(
         "asset_created",
@@ -215,6 +271,21 @@ async def _create(
         size_bytes=original.size_bytes,
     )
     return AssetView(original, rows[1:])
+
+
+async def _store(db: AsyncSession, storage: Storage, objects: list[tuple[str, bytes]]) -> None:
+    """Puts the bytes, then commits; on any failure deletes the keys it wrote."""
+    written: list[str] = []
+    try:
+        for key, data in objects:
+            await storage.put(key, data)
+            written.append(key)
+        await db.commit()
+    except BaseException:
+        for key in written:
+            with contextlib.suppress(Exception):
+                await storage.delete(key)
+        raise
 
 
 async def list_for_brand(
@@ -263,7 +334,13 @@ async def edit(
 
 async def delete(db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
     """Soft delete (FR-C4): the asset and its live children share one timestamp; bytes stay."""
-    asset = await _load(db, asset_id, workspace_id)
+    await soft_delete(db, await _load(db, asset_id, workspace_id))
+    await db.commit()
+
+
+async def soft_delete(db: AsyncSession, asset: Asset) -> None:
+    """Marks the asset and its live children deleted with one timestamp, in the caller's
+    transaction."""
     now = datetime.now(UTC)
     asset.deleted_at = now
     await db.execute(
@@ -271,7 +348,6 @@ async def delete(db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID)
         .where(Asset.parent_id == asset.id, Asset.deleted_at.is_(None))
         .values(deleted_at=now)
     )
-    await db.commit()
 
 
 async def restore(db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID) -> AssetView:

@@ -7,7 +7,7 @@ import re
 import unicodedata
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -30,7 +30,7 @@ from app.domain.strategy import Platform
 from app.providers.publishers.base import Publisher
 from app.providers.registry import ProviderRegistry
 from app.providers.storage.base import Storage
-from app.services import brand_profile, links, post_generation
+from app.services import assets, brand_profile, links, post_generation
 from app.services.compliance import gate
 from app.services.compliance.gate import ReviewFlag
 from app.services.post_generation import HASHTAG, PLATFORM_RULES
@@ -43,7 +43,11 @@ MAX_AHEAD = timedelta(days=366)
 ALT_MAX = 250
 # A check retries infrastructure errors (a moderation outage becomes a moderation_failed flag,
 # which retry clears); a regeneration's provider failures are not retryable.
-ATTEMPTS = {"review_check": 3, "post_regeneration": 1}
+ATTEMPTS = {
+    "review_check": 3,
+    "post_regeneration": 1,
+    "video_render": post_generation.RENDER_ATTEMPTS,
+}
 UNDOABLE = {"approved": "approve", "scheduled": "approve", "rejected": "reject", "skipped": "skip"}
 EDIT_FIELDS = ("text", "hashtags", "first_comment", "alt_text", "asset_id")
 RECHECK = ReviewFlag(level="block", code=gate.RECHECK_PENDING, message=gate.RECHECK_MESSAGE)
@@ -302,7 +306,8 @@ async def retry(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -
     """The job the post waits for when it is still queued or running, else a new one for the
     current version (no event). A variant whose moderation could not run (a provider outage the
     gate turns into a flag) or whose platform check depends on state outside its content
-    (connection, renditions) waits for a new check."""
+    (connection, renditions) waits for a new check. A `generating` post gets its video_render job
+    again, avoiding what the last one avoided."""
     post = await _lock(db, workspace_id, post_id)
     failed = [
         v
@@ -316,6 +321,8 @@ async def retry(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -
         kind = "review_check"
     elif post.status == "rejected":
         kind = "post_regeneration"
+    elif post.status == "generating":
+        kind = "video_render"
     else:
         raise AppError(
             "nothing_to_retry", 409, "This post isn't waiting for a job.", {"status": post.status}
@@ -331,7 +338,12 @@ async def retry(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -
             )
         )
     if job is None:
-        job = await _enqueue(db, post, kind)
+        if kind == "video_render":
+            last = await db.get(Job, post.pending_job_id) if post.pending_job_id else None
+            avoid = [uuid.UUID(a) for a in (last.payload.get("avoid", []) if last else [])]
+            job = await post_generation.enqueue_render(db, post, avoid)
+        else:
+            job = await _enqueue(db, post, kind)
         await db.commit()
         log.info("post_retried", post_id=str(post_id), job_id=str(job.id))
     return post, job
@@ -417,7 +429,8 @@ async def regenerate(
     publishers: Mapping[Platform, Publisher],
 ) -> dict[str, Any]:
     """FR-G3: a new version of a rejected post in place, written with the latest reject's reasons
-    and note. An undo or another event first makes it skip."""
+    and note; a video draft waits in `generating` for its video_render job. The rendered video it
+    replaces is soft-deleted. An undo or another event first makes it skip."""
     async with AsyncSession(engine) as db:
         post = await _read(db, workspace_id, post_id)
         if post is None or post.status != "rejected" or post.version != version:
@@ -430,9 +443,14 @@ async def regenerate(
         )
         slot = post.slot
         old = next((v for v in post.variants if v.platform == slot.platform), None)
+        old_asset = await db.get(Asset, old.asset_id) if old and old.asset_id else None
     if rejected is None or old is None:
         return SKIPPED
     reasons = rejected.reasons or []
+    video = old_asset if old_asset is not None and assets.is_rendered(old_asset) else None
+    avoid: list[uuid.UUID] = []
+    if "bad_image" in reasons and old_asset is not None:
+        avoid = assets.scene_ids(video) if video is not None else [old_asset.id]
     values = await post_generation.draft(
         engine,
         registry,
@@ -444,7 +462,7 @@ async def regenerate(
         ctx=ctx,
         publishers=publishers,
         feedback={"reasons": reasons, "note": rejected.note},
-        avoid_asset=old.asset_id if "bad_image" in reasons else None,
+        avoid_assets=avoid,
     )
     async with AsyncSession(engine) as db:
         await brand_profile._lock_brand(db, workspace_id, slot.brand_id)
@@ -452,11 +470,16 @@ async def regenerate(
         if post is None or post.status != "rejected" or post.version != version:
             return SKIPPED
         variant = next(v for v in post.variants if v.id == old.id)
-        for name, value in asdict(values).items():
+        for name, value in values.columns().items():
             setattr(variant, name, value)
         post.status = "needs_review"
         post.pending_job_id = None
         _event(db, post, "regenerated", None)
+        if values.as_video:
+            post.status = "generating"
+            await post_generation.enqueue_render(db, post, avoid)
+        if video is not None:  # superseded by the new version
+            await post_generation.discard_video(db, video.id)
         await db.commit()
     log.info("post_regenerated", post_id=str(post_id), version=version + 1)
     return {"outcome": "regenerated", "post_id": str(post_id)}
