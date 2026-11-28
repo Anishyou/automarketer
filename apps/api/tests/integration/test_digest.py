@@ -3,6 +3,7 @@ email, idempotent resends, template safety and the dev links command."""
 
 import asyncio
 import importlib
+import json
 import re
 import uuid
 from collections.abc import AsyncIterator
@@ -651,3 +652,41 @@ class TestFR_G7_DevLinks:
         r = await rig.tap(next(t for t in found if ".a." in t))
         assert r.status_code == 200, r.text
         assert r.json()["state"] == "approved"
+
+
+class TestFR_E2_VideoCards:
+    async def test_fr_e2_23_a_rendered_video_is_a_note_in_the_email_and_no_url_on_the_landing(
+        self, rig: Rig, storage: Any
+    ) -> None:
+        engine, ws = rig.engine, rig.c.workspace_id
+        await team(rig.c)
+        video = await seed_post(engine, ws, status="needs_review", starts_in=timedelta(days=1))
+        image = await seed_post(engine, ws, status="needs_review", starts_in=timedelta(days=2))
+        scenes = [str(uuid.uuid4()) for _ in range(5)]
+        await sql(
+            engine, "UPDATE assets SET deleted_at = now() WHERE parent_id = :i", i=video.asset_id
+        )
+        await sql(
+            engine,
+            "UPDATE assets SET type = 'video', ext = 'mp4', width = 1080, height = 1920,"
+            " provider = 'video_render', model = 'slideshow', prompt_used = :p WHERE id = :i",
+            p=json.dumps(scenes),
+            i=video.asset_id,
+        )
+        outbox = Outbox()
+        job = await run_digest(rig, outbox, storage, [video.brand_id, image.brand_id])
+        assert job["status"] == "succeeded", job["error"]
+        email = outbox.sent[0]
+        note = "Slideshow video of 5 photos"
+        assert email.html is not None
+        assert email.html.count(note) == 1
+        assert email.text.count(note) == 1
+        assert email.html.count("<img") == 1  # the image post keeps its picture, the video has none
+        # The approval landing page gives no URL for the video and keeps the image post's.
+        member = await rig.member()
+        r = await rig.tap((await rig.link(video, member)).approve)
+        assert r.status_code == 200, r.text
+        assert r.json()["post"]["photo_url"] is None
+        r = await rig.tap((await rig.link(image, member)).approve)
+        assert r.status_code == 200, r.text
+        assert isinstance(r.json()["post"]["photo_url"], str)

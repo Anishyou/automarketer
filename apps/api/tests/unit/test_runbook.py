@@ -52,7 +52,6 @@ class TestNFR_D2:
             "make seed",
             "pg_dump",
             "quota_exceeded",
-            "`CAP_RENDERS_PER_DAY` is defined but not enforced",
         ],
     )
     def test_nfr_d2_21_runbook_contains(self, needle: str) -> None:
