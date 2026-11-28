@@ -4,6 +4,7 @@ import * as React from "react";
 import { format } from "date-fns";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { flushSync } from "react-dom";
 import { addDays } from "@/components/brand/calendar-screen";
 import { saveFailed } from "@/components/brand/strategy-screen";
 import {
@@ -180,6 +181,7 @@ function useAccounts(brandId: string | null): WizardAccounts {
   const list = useQuery({ ...socialAccountsQuery(brandId), enabled: false });
   const { problem, sync } = useSocialAccountsSync(brandId);
   const [pending, setPending] = React.useState<Platform | null>(null);
+  const [failed, setFailed] = React.useState(false); // this visit's list request failed
   const visit = React.useRef<Visit | null>(null);
 
   // Lists again; answers whether there are rows now.
@@ -203,8 +205,11 @@ function useAccounts(brandId: string | null): WizardAccounts {
       fresh: false,
     };
     visit.current = now;
+    setFailed(false);
     void load().then((rows) => {
-      if (now.alive && rows && !now.fresh) void sync();
+      if (!now.alive) return;
+      setFailed(!rows);
+      if (rows && !now.fresh) void sync();
     });
     const back = () => {
       if (document.visibilityState !== "visible" || !now.armed || now.syncing) return;
@@ -212,8 +217,10 @@ function useAccounts(brandId: string | null): WizardAccounts {
       now.fresh = true;
       const { win, pressed } = now;
       void sync().then(({ data, stale }) => {
+        // A Connect pressed meanwhile owns the visit now: this answer is about an older window.
+        if (!now.alive || now.win !== win) return;
         now.syncing = false;
-        if (!now.alive || stale || !pressed) return;
+        if (stale || !pressed) return;
         const name = platform(pressed).short;
         const on = data?.items.some(
           (i) => toView(i.platform) === pressed && i.status === "connected",
@@ -250,27 +257,30 @@ function useAccounts(brandId: string | null): WizardAccounts {
       if (!win) return toast(BLOCKED);
       win.opener = null;
       if (now.win && !now.win.closed) now.win.close();
-      Object.assign(now, { win, waiting: true, armed: false, pressed: p });
+      Object.assign(now, { win, waiting: true, armed: false, syncing: false, pressed: p });
       setPending(p);
       void connectSocialAccount(brandId).then((answer) => {
         if (!now.alive || now.win !== win) return;
         now.waiting = false;
-        setPending(null);
+        // Rendered at once, so the pressed button is enabled again before it gets focus back.
+        flushSync(() => setPending(null));
         if (!("url" in answer)) {
           win.close();
-          return toast(answer.toast);
-        }
-        if (win.closed) return; // closed by the user meanwhile: cancelled
-        win.location.href = answer.url;
-        now.armed = true;
+          toast(answer.toast);
+        } else if (!win.closed) {
+          win.location.href = answer.url;
+          now.armed = true;
+          return;
+        } // else closed by the user meanwhile: cancelled
+        focusAction(p);
       });
     },
     [brandId, toast],
   );
 
   return {
-    // A Try again keeps "failed" while it runs (a new fetch with no data resets the error).
-    load: list.data ? "ready" : list.errorUpdateCount > 0 ? "failed" : "loading",
+    // A Try again keeps "failed" while it runs; a new visit shows Skeletons until its list answers.
+    load: list.data ? "ready" : failed ? "failed" : "loading",
     items: (list.data?.items ?? []).map((i) => ({
       platform: toView(i.platform),
       status: i.status,
@@ -281,7 +291,10 @@ function useAccounts(brandId: string | null): WizardAccounts {
     onOpen,
     onConnect,
     onRetry: async () => {
+      const now = visit.current;
       const rows = await load();
+      if (!now?.alive) return rows;
+      setFailed(!rows);
       if (rows) void sync();
       return rows;
     },

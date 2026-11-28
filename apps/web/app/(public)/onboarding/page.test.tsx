@@ -945,7 +945,7 @@ describe("FR-H8 onboarding accounts step", { timeout: 25000 }, () => {
       expect(opened[0].close).toHaveBeenCalled();
       expect(opened[0].location.href).toBe("");
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Connect Facebook" })).toBeEnabled(),
+        expect(screen.getByRole("button", { name: "Connect Facebook" })).toHaveFocus(),
       );
     },
   );
@@ -972,7 +972,7 @@ describe("FR-H8 onboarding accounts step", { timeout: 25000 }, () => {
     opened[0].closed = true;
     answer.release();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Connect Facebook" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "Connect Facebook" })).toHaveFocus(),
     );
     await syncs(1);
     expect(opened[0].location.href).toBe("");
@@ -1133,6 +1133,52 @@ describe("FR-H8 onboarding accounts step", { timeout: 25000 }, () => {
     expect(screen.queryByText(/Facebook isn't connected/)).toBeNull();
   });
 
+  // A return sync for Facebook still in flight when Connect Instagram is pressed.
+  async function connectInstagramDuringAFacebookReturnSync() {
+    const late = gate();
+    let n = 0;
+    routes[SYNC("b1")] = async () => {
+      if (++n === 2) await late.wait;
+      return json(200, NONE);
+    };
+    await toAccounts();
+    await connectFacebook();
+    await syncs(1);
+    comeBack();
+    await syncs(2);
+    routes[CONNECT("b1")] = () => json(200, { url: `${PARTNER_URL}?ig` });
+    fireEvent.click(await button("Connect Instagram"));
+    await waitFor(() => expect(opened[1]?.location.href).toBe(`${PARTNER_URL}?ig`), SLOW);
+    return late;
+  }
+
+  test("ac7_a_return_sync_answering_after_another_connect_neither_toasts_nor_disarms_it", async () => {
+    const late = await connectInstagramDuringAFacebookReturnSync();
+    late.release();
+    await settle();
+    expect(screen.queryByText(/Facebook isn't connected/)).toBeNull();
+    comeBack();
+    await syncs(3);
+    expect(
+      await screen.findByText("Instagram isn't connected. Try again, or skip for now.", {}, SLOW),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Connect Instagram" })).toHaveFocus(),
+    );
+  });
+
+  test("ac7_a_return_after_another_connect_syncs_while_the_older_return_sync_is_in_flight", async () => {
+    const late = await connectInstagramDuringAFacebookReturnSync();
+    comeBack();
+    await syncs(3);
+    expect(
+      await screen.findByText("Instagram isn't connected. Try again, or skip for now.", {}, SLOW),
+    ).toBeVisible();
+    late.release();
+    await settle();
+    expect(screen.queryByText(/Facebook isn't connected/)).toBeNull();
+  });
+
   test("ac7_a_return_sync_answer_survives_a_list_refetch_that_was_already_in_flight", async () => {
     const stale = gate();
     let lists = 0;
@@ -1256,6 +1302,32 @@ describe("FR-H8 onboarding accounts step", { timeout: 25000 }, () => {
     await settle();
     expect(count(SYNC("b1"))).toBe(1);
   }, 60000);
+
+  test("ac9_after_a_failed_list_the_next_arrival_shows_skeletons_and_syncs_once", async () => {
+    const list = gate();
+    let lists = 0;
+    routes[LIST("b1")] = async () => {
+      if (++lists <= 4) return json(500, err("internal")); // the first arrival and its 3 retries
+      await list.wait;
+      return json(200, NONE);
+    };
+    await toAccounts();
+    expect(
+      await screen.findByText("Couldn't load social accounts", {}, { timeout: 12000 }),
+    ).toBeVisible();
+    click("Back");
+    await h1("Choose how you'll post");
+    click("Continue");
+    await h1("Connect your accounts");
+    await waitFor(() => expect(lists).toBe(5), SLOW);
+    expect(screen.queryByText("Couldn't load social accounts")).toBeNull();
+    expect(within(screen.getByRole("main")).getByText("Loading")).toBeVisible();
+    list.release();
+    expect(await button("Connect Facebook")).toBeVisible();
+    await syncs(1);
+    await settle();
+    expect(count(SYNC("b1"))).toBe(1);
+  }, 30000);
 
   test("ac9_a_failed_list_still_lets_the_user_skip", async () => {
     routes[LIST("b1")] = () => json(500, err("internal"));
