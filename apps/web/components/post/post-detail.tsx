@@ -81,6 +81,7 @@ export function TryAgainBanner({
       action={
         <Button
           ref={button}
+          type="button"
           variant="secondary"
           size="sm"
           className="w-max"

@@ -15,14 +15,14 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiError } from "@/lib/api/client";
-import { isSafeUrl } from "@/lib/api/post-detail";
-import type { components } from "@/lib/api/schema";
+import {
+  connectSocialAccount,
+  PARTNER_PROBLEM as PARTNER,
+  socialAccountsQuery,
+  useSocialAccountsSync,
+  type SocialAccountsOut as Out,
+} from "@/lib/api/social-accounts";
 import { toView, useBrandHeader } from "@/lib/api/strategy";
-
-type Out = components["schemas"]["SocialAccountsOut"];
-type SyncProblem = { message: string; retry: boolean };
-
-const PARTNER = "Couldn't check with our publishing partner";
 const lead =
   "We post to these accounts through our publishing partner. Each brand connects its own.";
 
@@ -72,48 +72,10 @@ function Accounts({ brandId }: { brandId: string }) {
   // useBrandHeader's query, read from the cache (this component re-renders with it).
   const profileState = queryClient.getQueryState(["profile", brandId]);
   const profileFailed = profileState?.status === "error" && profileState.data === undefined;
-  const params = { params: { path: { brand_id: brandId } } };
-  const list = useQuery({
-    queryKey: ["social-accounts", brandId],
-    retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 3,
-    queryFn: async () => {
-      const { data, error, response } = await api.GET(
-        "/v1/brands/{brand_id}/social-accounts",
-        params,
-      );
-      if (!data) throw new ApiError(response.status, error);
-      return data;
-    },
-  });
-
-  const [problem, setProblem] = React.useState<SyncProblem | null>(null);
+  const list = useQuery(socialAccountsQuery(brandId));
+  const { problem, sync: syncAccounts } = useSocialAccountsSync(brandId);
   // Answers false when the sync left a problem worth trying again.
-  const sync = React.useCallback(async () => {
-    const again = { message: "These may be out of date. Try again in a minute.", retry: true };
-    try {
-      const { data, error, response } = await api.POST(
-        "/v1/brands/{brand_id}/social-accounts/sync",
-        { params: { path: { brand_id: brandId } } },
-      );
-      if (data) {
-        queryClient.setQueryData(["social-accounts", brandId], data);
-        setProblem(null);
-      } else if (response.status === 403) setProblem(null);
-      else if (response.status === 409)
-        setProblem({
-          message: (error as { error?: { message?: string } })?.error?.message ?? "",
-          retry: false,
-        });
-      else {
-        setProblem(again);
-        return false;
-      }
-      return true;
-    } catch {
-      setProblem(again);
-      return false;
-    }
-  }, [brandId, queryClient]);
+  const sync = React.useCallback(async () => (await syncAccounts()).ok, [syncAccounts]);
   const loaded = Boolean(list.data);
   const synced = React.useRef(false);
   React.useEffect(() => {
@@ -149,26 +111,10 @@ function Accounts({ brandId }: { brandId: string }) {
   const connect = async (platform: Platform) => {
     if (pending) return;
     setPending({ brandId, platform });
-    let description = "Check your connection and try again.";
-    try {
-      const { data, error, response } = await api.POST(
-        "/v1/brands/{brand_id}/social-accounts/connect",
-        { ...params, body: { return_to: "settings" } },
-      );
-      if (data && isSafeUrl(data.url)) return window.location.assign(data.url);
-      const message = (error as { error?: { message?: string } } | undefined)?.error?.message;
-      if (response.status === 403) {
-        setPending(null);
-        return toast({
-          variant: "error",
-          title: "You can't connect accounts",
-          description: "Ask an owner, admin or editor to connect them.",
-        });
-      }
-      if ((response.status === 502 || response.status === 409) && message) description = message;
-    } catch {}
+    const answer = await connectSocialAccount(brandId);
+    if ("url" in answer) return window.location.assign(answer.url);
     setPending(null);
-    toast({ variant: "error", title: "Couldn't connect", description });
+    toast(answer.toast);
   };
 
   if (list.error instanceof ApiError && [404, 422].includes(list.error.status))
