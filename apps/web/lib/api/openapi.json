@@ -1615,6 +1615,152 @@
         }
       }
     },
+    "/v1/brands/{brand_id}/calendar/slots": {
+      "post": {
+        "summary": "Add Slot",
+        "operationId": "add_slot_v1_brands__brand_id__calendar_slots_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/calendar-slots/{calendar_slot_id}": {
+      "patch": {
+        "summary": "Edit Slot",
+        "operationId": "edit_slot_v1_calendar_slots__calendar_slot_id__patch",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "calendar_slot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Calendar Slot Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotEditIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlotEditOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Slot",
+        "operationId": "delete_slot_v1_calendar_slots__calendar_slot_id__delete",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "calendar_slot_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Calendar Slot Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/calendar-slots/{calendar_slot_id}/generate": {
       "post": {
         "summary": "Generate Post",
@@ -6479,6 +6625,104 @@
         ],
         "title": "SkippedOut"
       },
+      "SlotEditIn": {
+        "properties": {
+          "starts_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "regenerate_idea": {
+            "type": "boolean",
+            "title": "Regenerate Idea",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SlotEditIn"
+      },
+      "SlotEditOut": {
+        "properties": {
+          "slot": {
+            "$ref": "#/components/schemas/SlotOut"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slot",
+          "job_id"
+        ],
+        "title": "SlotEditOut"
+      },
+      "SlotIn": {
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "facebook",
+              "gbp",
+              "linkedin"
+            ],
+            "title": "Platform"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "pillar": {
+            "type": "string",
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]{1,40}$",
+            "title": "Pillar"
+          },
+          "idea": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*[^\\s\\x00-\\x1f\\x7f-\\x9f][^\\x00-\\x1f\\x7f-\\x9f]*$",
+            "title": "Idea"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "image",
+              "carousel",
+              "video"
+            ],
+            "title": "Format"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "platform",
+          "starts_at",
+          "pillar",
+          "idea",
+          "format"
+        ],
+        "title": "SlotIn"
+      },
       "SlotOut": {
         "properties": {
           "id": {
@@ -6524,6 +6768,18 @@
           },
           "cites": {
             "$ref": "#/components/schemas/CitesOut"
+          },
+          "post_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post Id"
           }
         },
         "type": "object",
@@ -6535,7 +6791,8 @@
           "format",
           "idea",
           "why_now",
-          "cites"
+          "cites",
+          "post_id"
         ],
         "title": "SlotOut"
       },

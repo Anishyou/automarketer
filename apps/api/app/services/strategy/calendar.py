@@ -9,15 +9,17 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
-from typing import Annotated, Any, Literal, NamedTuple, get_args
+from typing import Annotated, Any, Literal, NamedTuple, cast, get_args
 
 import holidays
 import structlog
 from dateutil.tz import resolve_imaginary
 from dateutil.zoneinfo import get_zonefile_instance
 from pydantic import BaseModel, ConfigDict, Field, create_model
-from sqlalchemy import delete, exists, func, or_, select
+from sqlalchemy import String, delete, exists, func, or_, select
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.validation import CONTROL_CHARS
 from app.core.errors import AppError
@@ -28,6 +30,7 @@ from app.domain.posts import Post
 from app.domain.strategy import Day, Platform, Strategy, StrategyFields
 from app.providers.registry import ProviderRegistry
 from app.services import brand_profile
+from app.services.compliance.gate import _norm
 from app.services.strategy import strategies
 from app.services.strategy.verticals import VerticalGuide, guide_for
 from app.workers.queue import JobContext, JobQueue
@@ -64,6 +67,8 @@ GAP = timedelta(hours=2)  # the least time between two slots of one platform
 MAX_LEAD = timedelta(days=365)  # the latest start after tomorrow
 EARLIEST = date(2000, 1, 1)  # the earliest date a calendar range may read
 MAX_AHEAD = timedelta(days=730)  # the latest end of a range after today
+SLOT_AHEAD = timedelta(days=366)  # the latest a moved or added slot may start, as review.MAX_AHEAD
+PENDING = (JobStatus.queued, JobStatus.running)
 
 CALENDAR_SYSTEM = (
     "You write the post ideas for a brand's content calendar. The user message holds the brand "
@@ -74,6 +79,11 @@ CALENDAR_SYSTEM = (
     "pillar, angles, format, platform and season; the why-now says why it fits that date, in at "
     "most 160 characters. A slot with a holiday must be about that holiday. Set offer to the "
     "0-based index in profile.offers of the offer an idea uses, else null."
+)
+
+SLOT_IDEA_SYSTEM = (
+    CALENDAR_SYSTEM + " The brand wants a new idea for this slot: write one that differs from "
+    "previous_idea."
 )
 
 CALENDAR_PROMPT_HEADER = "Brand profile, vertical guide, languages and slots:\n"
@@ -249,13 +259,18 @@ def plan(
 
 
 def build_calendar_prompt(
-    profile: BrandProfile, guide: VerticalGuide, fields: StrategyFields, slots: list[PlannedSlot]
+    profile: BrandProfile,
+    guide: VerticalGuide,
+    fields: StrategyFields,
+    slots: list[PlannedSlot],
+    *,
+    previous_idea: str | None = None,
 ) -> str:
     """The profile's values (no confidence, no evidence: snippets are crawl text), the guide, the
-    languages and the slots."""
+    languages and the slots, and the idea a new one replaces when there is one."""
     values = {name: field["value"] for name, field in profile.model_dump(mode="json").items()}
     angles = {p.name: p.angles for p in fields.pillars}
-    data = {
+    data: dict[str, Any] = {
         "profile": values,
         "guide": guide.model_dump(mode="json"),
         "languages": fields.languages,
@@ -267,7 +282,7 @@ def build_calendar_prompt(
                 "time": s.time,
                 "platform": s.platform,
                 "pillar": s.pillar,
-                "angles": angles[s.pillar],
+                "angles": angles.get(s.pillar, []),  # a slot's pillar may have left the strategy
                 "format": s.format,
                 "holiday": s.holiday,
                 "season": s.season,
@@ -275,6 +290,8 @@ def build_calendar_prompt(
             for n, s in enumerate(slots, 1)
         ],
     }
+    if previous_idea is not None:
+        data["previous_idea"] = previous_idea
     return CALENDAR_PROMPT_HEADER + json.dumps(data, ensure_ascii=False)
 
 
@@ -453,8 +470,9 @@ async def list_slots(
     brand_id: uuid.UUID,
     from_: date | None,
     to: date | None,
-) -> tuple[str, list[CalendarSlot]]:
-    """The brand's time zone and its slots from local midnight `from_` to local midnight `to`.
+) -> tuple[str, list[tuple[CalendarSlot, uuid.UUID | None]]]:
+    """The brand's time zone and its slots, each with its post's id or None, from local midnight
+    `from_` to local midnight `to`.
 
     By default the window is tomorrow through tomorrow + 27 in the brand zone, the
     default generation window (the window a default generate requested now would plan).
@@ -475,8 +493,10 @@ async def list_slots(
             422,
             "to must be after from and at most 92 days after it, from 2000 to 2 years ahead.",
         )
-    rows = await db.scalars(
-        select(CalendarSlot).where(
+    rows = await db.execute(
+        select(CalendarSlot, Post.id)
+        .outerjoin(Post, Post.slot_id == CalendarSlot.id)
+        .where(
             CalendarSlot.workspace_id == workspace_id,
             CalendarSlot.brand_id == brand_id,
             CalendarSlot.starts_at >= to_utc(start, "00:00", tz),
@@ -484,7 +504,300 @@ async def list_slots(
         )
     )
     order: dict[str, int] = {p: i for i, p in enumerate(PLATFORMS)}
-    return timezone, sorted(rows, key=lambda r: (r.starts_at, order.get(r.platform, len(order))))
+    slots = [(slot, post_id) for slot, post_id in rows]
+    return timezone, sorted(
+        slots, key=lambda r: (r[0].starts_at, order.get(r[0].platform, len(order)))
+    )
+
+
+def post_pending() -> ColumnElement[bool]:
+    """A queued or running post_generation job for the slot."""
+    return exists().where(
+        Job.workspace_id == CalendarSlot.workspace_id,
+        Job.type == "post_generation",
+        Job.status.in_(PENDING),
+        Job.cancel_requested.is_(False),  # a job being cancelled will not deliver a post
+        Job.payload["slot_id"].astext == sql_cast(CalendarSlot.id, String),
+    )
+
+
+def _not_found() -> AppError:
+    return AppError("calendar_slot_not_found", 404, "Calendar slot not found")
+
+
+async def _lock_slot(db: AsyncSession, workspace_id: uuid.UUID, slot_id: uuid.UUID) -> CalendarSlot:
+    """The slot, locked after its brand: the order the post_generation handler locks in."""
+    mine = (CalendarSlot.id == slot_id, CalendarSlot.workspace_id == workspace_id)
+    brand_id = await db.scalar(select(CalendarSlot.brand_id).where(*mine))
+    if brand_id is None:
+        raise _not_found()
+    await brand_profile._lock_brand(db, workspace_id, brand_id)
+    slot = await db.scalar(
+        select(CalendarSlot)
+        .where(*mine)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if slot is None:  # deleted while this request waited for the lock
+        raise _not_found()
+    return slot
+
+
+async def _refusal(db: AsyncSession, slot: CalendarSlot) -> AppError | None:
+    """Why a locked slot may not change, or None (FR-D4). Only a future slot without a post or a
+    post on its way is editable: review and the publisher own the others."""
+    if not slot.starts_at > now():
+        return AppError("slot_started", 409, "This slot's time has passed.")
+    taken = await db.scalar(select(HAS_POST | post_pending()).where(CalendarSlot.id == slot.id))
+    if taken:
+        return AppError("slot_has_post", 409, "This slot's post is written or being written.")
+    return None
+
+
+async def _editable(db: AsyncSession, slot: CalendarSlot) -> None:
+    if (refusal := await _refusal(db, slot)) is not None:
+        raise refusal
+
+
+def _check_time(starts_at: datetime) -> None:
+    # A difference only, so year 1 or 9999 cannot overflow.
+    if not timedelta(0) < starts_at - now() <= SLOT_AHEAD:
+        raise AppError("invalid_slot_time", 422, "A slot starts from now to 366 days ahead.")
+
+
+async def _check_gap(
+    db: AsyncSession,
+    brand_id: uuid.UUID,
+    platform: str,
+    at: datetime,
+    *,
+    other_than: uuid.UUID | None = None,
+) -> None:
+    """FR-D3's GAP between two slots of one platform; the slot being moved does not count."""
+    near = select(CalendarSlot.id).where(
+        CalendarSlot.brand_id == brand_id,
+        CalendarSlot.platform == platform,
+        CalendarSlot.starts_at > at - GAP,
+        CalendarSlot.starts_at < at + GAP,
+        CalendarSlot.id != other_than,  # IS NOT NULL when None
+    )
+    if await db.scalar(near.limit(1)) is not None:
+        raise AppError(
+            "slot_too_close", 409, "Another slot of this platform is less than 2 hours away."
+        )
+
+
+async def _brand(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> Brand:
+    return (
+        await db.scalars(
+            select(Brand).where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
+        )
+    ).one()
+
+
+async def edit_slot(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    slot_id: uuid.UUID,
+    *,
+    starts_at: datetime | None,
+    regenerate_idea: bool,
+) -> tuple[CalendarSlot, Job | None]:
+    """FR-D4: moves a slot, asks for a new idea, or both, in one transaction with every refusal
+    before any write. Returns the slot and the slot_idea job queued or reused, if any."""
+    slot = await _lock_slot(db, workspace_id, slot_id)
+    await _editable(db, slot)
+    move = starts_at if starts_at is not None and starts_at != slot.starts_at else None
+    if move is not None:
+        _check_time(move)
+        await _check_gap(db, slot.brand_id, slot.platform, move, other_than=slot.id)
+    if regenerate_idea:
+        await _saved_strategy(db, workspace_id, slot.brand_id)
+        await brand_profile.get(db, workspace_id, slot.brand_id)
+    pending = list(
+        await db.scalars(
+            select(Job)
+            .where(
+                Job.workspace_id == workspace_id,
+                Job.type == "slot_idea",
+                Job.status.in_(PENDING),
+                Job.cancel_requested.is_(False),  # a job being cancelled will not deliver an idea
+                Job.payload["slot_id"].astext == str(slot_id),
+            )
+            .order_by(Job.created_at.desc())
+            .with_for_update()
+        )
+    )
+    if move is not None:
+        brand = await _brand(db, workspace_id, slot.brand_id)
+        tz = zone(brand.timezone)
+        new_day = move.astimezone(tz).date()
+        new_season = season(new_day, brand.country)
+        # FR-D6: a holiday cite belongs to its local day, a season cite to its season.
+        if (slot.cites_kind == "holiday" and new_day != slot.starts_at.astimezone(tz).date()) or (
+            slot.cites_kind == "season" and new_season != slot.cites_label
+        ):
+            slot.cites_kind, slot.cites_label, slot.why_now = "season", new_season, ""
+        slot.starts_at = move.astimezone(UTC)
+        # A pending idea was asked for the old day: cancel it and ask again for the new one.
+        if pending and not regenerate_idea:
+            row = await strategies._row(db, workspace_id, slot.brand_id)
+            regenerate_idea = row is not None and row.saved_at is not None
+        for job in pending:
+            job.cancel_requested = True
+            if job.status is JobStatus.queued:
+                job.status = JobStatus.cancelled
+        pending = []
+    out: Job | None = None
+    if regenerate_idea:
+        out = pending[0] if pending else await _enqueue_idea(db, workspace_id, slot_id)
+    await db.commit()
+    return slot, out
+
+
+async def _enqueue_idea(db: AsyncSession, workspace_id: uuid.UUID, slot_id: uuid.UUID) -> Job:
+    return await JobQueue.enqueue(
+        db,
+        workspace_id=workspace_id,
+        type="slot_idea",
+        payload={"slot_id": str(slot_id)},
+        # One attempt: a non-retryable provider error must end the job at once, not re-queue it.
+        max_attempts=1,
+    )
+
+
+async def add_slot(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    *,
+    platform: Platform,
+    starts_at: datetime,
+    pillar: str,
+    format: Format,  # noqa: A002
+    idea: str,
+) -> CalendarSlot:
+    """FR-D4: a slot the user adds, with their idea, no why-now and the season it falls in."""
+    await brand_profile._lock_brand(db, workspace_id, brand_id)
+    strategy = await _saved_strategy(db, workspace_id, brand_id)
+    fields = StrategyFields.model_validate(strategy.fields)
+    if platform not in fields.cadence:
+        raise AppError("unknown_platform", 422, "This platform is not in the brand's strategy.")
+    name = next(
+        (p.name for p in fields.pillars if _norm(p.name).strip() == _norm(pillar).strip()), None
+    )
+    if name is None:
+        raise AppError("unknown_pillar", 422, "This pillar is not in the brand's strategy.")
+    if platform == "gbp" and format != "image":
+        raise AppError("invalid_format", 422, "Google Business Profile posts are images.")
+    _check_time(starts_at)
+    await _check_gap(db, brand_id, platform, starts_at)
+    brand = await _brand(db, workspace_id, brand_id)
+    slot = CalendarSlot(
+        workspace_id=workspace_id,
+        brand_id=brand_id,
+        job_id=None,
+        platform=platform,
+        starts_at=starts_at.astimezone(UTC),
+        pillar=name,  # the strategy's own spelling
+        format=format,
+        idea=idea,
+        why_now="",
+        cites_kind="season",
+        cites_label=season(starts_at.astimezone(zone(brand.timezone)).date(), brand.country),
+    )
+    db.add(slot)
+    await db.commit()
+    return slot
+
+
+async def delete_slot(db: AsyncSession, workspace_id: uuid.UUID, slot_id: uuid.UUID) -> None:
+    """FR-D4: removes an editable slot, so the cascade never reaches a post."""
+    slot = await _lock_slot(db, workspace_id, slot_id)
+    await _editable(db, slot)
+    await db.delete(slot)
+    await db.commit()
+
+
+async def new_idea(
+    engine: AsyncEngine,
+    registry: ProviderRegistry,
+    *,
+    workspace_id: uuid.UUID,
+    slot_id: uuid.UUID,
+    job_id: uuid.UUID,
+    ctx: JobContext,
+) -> dict[str, Any]:
+    """The slot_idea job (FR-D4): one new idea for an editable slot, written only while the slot
+    keeps the time and the saved strategy the idea was written for."""
+    skipped = {"outcome": "skipped"}
+    async with AsyncSession(engine) as db:
+        slot = await db.scalar(
+            select(CalendarSlot).where(
+                CalendarSlot.id == slot_id, CalendarSlot.workspace_id == workspace_id
+            )
+        )
+        if slot is None:
+            return skipped
+        strategy = await strategies._row(db, workspace_id, slot.brand_id)
+        if strategy is None or strategy.saved_at is None or await _refusal(db, slot):
+            return skipped
+        starts_at, saved_at = slot.starts_at, strategy.saved_at
+        fields = StrategyFields.model_validate(strategy.fields)
+        current = await brand_profile.get(db, workspace_id, slot.brand_id)
+        brand = await _brand(db, workspace_id, slot.brand_id)
+    profile = BrandProfile.model_validate(current.fields)
+    local = starts_at.astimezone(zone(brand.timezone))
+    names: dict[date, str] = {}
+    if brand.country is not None:
+        names = dict(
+            holidays.country_holidays(brand.country, subdiv=brand.region, years=[local.year])
+        )
+    planned = PlannedSlot(
+        platform=cast(Platform, slot.platform),
+        day=local.date(),
+        time=local.strftime("%H:%M"),
+        starts_at=starts_at,
+        pillar=slot.pillar,
+        format=cast(Format, slot.format),
+        holiday=names.get(local.date()),
+        season=season(local.date(), brand.country),
+    )
+    await ctx.raise_if_cancelled()
+    out = await registry.structured(
+        ideas_model(1),
+        workspace_id=workspace_id,
+        job_id=job_id,
+        system=SLOT_IDEA_SYSTEM,
+        prompt=build_calendar_prompt(
+            profile,
+            guide_for(profile.industry.value.vertical),
+            fields,
+            [planned],
+            previous_idea=slot.idea,
+        ),
+    )
+    await ctx.raise_if_cancelled()
+    (idea,) = out.ideas
+    kind, label = _cite(planned, idea, profile.offers.value)
+    async with AsyncSession(engine) as db:
+        try:
+            slot = await _lock_slot(db, workspace_id, slot_id)
+        except AppError:
+            return skipped  # deleted during the call
+        row = await strategies._row(db, workspace_id, slot.brand_id)
+        if (
+            slot.starts_at != starts_at
+            or row is None
+            or row.saved_at != saved_at
+            or await _refusal(db, slot) is not None
+        ):
+            return skipped
+        slot.idea, slot.why_now = idea.idea, idea.why_now
+        slot.cites_kind, slot.cites_label = kind, label
+        await db.commit()
+    log.info("slot_idea_written", slot_id=str(slot_id), job_id=str(job_id))
+    return {"outcome": "regenerated", "slot_id": str(slot_id)}
 
 
 def _cite(slot: PlannedSlot, idea: SlotIdea, offers: list[Offer]) -> tuple[str, str]:

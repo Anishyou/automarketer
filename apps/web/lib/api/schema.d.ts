@@ -471,6 +471,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/brands/{brand_id}/calendar/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Slot */
+        post: operations["add_slot_v1_brands__brand_id__calendar_slots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/calendar-slots/{calendar_slot_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Slot */
+        delete: operations["delete_slot_v1_calendar_slots__calendar_slot_id__delete"];
+        options?: never;
+        head?: never;
+        /** Edit Slot */
+        patch: operations["edit_slot_v1_calendar_slots__calendar_slot_id__patch"];
+        trace?: never;
+    };
     "/v1/calendar-slots/{calendar_slot_id}/generate": {
         parameters: {
             query?: never;
@@ -2133,6 +2168,44 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** SlotEditIn */
+        SlotEditIn: {
+            /** Starts At */
+            starts_at?: string | null;
+            /**
+             * Regenerate Idea
+             * @default false
+             */
+            regenerate_idea: boolean;
+        };
+        /** SlotEditOut */
+        SlotEditOut: {
+            slot: components["schemas"]["SlotOut"];
+            /** Job Id */
+            job_id: string | null;
+        };
+        /** SlotIn */
+        SlotIn: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Pillar */
+            pillar: string;
+            /** Idea */
+            idea: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "image" | "carousel" | "video";
+        };
         /** SlotOut */
         SlotOut: {
             /**
@@ -2162,6 +2235,8 @@ export interface components {
             /** Why Now */
             why_now: string;
             cites: components["schemas"]["CitesOut"];
+            /** Post Id */
+            post_id: string | null;
         };
         /** SnapshotOut */
         SnapshotOut: {
@@ -3582,6 +3657,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_slot_v1_brands__brand_id__calendar_slots_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_slot_v1_calendar_slots__calendar_slot_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                calendar_slot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_slot_v1_calendar_slots__calendar_slot_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                calendar_slot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlotEditOut"];
                 };
             };
             /** @description Validation Error */
