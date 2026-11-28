@@ -272,8 +272,9 @@ make build       # docker build api + next build
   holiday pull and season are code, the LLM writes only ideas via `ideas_model(n)`; local times become UTC only
   through dateutil's bundled zones, `get_zonefile_instance()` + `resolve_imaginary`, never `zoneinfo`), router
   `app/api/calendar.py` (`POST /v1/brands/{brand_id}/calendar/generate` queues `calendar_generation`, 409
-  `strategy_not_saved` without a saved strategy; `GET …/calendar?from=&to=` in local dates); the job in
-  `app/workers/handlers/calendar_generation.py` replaces only the brand's slots inside its window that have no post
+  `strategy_not_saved` without a saved strategy; `GET …/calendar?from=&to=` in local dates, by default
+  tomorrow through tomorrow + 27 in the brand zone, the default generation window (the window a default generate
+  requested now would plan)); the job in `app/workers/handlers/calendar_generation.py` replaces only the brand's slots inside its window that have no post
   and writes nothing when the strategy was saved again meanwhile
 - Posts (FR-E1/E2/N2): models `Post` (one per slot, `status`) and `PostVariant` (one platform's copy, hashtags without
   `#`, `link`, visual, `ai_generated`, `review_flags`) in `app/domain/posts.py`; `Workspace.ai_images`
