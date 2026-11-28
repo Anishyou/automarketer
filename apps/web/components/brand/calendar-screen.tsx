@@ -805,7 +805,13 @@ export function CalendarScreen({
                           moveTo(sheetItem.id, moveDay);
                         }}
                       >
-                        <Label htmlFor="move-day">Move to another day</Label>
+                        {/* The field comes after the Label, so peer-disabled can't dim it. */}
+                        <Label
+                          htmlFor="move-day"
+                          className={cn(blocked(sheetItem) && "opacity-50")}
+                        >
+                          Move to another day
+                        </Label>
                         <div className="flex gap-2">
                           <Input
                             id="move-day"
