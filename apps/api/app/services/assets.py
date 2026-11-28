@@ -24,6 +24,7 @@ from app.providers.storage.keys import asset_key
 from app.providers.video.base import RenderedVideo
 from app.services import asset_media
 from app.services.asset_media import Rendition
+from app.services.overlay import Overlaid
 
 log = structlog.get_logger()
 
@@ -32,12 +33,31 @@ URL_EXPIRES_IN = 900
 # The video_render job's marker on the videos it stores (FR-F1), whatever provider rendered them.
 RENDER_PROVIDER = "video_render"
 RENDER_MODEL = "slideshow"
+# A post's overlay composite (FR-E4): a child of its base, never listed as a rendition.
+OVERLAY = "overlay"
+# The base columns a composite keeps unchanged: its provenance, rights and AI flag.
+OVERLAY_COPIED = (
+    "workspace_id",
+    "brand_id",
+    "type",
+    "source",
+    "name",
+    "origin_url",
+    "created_by",
+    "rights_confirmed_at",
+    "rights_confirmed_by",
+    "prompt_used",
+    "provider",
+    "model",
+    "seed",
+    "alt_text",
+)
 
 
 @dataclass(frozen=True)
 class AssetView:
     asset: Asset
-    derived: list[Asset]  # non-deleted children in asset_media.VARIANTS order
+    derived: list[Asset]  # non-deleted renditions in asset_media.VARIANTS order
 
 
 async def upload(
@@ -155,6 +175,38 @@ async def create_rendered(
     await db.flush()
     await _store(db, storage, [(asset_key(workspace_id, brand_id, row.id, "mp4"), video.data)])
     log.info("asset_created", asset_id=str(row.id), type="video", source=source)
+    return row
+
+
+async def create_overlaid(
+    db: AsyncSession, storage: Storage, base: Asset, out: Overlaid
+) -> Asset | None:
+    """FR-E4: the overlay composite of `base` as its `overlay` child, with the base's provenance;
+    None, and nothing stored, once the base is deleted. The share lock holds off a delete of the
+    base until the child is committed, so the delete's child cascade marks it too."""
+    live = await db.scalar(
+        select(Asset.id)
+        .where(Asset.id == base.id, Asset.deleted_at.is_(None))
+        .with_for_update(read=True)
+    )
+    if live is None:
+        return None
+    row = Asset(
+        parent_id=base.id,
+        variant=OVERLAY,
+        ext="jpg",
+        size_bytes=len(out.data),
+        width=out.width,
+        height=out.height,
+        colours=[],
+        tags=[],
+        **{name: getattr(base, name) for name in OVERLAY_COPIED},
+    )
+    db.add(row)
+    await db.flush()
+    await _store(
+        db, storage, [(asset_key(row.workspace_id, row.brand_id, row.id, "jpg"), out.data)]
+    )
     return row
 
 
@@ -409,7 +461,11 @@ async def _load(
 async def _views(db: AsyncSession, assets: list[Asset]) -> list[AssetView]:
     children = await db.scalars(
         select(Asset)
-        .where(Asset.parent_id.in_([a.id for a in assets]), Asset.deleted_at.is_(None))
+        .where(
+            Asset.parent_id.in_([a.id for a in assets]),
+            Asset.deleted_at.is_(None),
+            Asset.variant != OVERLAY,  # a post's composite, not a rendition
+        )
         .execution_options(populate_existing=True)
     )
     by_parent: dict[uuid.UUID, list[Asset]] = {a.id: [] for a in assets}
