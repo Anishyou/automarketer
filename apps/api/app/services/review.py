@@ -3,6 +3,7 @@ ReviewEvents, undo, retry and bulk approve, and the review_check and post_regene
 ReviewEvent adds 1 to posts.version. This module owns the moves into and out of `needs_review`;
 job 029 (the publisher) owns approved -> scheduled -> publishing -> published/failed."""
 
+import contextlib
 import re
 import unicodedata
 import uuid
@@ -259,7 +260,11 @@ async def edit(
         )
         post.slot.starts_at = moved.astimezone(UTC)
     for variant, values in planned:
-        replaced = await db.get(Asset, variant.asset_id) if "asset_id" in values else None
+        replaced = (
+            await db.get(Asset, variant.asset_id)
+            if "asset_id" in values and variant.asset_id is not None
+            else None
+        )
         for name, value in values.items():
             setattr(variant, name, value)
         variant.review_flags = [RECHECK.model_dump(mode="json")]
@@ -470,24 +475,30 @@ async def regenerate(
         feedback={"reasons": reasons, "note": rejected.note},
         avoid_assets=avoid,
     )
-    async with AsyncSession(engine) as db:
-        await brand_profile._lock_brand(db, workspace_id, slot.brand_id)
-        post = await _read(db, workspace_id, post_id, lock=True)
-        if post is None or post.status != "rejected" or post.version != version:
+    try:
+        async with AsyncSession(engine) as db:
+            await brand_profile._lock_brand(db, workspace_id, slot.brand_id)
+            post = await _read(db, workspace_id, post_id, lock=True)
+            if post is None or post.status != "rejected" or post.version != version:
+                await post_generation.discard_overlay(engine, values.asset_id)
+                return SKIPPED
+            variant = next(v for v in post.variants if v.id == old.id)
+            for name, value in values.columns().items():
+                setattr(variant, name, value)
+            post.status = "needs_review"
+            post.pending_job_id = None
+            _event(db, post, "regenerated", None)
+            if values.as_video:
+                post.status = "generating"
+                await post_generation.enqueue_render(db, post, avoid)
+            if old_asset is not None and (video is not None or old_asset.variant == assets.OVERLAY):
+                # superseded by the new version
+                await post_generation.discard_video(db, old_asset.id)
+            await db.commit()
+    except BaseException:
+        with contextlib.suppress(Exception):  # no variant stored it; the original error wins
             await post_generation.discard_overlay(engine, values.asset_id)
-            return SKIPPED
-        variant = next(v for v in post.variants if v.id == old.id)
-        for name, value in values.columns().items():
-            setattr(variant, name, value)
-        post.status = "needs_review"
-        post.pending_job_id = None
-        _event(db, post, "regenerated", None)
-        if values.as_video:
-            post.status = "generating"
-            await post_generation.enqueue_render(db, post, avoid)
-        if old_asset is not None and (video is not None or old_asset.variant == assets.OVERLAY):
-            await post_generation.discard_video(db, old_asset.id)  # superseded by the new version
-        await db.commit()
+        raise
     log.info("post_regenerated", post_id=str(post_id), version=version + 1)
     return {"outcome": "regenerated", "post_id": str(post_id)}
 

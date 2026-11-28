@@ -1289,6 +1289,33 @@ class TestFR_E4:
         (comp,) = await overlays(env, photo)
         assert comp["deleted_at"] is not None
 
+    async def test_fr_e4_9_a_failed_post_write_leaves_no_orphan_and_a_rerun_one_composite(
+        self, env: Env, rig: Rig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await env.ready()
+        photo, _ = await owner_photo(env, rig)
+        slot = await add_slot(env)
+        bp = importlib.import_module("app.services.brand_profile")
+        original = bp._lock_brand
+        calls: list[int] = []
+
+        async def flaky(*a: Any, **kw: Any) -> Any:
+            if not calls:  # the composite is stored: the post write fails
+                calls.append(1)
+                raise RuntimeError("lock failed")
+            return await original(*a, **kw)
+
+        monkeypatch.setattr(bp, "_lock_brand", flaky)
+        await go(env, rig, slot, ok=False)
+        assert calls
+        (first,) = await overlays(env, photo)
+        assert first["deleted_at"] is not None
+        assert await post_count(env) == 0
+        await go(env, rig, slot)
+        (v,) = await variants(env)
+        (live,) = await overlays(env, photo, live=True)
+        assert v["asset_id"] == live["id"] != first["id"]
+
     async def test_fr_e4_11_consecutive_posts_rotate_over_the_photos(
         self, env: Env, rig: Rig
     ) -> None:

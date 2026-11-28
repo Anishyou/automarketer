@@ -1797,6 +1797,19 @@ class TestFR_E4:
         assert (await arow(env, old["id"]))["deleted_at"] is not None
         assert (await arow(env, only))["deleted_at"] is None
 
+    async def test_fr_e4_12_a_regeneration_while_the_photo_is_deleted_outlives_its_restore(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        base = await photo(env, rig, source="owner", alt=OLD_ALT)
+        post, old = await gen_post(env, rig)
+        assert (await call(env, "DELETE", f"/v1/assets/{base}")).status_code == 204
+        await regen(env, rig, post)
+        assert (await variant(env, post))["asset_id"] != old["id"]
+        assert (await call(env, "POST", f"/v1/assets/{base}/restore")).status_code == 200
+        assert (await arow(env, base))["deleted_at"] is None
+        assert (await arow(env, old["id"]))["deleted_at"] is not None
+
     async def test_fr_e4_12_a_regenerated_video_draft_drops_the_old_composite(
         self, env: Env, rig: Rig
     ) -> None:
@@ -1837,6 +1850,20 @@ class TestFR_E4:
             "to": str(base),
         }
         assert want in ev["diff"]
+
+    async def test_fr_e4_13_a_text_edit_while_the_photo_is_deleted_outlives_its_restore(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        base = await photo(env, rig, source="owner", alt=OLD_ALT)
+        post, comp = await gen_post(env, rig)
+        assert (await call(env, "DELETE", f"/v1/assets/{base}")).status_code == 204
+        r = await edit(env, post, ig(text="A different caption for this post."))
+        assert r.status_code == 200, r.text
+        assert (await variant(env, post))["asset_id"] == base
+        assert (await call(env, "POST", f"/v1/assets/{base}/restore")).status_code == 200
+        assert (await arow(env, base))["deleted_at"] is None
+        assert (await arow(env, comp["id"]))["deleted_at"] is not None
 
     async def test_fr_e4_13_swapping_the_photo_uses_the_new_one_plain(
         self, env: Env, rig: Rig

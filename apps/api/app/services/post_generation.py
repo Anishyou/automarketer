@@ -12,7 +12,7 @@ import re
 import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
 import structlog
@@ -533,9 +533,13 @@ async def discard_video(db: AsyncSession, video_id: uuid.UUID) -> None:
     await db.flush()  # a variant rewritten in this transaction no longer points at it
     if await db.scalar(select(PostVariant.id).where(PostVariant.asset_id == video_id).limit(1)):
         return
-    video = await db.scalar(select(Asset).where(Asset.id == video_id, Asset.deleted_at.is_(None)))
-    if video is not None:
+    video = await db.get(Asset, video_id)
+    if video is None:
+        return
+    if video.deleted_at is None:
         await assets.soft_delete(db, video)
+    else:  # deleted with its parent: its own stamp, so restoring the parent leaves it deleted
+        video.deleted_at = datetime.now(UTC)
 
 
 async def discard_overlay(engine: AsyncEngine, asset_id: uuid.UUID | None) -> None:
@@ -543,9 +547,7 @@ async def discard_overlay(engine: AsyncEngine, asset_id: uuid.UUID | None) -> No
     if asset_id is None:
         return
     async with AsyncSession(engine) as db:
-        variant = await db.scalar(
-            select(Asset.variant).where(Asset.id == asset_id, Asset.deleted_at.is_(None))
-        )
+        variant = await db.scalar(select(Asset.variant).where(Asset.id == asset_id))
         if variant == assets.OVERLAY:
             await discard_video(db, asset_id)
             await db.commit()
@@ -835,40 +837,45 @@ async def generate(
         publishers=publishers,
     )
 
-    async with AsyncSession(engine) as db:
-        # The calendar write takes the brand lock too, so it cannot delete the slot under us.
-        await brand_profile._lock_brand(db, workspace_id, slot.brand_id)
-        locked = await db.scalar(
-            select(CalendarSlot.id).where(CalendarSlot.id == slot_id).with_for_update()
-        )
-        if locked is None:
-            await discard_overlay(engine, values.asset_id)
-            return {"outcome": "skipped"}  # deleted while the job ran
-        if existing := await _post_on(db, slot_id, job_id):
-            await discard_overlay(engine, values.asset_id)
-            return existing
-        post = Post(
-            workspace_id=workspace_id,
-            brand_id=slot.brand_id,
-            slot_id=slot_id,
-            job_id=job_id,
-            status="generating" if values.as_video else "needs_review",
-            version=1,  # set here, not by the server default, so enqueue_render can read it
-        )
-        db.add(post)
-        await db.flush()
-        db.add(
-            PostVariant(
-                workspace_id=workspace_id,
-                post_id=post.id,
-                platform=slot.platform,
-                **values.columns(),
+    try:
+        async with AsyncSession(engine) as db:
+            # The calendar write takes the brand lock too, so it cannot delete the slot under us.
+            await brand_profile._lock_brand(db, workspace_id, slot.brand_id)
+            locked = await db.scalar(
+                select(CalendarSlot.id).where(CalendarSlot.id == slot_id).with_for_update()
             )
-        )
-        if values.as_video:
-            await enqueue_render(db, post, [])
-        post_id = post.id
-        await db.commit()
+            if locked is None:
+                await discard_overlay(engine, values.asset_id)
+                return {"outcome": "skipped"}  # deleted while the job ran
+            if existing := await _post_on(db, slot_id, job_id):
+                await discard_overlay(engine, values.asset_id)
+                return existing
+            post = Post(
+                workspace_id=workspace_id,
+                brand_id=slot.brand_id,
+                slot_id=slot_id,
+                job_id=job_id,
+                status="generating" if values.as_video else "needs_review",
+                version=1,  # set here, not by the server default, so enqueue_render can read it
+            )
+            db.add(post)
+            await db.flush()
+            db.add(
+                PostVariant(
+                    workspace_id=workspace_id,
+                    post_id=post.id,
+                    platform=slot.platform,
+                    **values.columns(),
+                )
+            )
+            if values.as_video:
+                await enqueue_render(db, post, [])
+            post_id = post.id
+            await db.commit()
+    except BaseException:
+        with contextlib.suppress(Exception):  # no variant stored it; the original error wins
+            await discard_overlay(engine, values.asset_id)
+        raise
     log.info(
         "post_generated",
         post_id=str(post_id),
