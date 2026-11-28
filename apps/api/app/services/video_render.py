@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, cast
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -56,6 +56,10 @@ FALLBACKS = {
         "Planned as a video, but the photos couldn't be checked, so it is one photo."
     ),
     "quota_exceeded": "Planned as a video, but today's video limit is reached, so it is one photo.",
+    "request_limit": (
+        "Planned as a video, but today's request limit is reached, so it is one photo."
+    ),
+    "photo_deleted": "Planned as a video, but one of its photos was deleted, so it is one photo.",
     "cancelled": "Planned as a video, but the video was cancelled, so it is one photo.",
     "render_failed": FAILED,
     "output_invalid": FAILED,
@@ -93,7 +97,7 @@ async def render(
     """The job: skip, reuse an earlier attempt's video or make one, check it, attach it; or fall
     back to the interim photo. A post that moved on (status, version) keeps what it has."""
     async with AsyncSession(engine) as db:
-        post = await _post(db, workspace_id, post_id, version)
+        post = await _post(db, workspace_id, post_id, version, ctx.job_id)
         variant = _variant(post) if post is not None else None
         if post is None or variant is None:
             return SKIPPED
@@ -132,6 +136,9 @@ async def render(
                 name=name_for(post_id, version),
             )
             stored.append(made)
+        # A photo deleted while this job ran; soft_delete takes the video along after the store.
+        if await _scene_gone(engine, made):
+            raise Fallback("photo_deleted", None)
         flags = await post_generation.check_variant(
             registry,
             http,
@@ -157,15 +164,20 @@ async def render(
     except JobCancelled:
         code, error_code, cancelled = "cancelled", JobCancelled.__name__, True
     except Exception as exc:
-        if ctx.attempt < RENDER_ATTEMPTS:
+        if await ctx.queue.cancel_requested(ctx.job_id):  # the queue would end it cancelled
+            code, error_code, cancelled = "cancelled", _code_of(exc), True
+        elif isinstance(exc, AppError) and exc.code == quotas.QUOTA_EXCEEDED:
+            code, error_code = "request_limit", exc.code  # the gate's requests cap; never retried
+        elif ctx.attempt < RENDER_ATTEMPTS:
             raise  # the queue retries; a stored video is reused by name
-        code, error_code = "render_failed", _code_of(exc)
+        else:
+            code, error_code = "render_failed", _code_of(exc)
     else:
-        return await _attach(engine, workspace_id, post_id, version, variant.id, made, flags)
+        return await _attach(engine, ctx, workspace_id, post_id, version, variant.id, made, flags)
     # The code only, never the exception text (it may carry ffmpeg's stderr or a path).
     log.warning("video_render_fallback", post_id=str(post_id), code=code, error_code=error_code)
     async with AsyncSession(engine) as db:
-        post = await _post(db, workspace_id, post_id, version, lock=True)
+        post = await _post(db, workspace_id, post_id, version, ctx.job_id, lock=True)
         if post is not None:
             row = next(v for v in post.variants if v.id == variant.id)
             row.visual_reason = FALLBACKS[code]
@@ -224,33 +236,22 @@ async def _make(
         font = await _newest(
             db, workspace_id, brand_id, Asset.type == "font", Asset.ext.in_(["ttf", "otf"])
         )
-    photos: list[tuple[uuid.UUID, bytes]] = []
+    scenes: list[tuple[uuid.UUID, bytes]] = []
     for photo in [*([interim] if interim else []), *others]:
-        if len(photos) == MAX_SCENES:
+        if len(scenes) == MAX_SCENES:
             break
         too_big = (photo.width or 0) * (photo.height or 0) > ffmpeg.MAX_PIXELS
         if too_big or photo.size_bytes > ffmpeg.MAX_INPUT_BYTES:
             continue
         data = await _bytes(storage, photo)
-        if data is not None and await _passes(ffmpeg.check_image, data):
-            photos.append((photo.id, data))
-
-    scenes: list[tuple[uuid.UUID, bytes]] = []
-    for ident, data in photos:
-        try:
-            result = await registry.moderate(image=data)
-        except ProviderError as exc:
-            if exc.retryable and ctx.attempt < RENDER_ATTEMPTS:
-                raise
-            raise Fallback("moderation_unavailable", exc.code) from None
-        except AppError as exc:
-            raise Fallback("moderation_unavailable", exc.code) from None
-        if not result.flagged:
-            scenes.append((ident, data))
+        if data is not None and await _usable(registry, ctx, data):
+            scenes.append((photo.id, data))
     if len(scenes) < MIN_SCENES:
         raise Fallback("too_few_photos", None)
 
     logo_data = await _bytes(storage, logo) if logo is not None else None
+    if logo_data and not await _usable(registry, ctx, logo_data):
+        logo_data = None  # left out, like a logo the renderer can't decode
     font_data = await _bytes(storage, font) if font is not None else None
     title = profile.name.value
     spec = SlideshowSpec(
@@ -258,7 +259,7 @@ async def _make(
         scenes=[Scene(image=data, duration_s=SCENE_S) for _, data in scenes],
         title=title if len(title) <= TITLE_MAX else None,
         handle=f"@{handle}" if handle and len(handle) < HANDLE_MAX else None,
-        logo=logo_data if logo_data and await _passes(ffmpeg.check_image, logo_data) else None,
+        logo=logo_data,
         font=font_data if font_data and await _passes(ffmpeg.check_font, font_data) else None,
     )
 
@@ -292,6 +293,7 @@ async def _make(
 
 async def _attach(
     engine: AsyncEngine,
+    ctx: JobContext,
     workspace_id: uuid.UUID,
     post_id: uuid.UUID,
     version: int,
@@ -300,7 +302,7 @@ async def _attach(
     flags: list[ReviewFlag],
 ) -> dict[str, Any]:
     async with AsyncSession(engine) as db:
-        post = await _post(db, workspace_id, post_id, version, lock=True)
+        post = await _post(db, workspace_id, post_id, version, ctx.job_id, lock=True)
         if post is None:
             await post_generation.discard_video(db, video.id)
             await db.commit()
@@ -321,15 +323,18 @@ async def _post(
     workspace_id: uuid.UUID,
     post_id: uuid.UUID,
     version: int,
+    job_id: uuid.UUID,
     *,
     lock: bool = False,
 ) -> Post | None:
-    """The post while it still waits for this job: `generating` at `version`."""
+    """The post while it still waits for this job: `generating` at `version`, and this job is
+    its pending one (a /retry hands the post to a new job)."""
     query = select(Post).where(
         Post.id == post_id,
         Post.workspace_id == workspace_id,
         Post.status == "generating",
         Post.version == version,
+        Post.pending_job_id == job_id,
     )
     # of=Post: the joined slot would otherwise make Postgres refuse the lock.
     return await db.scalar(query.with_for_update(of=Post) if lock else query)
@@ -365,6 +370,31 @@ async def _bytes(storage: Storage, asset: Asset) -> bytes | None:
         return await storage.get(asset_key(asset.workspace_id, asset.brand_id, asset.id, asset.ext))
     except ObjectNotFound:
         return None
+
+
+async def _usable(registry: ProviderRegistry, ctx: JobContext, data: bytes) -> bool:
+    """Whether the renderer takes the image and moderation passes it; a moderation outage falls
+    back (a retryable one is retried before the final attempt)."""
+    if not await _passes(ffmpeg.check_image, data):
+        return False
+    try:
+        result = await registry.moderate(image=data)
+    except ProviderError as exc:
+        if exc.retryable and ctx.attempt < RENDER_ATTEMPTS:
+            raise
+        raise Fallback("moderation_unavailable", exc.code) from None
+    except AppError as exc:
+        raise Fallback("moderation_unavailable", exc.code) from None
+    return not result.flagged
+
+
+async def _scene_gone(engine: AsyncEngine, video: Asset) -> bool:
+    ids = assets.scene_ids(video)
+    async with AsyncSession(engine) as db:
+        live = await db.scalar(
+            select(func.count()).where(Asset.id.in_(ids), Asset.deleted_at.is_(None))
+        )
+    return live != len(ids)
 
 
 async def _passes(check: Callable[[bytes], None], data: bytes) -> bool:

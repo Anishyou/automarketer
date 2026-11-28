@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 import structlog
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -339,8 +339,8 @@ async def delete(db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID)
 
 
 async def soft_delete(db: AsyncSession, asset: Asset) -> None:
-    """Marks the asset and its live children deleted with one timestamp, in the caller's
-    transaction."""
+    """Marks the asset, its live children and the live rendered videos made from it deleted with
+    one timestamp, in the caller's transaction."""
     now = datetime.now(UTC)
     asset.deleted_at = now
     await db.execute(
@@ -348,6 +348,22 @@ async def soft_delete(db: AsyncSession, asset: Asset) -> None:
         .where(Asset.parent_id == asset.id, Asset.deleted_at.is_(None))
         .values(deleted_at=now)
     )
+    if asset.type == "image":
+        # A rendered video shows its scene photos, so it goes with them (a restore leaves it).
+        await db.execute(
+            update(Asset)
+            .where(
+                Asset.workspace_id == asset.workspace_id,
+                Asset.brand_id == asset.brand_id,
+                Asset.type == "video",
+                Asset.provider == RENDER_PROVIDER,
+                Asset.model == RENDER_MODEL,
+                Asset.created_by.is_(None),
+                Asset.deleted_at.is_(None),
+                func.strpos(Asset.prompt_used, f'"{asset.id}"') > 0,
+            )
+            .values(deleted_at=now)
+        )
 
 
 async def restore(db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID) -> AssetView:

@@ -544,11 +544,12 @@ class TestFR_E2:
         await ready(env)
         ps = await photos(env, vr, 6)
         post = await write(env, vr)
-        vr.mod.flag = {ps[3][1]}  # p4: a scene of the first five
+        vr.mod.flag = {ps[3][1]}  # p4: a scene of the first five, so p1 takes its place
         row = await render(env, vr)
         assert row["result"]["outcome"] == "rendered"
-        assert scene_ids(vr.video.specs[0], ps) == [ps[5][0], ps[4][0], ps[2][0], ps[1][0]]
-        assert (await variant_of(env, post))["visual_reason"] == RENDERED.format(n=4)
+        want = [ps[5][0], ps[4][0], ps[2][0], ps[1][0], ps[0][0]]
+        assert scene_ids(vr.video.specs[0], ps) == want
+        assert (await variant_of(env, post))["visual_reason"] == RENDERED.format(n=5)
 
     async def test_fr_e2_17_two_usable_photos_fall_back_without_a_render(
         self, env: Env, vr: VRig
@@ -1356,3 +1357,157 @@ class TestFR_F8:
         assert any(
             all(n in p for n in ("video_render", "fallback", "succeeded")) for p in caps_paragraphs
         )
+
+
+# ---------------------------------------------------------------- round 2 (verified findings)
+
+
+class TestFR_F8_Round2:
+    async def test_fr_l3_12_the_requests_cap_in_the_check_falls_back_on_attempt_1(
+        self, env: Env, vr: VRig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await ready(env)
+        await photos(env, vr, 3)
+        post = await write(env, vr)
+        interim = (await variant_of(env, post))["asset_id"]
+        real = pg().check_variant
+        quota = mod("app.core.errors").AppError("quota_exceeded", 429, "Daily limit.")
+
+        async def capped(*a: Any, **kw: Any) -> Any:
+            if kw["asset"] is not None and kw["asset"].type == "video":
+                raise quota  # the gate's claims check hit CAP_REQUESTS_PER_DAY
+            return await real(*a, **kw)
+
+        monkeypatch.setattr(pg(), "check_variant", capped)
+        row = await render(env, vr)
+        assert (row["status"], row["attempts"]) == ("succeeded", 1)
+        assert row["result"] == {"outcome": "fallback", "code": "request_limit"}
+        p = await post_of(env, post)
+        assert (p["status"], p["pending_job_id"]) == ("needs_review", None)
+        v = await variant_of(env, post)
+        assert v["asset_id"] == interim
+        assert v["visual_reason"] == (
+            "Planned as a video, but today's request limit is reached, so it is one photo."
+        )
+        assert await videos(env) == []
+
+    async def test_fr_f8_20_a_cancelled_job_does_not_undo_the_retry(
+        self, env: Env, vr: VRig
+    ) -> None:
+        await ready(env)
+        await photos(env, vr, 3)
+        post = await write(env, vr)
+        (first,) = await jobs_of(env, "video_render")
+        retried: list[uuid.UUID] = []
+
+        async def cancel_then_retry(spec: SlideshowSpec, control: Any) -> None:
+            if control.job_id != first["id"]:
+                return
+            await sql(
+                env.c.engine,
+                "UPDATE jobs SET cancel_requested = true WHERE id = :j",
+                j=control.job_id,
+            )
+            r = await retry(env, post)
+            assert r.status_code == 200, r.text
+            retried.append(uuid.UUID(r.json()["job_id"]))
+            await control.raise_if_cancelled()
+
+        vr.video.hook = cancel_then_retry
+        row = await render(env, vr)
+        assert row["status"] == "cancelled"
+        p = await post_of(env, post)
+        assert (p["status"], p["pending_job_id"]) == ("generating", retried[0])
+        assert await videos(env) == []
+        again = await render(env, vr)
+        assert again["id"] == retried[0]
+        assert again["result"]["outcome"] == "rendered"
+        assert (await post_of(env, post))["status"] == "needs_review"
+
+    async def test_fr_f8_14_a_cancel_during_an_early_error_falls_back(
+        self, env: Env, vr: VRig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await ready(env)
+        await photos(env, vr, 3)
+        post = await write(env, vr)
+        real = pg().check_variant
+
+        async def cancel_then_fail(*a: Any, **kw: Any) -> Any:
+            if kw["asset"] is not None and kw["asset"].type == "video":
+                await sql(
+                    env.c.engine,
+                    "UPDATE jobs SET cancel_requested = true WHERE id = :j",
+                    j=kw["job_id"],
+                )
+                raise RuntimeError("SECRET-CHECK-FAILURE")
+            return await real(*a, **kw)
+
+        monkeypatch.setattr(pg(), "check_variant", cancel_then_fail)
+        row = await render(env, vr)
+        assert (row["status"], row["attempts"]) == ("cancelled", 1)
+        p = await post_of(env, post)
+        assert (p["status"], p["pending_job_id"]) == ("needs_review", None)
+        assert (await variant_of(env, post))["visual_reason"] == FALLBACK["cancelled"]
+        assert await videos(env) == []
+
+    async def test_fr_c4_deleting_a_scene_photo_deletes_its_video_and_blocks_the_post(
+        self, env: Env, vr: VRig
+    ) -> None:
+        await ready(env)
+        ps = await photos(env, vr, 6)  # five scenes and one photo outside the video
+        post = await write(env, vr)
+        row = await render(env, vr)
+        assert row["result"]["outcome"] == "rendered"
+        scene = scene_ids(vr.video.specs[0], ps)[1]
+        unused = next(i for i, _ in ps if i not in scene_ids(vr.video.specs[0], ps))
+        r = await env.client.delete(f"/v1/assets/{unused}", headers=as_(env.token))
+        assert r.status_code == 204, r.text
+        assert len(await videos(env)) == 1  # a photo outside the video leaves it alone
+        r = await env.client.delete(f"/v1/assets/{scene}", headers=as_(env.token))
+        assert r.status_code == 204, r.text
+        assert await videos(env) == []
+        r = await env.client.post(
+            f"/v1/posts/{post}/approve", json={"base_version": 1}, headers=as_(env.token)
+        )
+        assert r.status_code == 409, r.text
+        assert r.json()["error"]["code"] == "post_blocked"
+        assert "block:no_visual" in r.json()["error"]["details"]["flags"]
+
+    async def test_fr_c4_a_scene_photo_deleted_during_the_render_falls_back(
+        self, env: Env, vr: VRig
+    ) -> None:
+        await ready(env)
+        ps = await photos(env, vr, 3)
+        post = await write(env, vr)
+        interim = (await variant_of(env, post))["asset_id"]
+
+        async def delete_a_scene(spec: SlideshowSpec, control: Any) -> None:
+            scene = scene_ids(spec, ps)[1]  # not the interim photo
+            r = await env.client.delete(f"/v1/assets/{scene}", headers=as_(env.token))
+            assert r.status_code == 204, r.text
+
+        vr.video.hook = delete_a_scene
+        row = await render(env, vr)
+        assert row["result"] == {"outcome": "fallback", "code": "photo_deleted"}
+        v = await variant_of(env, post)
+        assert v["asset_id"] == interim
+        assert v["visual_reason"] == (
+            "Planned as a video, but one of its photos was deleted, so it is one photo."
+        )
+        assert await videos(env) == []
+
+    async def test_fr_e2_17_a_flagged_logo_is_left_out(self, env: Env, vr: VRig) -> None:
+        await ready(env)
+        logo = png("white")
+        await add_raw(env, vr, logo, type="logo", ext="png")
+        await photos(env, vr, 3)
+        await write(env, vr)
+        vr.mod.flag = {logo}
+        row = await render(env, vr)
+        assert row["result"]["outcome"] == "rendered"
+        assert vr.video.specs[0].logo is None
+        vr.mod.flag = set()
+        await add_raw(env, vr, png("black"), type="logo", ext="png")
+        await write(env, vr, days=4)
+        await render(env, vr)
+        assert vr.video.specs[1].logo == png("black")
