@@ -278,7 +278,10 @@ async def _view(db: AsyncSession, storage: Storage, post: Post) -> dict[str, Any
             "hashtags": v.hashtags,
             "starts_at": post.slot.starts_at,
             "platforms": platforms(post),
-            "photo_url": await storage.signed_url(media.key) if media is not None else None,
+            # A video is no <img>; the landing page shows no media for it.
+            "photo_url": await storage.signed_url(media.key)
+            if media is not None and media.content_type.startswith("image/")
+            else None,
             "photo_alt": v.alt_text,
         },
     }

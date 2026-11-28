@@ -32,6 +32,10 @@
 <tr><td style="padding:0;">
 <img src="{{ c.photo_url }}" alt="{{ c.photo_alt }}" width="552" style="display:block;width:100%;max-width:552px;height:auto;border:0;border-radius:20px 20px 0 0;background-color:#f6f7f9;">
 </td></tr>
+{%- elif c.video_note %}
+<tr><td style="padding:16px 16px 0;">
+<p style="margin:0;font-size:13px;line-height:18px;color:#5f6571;">{{ c.video_note }}</p>
+</td></tr>
 {%- endif %}
 <tr><td style="padding:16px;">
 <p style="margin:0 0 16px;font-size:20px;line-height:26px;font-weight:700;color:#14161a;">{{ c.brand }}</p>

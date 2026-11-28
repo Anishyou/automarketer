@@ -27,7 +27,7 @@ from app.domain.calendar import CalendarSlot
 from app.domain.posts import Post, PostVariant
 from app.providers.email.base import Email, EmailError, EmailProvider
 from app.providers.storage.base import MAX_EXPIRES_IN, Storage
-from app.services import brand_profile, publishing, review
+from app.services import assets, brand_profile, publishing, review
 from app.services.approval.links import LIFETIME, brand_name, shown_of, url
 from app.services.publishing import CLAIM_LIMIT
 from app.services.strategy.calendar import to_utc, zone
@@ -155,6 +155,9 @@ async def schedule(engine: AsyncEngine) -> int:
         return len(groups)
 
 
+VIDEO_NOTE = "Slideshow video of {n} photos"
+
+
 @dataclass(frozen=True)
 class Card:
     """One post in the email, with its links."""
@@ -168,6 +171,7 @@ class Card:
     photo_alt: str
     approve_url: str
     skip_url: str
+    video_note: str | None = None  # in place of the image, which an <img> can't show for a video
 
 
 @dataclass(frozen=True)
@@ -377,7 +381,7 @@ async def _card(
 ) -> Card:
     """A post as the link's row recorded it, with an image URL that works as long as the link."""
     shown, brand_id = link.shown, brand_of[link.post_id]
-    photo_url, alt = None, ""
+    photo_url, alt, video_note = None, "", None
     if shown["asset_id"] is not None:
         asset = await db.scalar(
             select(Asset).where(
@@ -386,7 +390,12 @@ async def _card(
         )
         variant = PostVariant(asset_id=asset.id, platform=shown["platforms"][0]) if asset else None
         media = await publishing._media(db, variant) if variant is not None else None
-        if asset is not None and media is not None:
+        if asset is None or media is None:
+            pass
+        elif not media.content_type.startswith("image/"):  # a video
+            n = len(assets.scene_ids(asset))
+            video_note = VIDEO_NOTE.format(n=n) if assets.is_rendered(asset) else "Video"
+        else:
             left = int((link.expires_at - now()).total_seconds())
             photo_url = await storage.signed_url(media.key, max(1, min(MAX_EXPIRES_IN, left)))
             alt = shown.get("alt_text") or asset.alt_text  # the variant's, as the landing page
@@ -400,6 +409,7 @@ async def _card(
         photo_alt=alt,
         approve_url=url(link, "approve"),
         skip_url=url(link, "skip"),
+        video_note=video_note,
     )
 
 
