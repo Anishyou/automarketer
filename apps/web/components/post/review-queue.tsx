@@ -790,10 +790,12 @@ export function ReviewQueue(props: ReviewQueueProps) {
                 })}
               </dd>
             </div>
-            <div className="rounded-xl bg-primary-subtle p-3 sm:col-span-2">
-              <dt className="text-caption font-semibold text-link">Why this slot</dt>
-              <dd>{p.whyNow}</dd>
-            </div>
+            {p.whyNow && (
+              <div className="rounded-xl bg-primary-subtle p-3 sm:col-span-2">
+                <dt className="text-caption font-semibold text-link">Why this slot</dt>
+                <dd>{p.whyNow}</dd>
+              </div>
+            )}
           </dl>
 
           {open && banners.length > 0 && (

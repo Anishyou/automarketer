@@ -132,4 +132,5 @@ export type CalendarSlot = {
   format: "Image" | "Carousel" | "Video";
   idea: string;
   whyNow: string;
+  postId?: string | null; // the slot's post on the API; a slot with one moves in Review
 };

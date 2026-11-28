@@ -74,7 +74,9 @@ export function CalendarPreview({
                       <span className="text-muted-foreground">{s.format}</span>
                       <Badge>{s.pillar}</Badge>
                     </div>
-                    <p className="text-caption text-muted-foreground">{`Why now: ${s.whyNow}`}</p>
+                    {s.whyNow && (
+                      <p className="text-caption text-muted-foreground">{`Why now: ${s.whyNow}`}</p>
+                    )}
                   </div>
                 </li>
               );
