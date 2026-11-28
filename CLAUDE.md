@@ -222,15 +222,16 @@ make build       # docker build api + next build
   `app/workers/handlers/video_render.py` (payload `{post_id, version, avoid}`, `max_attempts`
   `post_generation.RENDER_ATTEMPTS` (3), queued by `post_generation.enqueue_render`, which sets `pending_job_id`). A
   video post waits in `generating` on its interim photo; the job skips unless the post is still `generating` at its
-  version, reuses its own earlier video by name (`slideshow-{post_id}-v{version}.mp4`), else takes 3 to 5 real photos
+  version with this job as `pending_job_id`, reuses its own earlier video by name (`slideshow-{post_id}-v{version}.mp4`), else takes 3 to 5 real photos
   (the interim first; row, storage, `ffmpeg.check_image` and moderation checks), the brand name, `@handle`, newest
-  logo and ttf/otf font as text layers, `VIDEO_ASPECT` per platform, charges `renders` and renders with the
+  logo (moderated too) and ttf/otf font as text layers, `VIDEO_ASPECT` per platform, charges `renders` and renders with the
   `JobContext` as `RenderControl` (progress, cancel), stores it with `assets.create_rendered` (marker
   `RENDER_PROVIDER`/`RENDER_MODEL` in `provider`/`model`, `prompt_used` holding the scene ids as JSON; read with
   `assets.is_rendered`/`scene_ids`), runs `check_variant` (no image bytes for a rendered video) and attaches it,
   moving the post to `needs_review` without an event. Fallback codes (outcome `fallback`, the interim photo stays):
-  `too_few_photos`, `moderation_unavailable`, `quota_exceeded`, `cancelled`, `render_failed`, `output_invalid`, logged
-  as `video_render_fallback`. MEDIA_RULES `video_max_bytes` (Instagram 300 MiB, Facebook 1024 MiB, GBP None, so
+  `too_few_photos`, `moderation_unavailable`, `quota_exceeded`, `request_limit` (the gate hit the requests cap),
+  `cancelled` (also a cancel during an error), `photo_deleted`, `render_failed`, `output_invalid`, logged as
+  `video_render_fallback`. `assets.soft_delete` of a photo also deletes the rendered videos made from it. MEDIA_RULES `video_max_bytes` (Instagram 300 MiB, Facebook 1024 MiB, GBP None, so
   exported) lets an MP4 through the aggregator; the digest shows a video as a note, never an `<img>`
 - `apps/api/app/services/overlay.py` — overlay/branding step (FR-E4): `compose`/`render` (CPU-bound, run in a
   thread) an `OverlaySpec` onto a base image with the `band`, `caption` or `corner` template inside the

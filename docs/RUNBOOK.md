@@ -126,9 +126,12 @@ Slideshow videos (FR-F1): a video slot with at least 3 real photos is written in
 waits for its `video_render` job, which renders the video and moves the post to `needs_review`.
 A render that can't be made falls back to the interim photo (outcome `fallback`, job `succeeded`)
 and logs `video_render_fallback` with `code` (`too_few_photos`, `moderation_unavailable`,
-`quota_exceeded`, `cancelled`, `render_failed`, `output_invalid`) and `error_code` (the provider or
-app error code, else the exception class). `error_code=ffprobe_not_found` means the worker image
-lacks ffprobe: install it and retry the posts.
+`quota_exceeded`, `request_limit`, `cancelled`, `photo_deleted`, `render_failed`, `output_invalid`)
+and `error_code` (the provider or app error code, else the exception class).
+`error_code=ffprobe_not_found` means the worker image lacks ffprobe: install it, then reject each
+affected post (a fallen-back post is in `needs_review`, so `/retry` answers `nothing_to_retry`); its
+rewrite is planned as a video again. Deleting a photo also deletes the rendered videos made from
+it, so their posts are blocked until they are rejected and rewritten.
 
 A post stuck in `generating` (its `video_render` job was cancelled while still queued, or ended
 `dead` after a worker crash on its last attempt) is recovered with
