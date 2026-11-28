@@ -767,7 +767,8 @@ const button = (name: string) => screen.findByRole("button", { name }, SLOW);
 const syncs = (n: number, id = "b1") => waitFor(() => expect(count(SYNC(id))).toBe(n), SLOW);
 const comeBack = () => fireEvent(window, new Event("focus"));
 const becomeVisible = () => fireEvent(document, new Event("visibilitychange"));
-const toastAbout = /Couldn't connect|Couldn't open|isn't connected|[a-z] connected$/;
+// The toasts' titles; a row's "Not connected" is not one of them.
+const toastAbout = /Couldn't connect|Couldn't open|isn't connected|(Instagram|Facebook) connected$/;
 const stepH1 = () => screen.getByRole("heading", { level: 1, name: "Connect your accounts" });
 
 // The website path to Accounts, with the strategy saved on Continue holding these platforms
@@ -776,6 +777,9 @@ async function toAccounts(cadence: string[] | null = ["instagram", "facebook"]) 
   if (cadence) {
     withStrategy();
     routes["GET /v1/brands/b1/strategy"] = () => json(200, { ...STRATEGY, cadence: cad(cadence) });
+    // The PUT answers what was saved, so a second visit saves the same platforms again.
+    routes["PUT /v1/brands/b1/strategy"] = () =>
+      json(200, { ...STRATEGY, cadence: cad(cadence), proposed: false });
     await toStrategyStep();
     click("Continue");
   } else {

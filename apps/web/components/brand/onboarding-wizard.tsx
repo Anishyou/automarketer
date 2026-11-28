@@ -30,6 +30,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { FieldDescription, FieldError } from "@/components/ui/field";
+import { TryAgainBanner } from "@/components/post/post-detail";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -40,6 +41,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { cn, initials } from "@/lib/utils";
@@ -63,6 +65,7 @@ import {
 } from "./strategy-screen";
 import {
   industries,
+  platform,
   platforms,
   type CalendarSlot,
   type PillarSuggestion,
@@ -130,6 +133,22 @@ export type WizardCalendar =
   | { state: "planning"; progress: number }
   | { state: "failed"; onRetry: () => void }
   | { state: "ready"; slots: CalendarSlot[]; timezone: string; start: string };
+// The Accounts step without `plans`, on the caller's social accounts (FR-H8). `onOpen` runs on
+// every arrival and returns the cleanup for leaving; `onConnect` runs inside the click.
+export type WizardAccounts = {
+  load: "loading" | "failed" | "ready"; // "loading" only while there are no rows yet
+  items: {
+    platform: Platform;
+    status: "connected" | "disconnected" | "not_connected";
+    handle: string | null;
+  }[]; // API order
+  problem: { message: string; retry: boolean } | null; // the sync's warning
+  pending: Platform | null; // the Connect whose request is running
+  onOpen: () => () => void;
+  onConnect: (platform: Platform) => void;
+  onRetry: () => Promise<boolean>; // the list's Try again
+  onSyncRetry: () => Promise<boolean>; // the warning Banner's Try again
+};
 export type WizardPhotos = { email: string; shots: Shot[]; pin?: string };
 export type WizardAsk = PhotoRequestAsk & { brandName: string; vertical: string };
 
@@ -163,6 +182,7 @@ const back: Partial<Record<Step, Step>> = {
 // Wide steps: the reading moment and the agenda.
 const wide: Step[] = ["crawl", "calendar"];
 
+const PARTNER_PROBLEM = "Couldn't check with our publishing partner";
 const BAD_ADDRESS = "That doesn't look like a web address. Try something like yourbusiness.com.";
 
 // The onboarding wizard (FR-M1). The crawl, saves and photo requests come in as props and async
@@ -179,6 +199,7 @@ export function OnboardingWizard({
   sendPhotos,
   plans,
   strategySteps,
+  accountsSteps,
   firstCalendars,
   finish,
   basePath,
@@ -196,6 +217,7 @@ export function OnboardingWizard({
   sendPhotos: (path: Path, ask: WizardAsk) => Promise<SentRequest | string>;
   plans?: Record<Path, WizardPlan>;
   strategySteps?: Record<Path, WizardStrategy>;
+  accountsSteps?: Record<Path, WizardAccounts>;
   firstCalendars?: Record<Path, WizardCalendar>;
   finish: Record<Path, { label: string; href: string }>;
   basePath: string;
@@ -229,6 +251,8 @@ export function OnboardingWizard({
     none: plans?.none.strategy,
   });
   const [strategyShowErrors, setStrategyShowErrors] = React.useState(false);
+  // What the live Strategy step saved on Continue, per path: it picks the Accounts rows.
+  const [savedStrategies, setSavedStrategies] = React.useState<Partial<Record<Path, Strategy>>>({});
   const [connected, setConnected] = React.useState<Record<Path, Platform[]>>({
     website: [],
     none: [],
@@ -258,6 +282,11 @@ export function OnboardingWizard({
     if (step === "strategy") openStrategy?.();
   }, [step, openStrategy]);
   const chosen = platforms.filter((p) => strategy?.cadence[p.id]);
+  const accounts = plan ? undefined : accountsSteps?.[path];
+  const openAccounts = accounts?.onOpen;
+  React.useEffect(() => {
+    if (step === "accounts" && openAccounts) return openAccounts();
+  }, [step, openAccounts]);
 
   // Focus the step heading on every step change (or the address, after a failed crawl). While
   // the site is read, focus waits on Cancel, next to Review profile; the live region narrates.
@@ -379,6 +408,7 @@ export function OnboardingWizard({
         const ok = await live.save(liveValue);
         setBusy(false);
         if (!ok) return;
+        setSavedStrategies((s) => ({ ...s, [path]: liveValue }));
       }
       return setStep("accounts");
     }
@@ -833,8 +863,107 @@ export function OnboardingWizard({
       primary = submitButton("Continue");
       break;
 
-    case "accounts":
+    case "accounts": {
       title = "Connect your accounts";
+      if (accounts) {
+        lead = "We post through our publishing partner. You can do this later in settings.";
+        const picked = accounts.items.filter((i) => savedStrategies[path]?.cadence[i.platform]);
+        const rows = picked.length ? picked : accounts.items;
+        const focusTitle = () => h1.current?.focus();
+        const problem = accounts.problem;
+        content = (
+          <div className="flex flex-col gap-4">
+            {problem &&
+              (problem.retry ? (
+                <TryAgainBanner
+                  variant="warning"
+                  title={PARTNER_PROBLEM}
+                  description={problem.message}
+                  onRetry={accounts.onSyncRetry}
+                  onRecovered={focusTitle}
+                />
+              ) : (
+                <Banner variant="warning" title={PARTNER_PROBLEM} description={problem.message} />
+              ))}
+            {accounts.load === "failed" ? (
+              <TryAgainBanner
+                title="Couldn't load social accounts"
+                description="Check your connection and try again."
+                onRetry={accounts.onRetry}
+                onRecovered={focusTitle}
+              />
+            ) : accounts.load === "loading" ? (
+              <div aria-busy="true" className="flex flex-col gap-4">
+                <span className="sr-only">Loading</span>
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="flex min-h-16 items-center gap-3">
+                    <Skeleton className="size-10" />
+                    <Skeleton className="h-5 w-40" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              // Toasts move to the top on desktop here, clear of the footer's actions.
+              <ul data-toasts="top" className="flex flex-col gap-4">
+                {rows.map((r) => {
+                  const p = platform(r.platform);
+                  const pressed = accounts.pending === r.platform;
+                  const disconnected = r.status === "disconnected";
+                  return (
+                    <li key={r.platform} className="flex min-h-16 items-center gap-3">
+                      <span
+                        aria-hidden
+                        className="flex size-10 shrink-0 items-center justify-center rounded-md bg-secondary"
+                      >
+                        <p.Icon className="size-5" />
+                      </span>
+                      <div className="flex min-w-0 flex-1 flex-col">
+                        <span id={`wizard-account-${p.id}`} className="text-body font-medium">
+                          {p.name}
+                        </span>
+                        {r.status === "not_connected" ? (
+                          <span className="text-caption text-muted-foreground">Not connected</span>
+                        ) : (
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="truncate text-caption text-muted-foreground">
+                              {r.handle}
+                            </span>
+                            {disconnected ? (
+                              <Badge variant="danger">Disconnected</Badge>
+                            ) : (
+                              <Badge variant="success">
+                                <Check aria-hidden />
+                                Connected
+                              </Badge>
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      {r.status !== "connected" && (
+                        <Button
+                          type="button"
+                          variant={disconnected ? "default" : "secondary"}
+                          size="sm"
+                          id={`wizard-account-action-${p.id}`}
+                          aria-label={`${disconnected ? "Reconnect" : "Connect"} ${p.short}`}
+                          loading={pressed}
+                          disabled={accounts.pending !== null && !pressed}
+                          onClick={() => accounts.onConnect(r.platform)}
+                        >
+                          {disconnected ? "Reconnect" : "Connect"}
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        );
+        skip = true;
+        primary = submitButton("Continue", !rows.some((r) => r.status === "connected"));
+        break;
+      }
       if (!plan) {
         content = unavailable;
         primary = submitButton("Skip for now");
@@ -906,6 +1035,7 @@ export function OnboardingWizard({
       skip = true;
       primary = submitButton("Continue", connected[path].length === 0);
       break;
+    }
 
     case "photos": {
       const website = path === "website";
