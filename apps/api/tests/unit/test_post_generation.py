@@ -2,12 +2,14 @@ import importlib
 import inspect
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
 from openai.lib._pydantic import to_strict_json_schema
 from pydantic import BaseModel, ValidationError
 
+REPO_ROOT = Path(__file__).resolve().parents[4]
 LIMITS = {"instagram": 2200, "facebook": 63206, "gbp": 1500, "linkedin": 3000}
 TAGS = {"instagram": (5, 15), "facebook": (5, 15), "gbp": (0, 0), "linkedin": (5, 15)}
 
@@ -38,6 +40,7 @@ def worst(platform: str) -> dict[str, Any]:
         "alt_text": "a" * 250,
         "image_subject": "s" * 300,
         "shows_real": True,
+        "hook_on_image": True,
     }
     if platform == "instagram":
         out["first_comment"] = "f" * 500
@@ -188,3 +191,147 @@ class TestFR_G3:
             data = json.loads(prompt.removeprefix(pg().POST_PROMPT_HEADER))
             assert "rejected" not in data
             assert data["post"]["idea"] == "Tonkotsu, 18 hours in the pot"
+
+
+# FR-E4: hook_on_image, the overlay spec and the placements.
+def overlay_mod() -> Any:
+    return importlib.import_module("app.services.overlay")
+
+
+def brand_profile(colours: list[str]) -> Any:
+    brands = importlib.import_module("app.domain.brands")
+    fake = importlib.import_module("app.providers.text.fake")
+    data = json.loads(fake.CANNED["BrandProfile"])
+    data["colours"]["value"] = colours
+    return brands.BrandProfile.model_validate(data)
+
+
+def post_copy(hook: str, on_image: bool = True) -> Any:
+    return model("instagram")(**{**valid("instagram"), "hook": hook, "hook_on_image": on_image})
+
+
+def base_asset(**kw: Any) -> Any:
+    return importlib.import_module("app.domain.assets").Asset(**kw)
+
+
+def spec_for(
+    hook: str,
+    colours: list[str],
+    on_image: bool = True,
+    focal: tuple[float | None, float | None] = (None, None),
+) -> Any:
+    return pg().overlay_spec(
+        brand_profile(colours),
+        post_copy(hook, on_image),
+        "instagram_feed",
+        base_asset(focal_x=focal[0], focal_y=focal[1]),
+        b"image bytes",
+    )
+
+
+# Text the bundled face draws: the headline stays. Text it can't draw: the bar alone, or no overlay.
+DRAWN = ["Fresh bread daily", "don’t miss it", "Sale ends Friday…", "x" * 80, " Sale 10% "]
+NOT_DRAWN = [
+    "Café",
+    "Open late — today",
+    "Sale \U0001f389",
+    "今日セール",
+    "Only €5",
+]
+TOO_LONG = "a" * 81
+BLANK = "   "
+COLOUR = "#1A73E8"
+
+
+class TestFR_E4:
+    @pytest.mark.parametrize("platform", list(LIMITS))
+    def test_fr_e4_15_hook_on_image_is_required(self, platform: str) -> None:
+        data = valid(platform)
+        del data["hook_on_image"]
+        with pytest.raises(ValidationError):
+            model(platform)(**data)
+        schema = to_strict_json_schema(model(platform))
+        assert "hook_on_image" in schema["required"]
+        assert schema["properties"]["hook_on_image"]["type"] == "boolean"
+        assert "maxLength" not in json.dumps(schema)
+        assert "minLength" not in json.dumps(schema)
+
+    def test_fr_e4_15_fake_copy_sets_it_and_its_hook_can_be_drawn(self) -> None:
+        fake = importlib.import_module("app.providers.text.fake")
+        for platform in LIMITS:
+            m = model(platform)
+            copy: Any = m.model_validate_json(fake.CANNED["PostCopy"](m))
+            assert copy.hook_on_image is True
+            assert overlay_mod().can_render(copy.hook)
+
+    def test_fr_e4_15_the_system_prompt_explains_hook_on_image(self) -> None:
+        assert "hook_on_image" in pg().POST_SYSTEM
+        assert "plain letters" in pg().POST_SYSTEM
+
+    def test_fr_e4_14_placements_match_platform_aspect(self) -> None:
+        placements = pg().OVERLAY_PLACEMENTS
+        assert placements == {
+            "instagram": "instagram_feed",
+            "facebook": "facebook_feed",
+            "gbp": "google_business",
+        }
+        for platform, placement in placements.items():
+            w, h = overlay_mod().SAFE_ZONES[placement].size
+            aspect_w, aspect_h = (int(n) for n in pg().PLATFORM_RULES[platform].aspect.split(":"))
+            assert w * aspect_h == h * aspect_w, platform
+
+    @pytest.mark.parametrize("hook", DRAWN)
+    def test_fr_e4_4_a_drawable_hook_is_the_headline(self, hook: str) -> None:
+        assert overlay_mod().can_render(hook)
+        spec = spec_for(hook, [COLOUR])
+        assert (spec.template, spec.headline, spec.colour) == ("band", hook.strip(), COLOUR)
+        assert spec_for(hook, []).template == "caption"
+
+    @pytest.mark.parametrize("hook", [*NOT_DRAWN, TOO_LONG, BLANK])
+    def test_fr_e4_4_an_undrawable_hook_is_no_headline(self, hook: str) -> None:
+        if hook not in (TOO_LONG, BLANK):
+            assert not overlay_mod().can_render(hook)
+        spec = spec_for(hook, [COLOUR])
+        assert (spec.template, spec.headline, spec.colour) == ("band", None, COLOUR)
+        assert spec_for(hook, []) is None
+
+    def test_fr_e4_4_template_follows_the_colour_and_the_flag(self) -> None:
+        on = spec_for("Sale ends Friday", [COLOUR, "#FF0000"])
+        assert (on.template, on.headline, on.colour) == ("band", "Sale ends Friday", COLOUR)
+        off = spec_for("Sale ends Friday", [COLOUR], on_image=False)
+        assert (off.template, off.headline, off.colour) == ("band", None, COLOUR)
+        caption = spec_for("Sale ends Friday", [])
+        assert (caption.template, caption.headline, caption.colour) == (
+            "caption",
+            "Sale ends Friday",
+            None,
+        )
+        assert spec_for("Sale ends Friday", [], on_image=False) is None
+
+    def test_fr_e4_4_the_spec_carries_the_placement_image_and_the_focal_point(self) -> None:
+        spec = spec_for("Sale", [COLOUR], focal=(0.2, 0.5))
+        assert (spec.placement, spec.image) == ("instagram_feed", b"image bytes")
+        assert spec.focal == (0.2, 0.5)
+        assert (spec.logo, spec.font) == (None, None)
+        for one in ((0.2, None), (None, 0.5), (None, None)):
+            assert spec_for("Sale", [COLOUR], focal=one).focal is None
+
+    def test_fr_e4_16_claude_md_documents_the_overlay_step(self) -> None:
+        text = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+
+        def entry(start: str) -> str:
+            i = text.index(start)
+            return text[i : text.find("\n- ", i + 1)]
+
+        overlay = entry("- `apps/api/app/services/overlay.py`")
+        for needle in (
+            "draft()",
+            "create_overlaid",
+            "OVERLAY_PLACEMENTS",
+            "`overlay`",
+            "provenance",
+            "band",
+            "caption",
+        ):
+            assert needle in overlay, needle
+        assert "hook_on_image" in entry("- Posts (FR-E1")

@@ -1356,7 +1356,12 @@ class TestFR_G3:
         (row,) = await run_jobs(env, rig, regen)
         assert row["result"] == {"outcome": "regenerated", "post_id": str(post)}
         v = await variant(env, post)
-        assert v["asset_id"] == other
+        base = await scalar(  # a composite of the photo (FR-E4) counts as the photo
+            env.c.engine,
+            "SELECT coalesce(parent_id, id) FROM assets WHERE id = :i",
+            i=v["asset_id"],
+        )
+        assert base == other
         assert v["visual_source"] == "uploaded"
 
     async def test_fr_g3_18_undo_before_the_worker_makes_it_skip(self, env: Env, rig: Rig) -> None:
@@ -1661,3 +1666,213 @@ class TestFR_I7:
         r = await edit(env, post, ig(text=text, hashtags=["#ramen"]))
         assert r.status_code == 200, r.text
         assert (await variant(env, post))["text"] == text  # stored with the original URL
+
+
+# FR-E4: posts whose variant is an overlay composite of a photo.
+async def arow(env: Env, asset_id: uuid.UUID) -> dict[str, Any]:
+    (row,) = await rows(env.c.engine, "SELECT * FROM assets WHERE id = :i", i=asset_id)
+    return row
+
+
+async def gen_post(env: Env, rig: Rig, days: int = 3) -> tuple[uuid.UUID, dict[str, Any]]:
+    """A post the job wrote, and the overlay composite row its variant uses."""
+    row = await go(env, rig, await add_slot(env, days=days))
+    post = uuid.UUID(str(row["result"]["post_id"]))
+    comp = await arow(env, (await variant(env, post))["asset_id"])
+    assert comp["variant"] == "overlay", comp["variant"]
+    return post, comp
+
+
+async def regen(
+    env: Env, rig: Rig, post: uuid.UUID, reasons: list[str] | None = None
+) -> dict[str, Any]:
+    job = job_of_post(await reject(env, post, reasons=reasons, note=None))
+    (row,) = await run_jobs(env, rig, job)
+    assert row["result"] == {"outcome": "regenerated", "post_id": str(post)}
+    return row
+
+
+def spy_avoid(monkeypatch: pytest.MonkeyPatch) -> list[list[uuid.UUID]]:
+    """The `avoid_assets` of every post_generation.draft call from now on."""
+    seen: list[list[uuid.UUID]] = []
+    original = pg().draft
+
+    async def spy(*a: Any, **kw: Any) -> Any:
+        seen.append(list(kw.get("avoid_assets", ())))
+        return await original(*a, **kw)
+
+    monkeypatch.setattr(pg(), "draft", spy)
+    return seen
+
+
+class TestFR_E4:
+    async def test_fr_e4_9_a_regeneration_that_skips_discards_its_composite(
+        self, env: Env, rig: Rig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await ready(env)
+        base = await photo(env, rig, alt=OLD_ALT)
+        post = await make_post(env, asset_id=base)
+        regen_job = job_of_post(await reject(env, post))
+        original = pg().check_variant
+        undone: list[int] = []
+
+        async def undo_then_check(*a: Any, **kw: Any) -> Any:
+            if not undone:  # the post moves on while the new version is being checked
+                async with asyncio.timeout(10):
+                    undone.append((await undo(env, post)).status_code)
+            return await original(*a, **kw)
+
+        monkeypatch.setattr(pg(), "check_variant", undo_then_check)
+        (row,) = await run_jobs(env, rig, regen_job)
+        assert undone == [200]
+        assert row["result"] == {"outcome": "skipped"}
+        made = await rows(env.c.engine, "SELECT * FROM assets WHERE variant = 'overlay'")
+        assert len(made) == 1
+        assert made[0]["parent_id"] == base
+        assert made[0]["deleted_at"] is not None
+        assert (await variant(env, post))["asset_id"] == base
+
+    async def test_fr_e4_10_the_asset_post_and_queue_reads_survive_a_composite(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        base = await photo(env, rig, source="owner", alt=OLD_ALT)
+        post, comp = await gen_post(env, rig)
+        h = f"/v1/assets/{base}"
+        r = await call(env, "GET", f"/v1/assets/{comp['id']}")
+        assert r.status_code == 200, r.text
+        assert r.json()["variant"] == "overlay"
+        r = await call(env, "GET", h)
+        assert r.status_code == 200, r.text
+        assert "overlay" not in [d["variant"] for d in r.json()["derived"]]
+        r = await call(env, "GET", f"/v1/posts/{post}")
+        assert r.status_code == 200, r.text
+        assert r.json()["variants"][0]["asset_id"] == str(comp["id"])
+        r = await call(env, "GET", f"/v1/workspaces/{env.c.workspace_id}/review-queue")
+        assert r.status_code == 200, r.text
+        assert str(post) in r.text
+
+    async def test_fr_e4_12_a_reject_without_bad_image_swaps_the_composite(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        base = await photo(env, rig, source="owner", alt=OLD_ALT)
+        post, old = await gen_post(env, rig)
+        await regen(env, rig, post)
+        new = await arow(env, (await variant(env, post))["asset_id"])
+        assert (new["variant"], new["parent_id"]) == ("overlay", base)
+        assert new["id"] != old["id"]
+        assert (await arow(env, old["id"]))["deleted_at"] is not None
+        assert (await arow(env, base))["deleted_at"] is None
+        assert new["deleted_at"] is None
+
+    async def test_fr_e4_12_bad_image_avoids_the_photo_not_its_composite(
+        self, env: Env, rig: Rig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await ready(env)
+        first = await photo(env, rig, source="owner", alt=OLD_ALT)  # the top tier
+        second = await photo(env, rig, source="uploaded", alt="Other", colour="blue")
+        post, old = await gen_post(env, rig)
+        assert old["parent_id"] == first
+        seen = spy_avoid(monkeypatch)
+        await regen(env, rig, post, ["bad_image"])
+        assert seen == [[first]]
+        new = await arow(env, (await variant(env, post))["asset_id"])
+        assert (new["variant"], new["parent_id"]) == ("overlay", second)
+        assert (await arow(env, old["id"]))["deleted_at"] is not None
+        assert (await arow(env, first))["deleted_at"] is None
+
+    async def test_fr_e4_12_bad_image_with_one_photo_leaves_the_photo_and_drops_the_composite(
+        self, env: Env, rig: Rig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await ready(env)
+        only = await photo(env, rig, source="owner", alt=OLD_ALT)
+        post, old = await gen_post(env, rig)
+        seen = spy_avoid(monkeypatch)
+        await regen(env, rig, post, ["bad_image"])
+        assert seen == [[only]]
+        v = await variant(env, post)
+        assert v["visual_source"] in ("generated", "none")
+        assert v["asset_id"] != old["id"]
+        assert (await arow(env, old["id"]))["deleted_at"] is not None
+        assert (await arow(env, only))["deleted_at"] is None
+
+    async def test_fr_e4_12_a_regenerated_video_draft_drops_the_old_composite(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        photos = [await photo(env, rig, source="owner", alt=OLD_ALT) for _ in range(3)]
+        post, old = await gen_post(env, rig)
+        await sql(env.c.engine, "UPDATE calendar_slots SET format = 'video'")
+        await regen(env, rig, post)
+        assert (await post_row(env, post))["status"] == "generating"
+        now = await arow(env, (await variant(env, post))["asset_id"])
+        assert (now["variant"], now["id"] in photos) == ("original", True)
+        assert (await arow(env, old["id"]))["deleted_at"] is not None
+        for p in photos:
+            assert (await arow(env, p))["deleted_at"] is None
+
+    async def test_fr_e4_13_a_text_edit_reverts_to_the_plain_photo(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        base = await photo(env, rig, source="owner", alt=OLD_ALT)
+        post, comp = await gen_post(env, rig)
+        before = await variant(env, post)
+        r = await edit(env, post, ig(text="A different caption for this post."))
+        assert r.status_code == 200, r.text
+        v = await variant(env, post)
+        assert v["asset_id"] == base
+        assert (v["visual_source"], v["ai_generated"]) == (
+            before["visual_source"],
+            before["ai_generated"],
+        )
+        assert (await arow(env, comp["id"]))["deleted_at"] is not None
+        assert (await arow(env, base))["deleted_at"] is None
+        (ev,) = [e for e in await events(env, post) if e["kind"] == "edit"]
+        want = {
+            "field": "asset_id",
+            "platform": "instagram",
+            "from": str(comp["id"]),
+            "to": str(base),
+        }
+        assert want in ev["diff"]
+
+    async def test_fr_e4_13_swapping_the_photo_uses_the_new_one_plain(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        await photo(env, rig, source="owner", alt=OLD_ALT)
+        other = await photo(env, rig, source="uploaded", alt="Other", colour="blue")
+        post, comp = await gen_post(env, rig)
+        r = await edit(env, post, ig(asset_id=str(other), alt_text="Another photo"))
+        assert r.status_code == 200, r.text
+        v = await variant(env, post)
+        assert (v["asset_id"], v["visual_source"]) == (other, "uploaded")
+        assert (await arow(env, comp["id"]))["deleted_at"] is not None
+
+    async def test_fr_e4_13_an_edit_of_tags_only_keeps_the_composite(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        await photo(env, rig, source="owner", alt=OLD_ALT)
+        post, comp = await gen_post(env, rig)
+        tags = ["one", "two", "three", "four", "five", "six"]
+        r = await edit(
+            env, post, ig(hashtags=tags, first_comment="New comment", alt_text="New alt")
+        )
+        assert r.status_code == 200, r.text
+        assert (await variant(env, post))["asset_id"] == comp["id"]
+        assert (await arow(env, comp["id"]))["deleted_at"] is None
+
+    async def test_fr_e4_13_resending_the_composites_own_id_is_no_change(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        await photo(env, rig, source="owner", alt=OLD_ALT)
+        post, comp = await gen_post(env, rig)
+        tags = ["one", "two", "three", "four", "five", "six"]
+        r = await edit(env, post, ig(asset_id=str(comp["id"]), hashtags=tags))
+        assert r.status_code == 200, r.text
+        assert (await variant(env, post))["asset_id"] == comp["id"]
+        assert (await arow(env, comp["id"]))["deleted_at"] is None

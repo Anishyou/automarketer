@@ -457,3 +457,47 @@ class TestNFR_S5:
         ]
         for r, code in calls:
             assert (r.status_code, r.json()["error"]["code"]) == (404, code)
+
+
+class TestFR_E4:
+    async def test_fr_e4_10_overlay_children_are_never_listed_as_renditions(self, env: Env) -> None:
+        body = await env.made(jpeg(400, 400))
+        base = uuid.UUID(body["id"])
+        composite = importlib.import_module("app.domain.assets").Asset(
+            workspace_id=env.ws.id,
+            brand_id=env.brand_id,
+            parent_id=base,
+            variant="overlay",
+            type="image",
+            source="uploaded",
+            name="photo.jpg",
+            ext="jpg",
+            size_bytes=10,
+            width=1080,
+            height=1350,
+        )
+        env.db.add(composite)
+        await env.db.flush()
+        c, h = env.client, env.h
+
+        async def derived(path: str) -> list[str]:
+            r = await c.get(path, headers=h)
+            assert r.status_code == 200, r.text
+            found = r.json()["items"][0] if "items" in r.json() else r.json()
+            return [d["variant"] for d in found["derived"]]
+
+        async def check() -> None:
+            seen = await derived(f"/v1/assets/{base}")
+            assert seen and "overlay" not in seen
+            assert await derived(f"/v1/brands/{env.brand_id}/assets") == seen
+
+        r = await c.get(f"/v1/assets/{composite.id}", headers=h)
+        assert r.status_code == 200, r.text
+        assert r.json()["variant"] == "overlay"
+        await check()
+        assert (await c.delete(f"/v1/assets/{base}", headers=h)).status_code == 204
+        assert (await c.get(f"/v1/assets/{composite.id}", headers=h)).status_code == 404
+        assert (await c.post(f"/v1/assets/{base}/restore", headers=h)).status_code == 200
+        r = await c.get(f"/v1/assets/{composite.id}", headers=h)
+        assert r.status_code == 200, r.text
+        await check()

@@ -6,16 +6,26 @@ from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops, ImageColor, ImageStat
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from structlog.testing import capture_logs
 
+from app.providers.storage.keys import asset_key
 from tests.conftest import Committed
-from tests.helpers import as_, client_for, job_row, make_app, make_worker, sql
+from tests.helpers import (
+    as_,
+    client_for,
+    job_row,
+    make_app,
+    make_worker,
+    sql,
+    two_half_photo,
+)
 from tests.integration.test_brand_profile import profile, seed
 from tests.integration.test_brand_safety_gate import PUB, Net
 from tests.integration.test_calendar import MARKER, Env, rows, scalar, strategy_body
@@ -154,11 +164,16 @@ async def add_asset(
     type: str = "image",  # noqa: A002
     parent_id: uuid.UUID | None = None,
     deleted: bool = False,
+    data: bytes | None = None,
 ) -> tuple[uuid.UUID, bytes]:
     assets = importlib.import_module("app.domain.assets")
     keys = importlib.import_module("app.providers.storage.keys")
     now = datetime.now(UTC)
-    data = png(colour)
+    data = png(colour) if data is None else data
+    try:
+        width, height = Image.open(io.BytesIO(data)).size
+    except Exception:  # bytes that are no image, for the overlay's refusals
+        width = height = 16
     extra: dict[str, Any] = {}
     if source == "crawled":
         extra["rights_confirmed_at"] = now
@@ -174,8 +189,8 @@ async def add_asset(
         name="a",
         ext="png",
         size_bytes=len(data),
-        width=16,
-        height=16,
+        width=width,
+        height=height,
         deleted_at=now if deleted else None,
         **extra,
     )
@@ -237,6 +252,23 @@ async def post_count(env: Env) -> int:
 async def job_count(env: Env) -> int:
     n: int = await scalar(env.c.engine, "SELECT count(*) FROM jobs WHERE type = 'post_generation'")
     return n
+
+
+async def base_of(env: Env, asset_id: uuid.UUID) -> uuid.UUID:
+    """The photo an asset is a rendition or overlay composite of; the asset itself for a photo."""
+    found: uuid.UUID = await scalar(
+        env.c.engine, "SELECT coalesce(parent_id, id) FROM assets WHERE id = :i", i=asset_id
+    )
+    return found
+
+
+async def stored(env: Env, rig: Rig, asset_id: uuid.UUID) -> bytes:
+    """The bytes in storage under the asset's key."""
+    (a,) = await rows(env.c.engine, "SELECT * FROM assets WHERE id = :i", i=asset_id)
+    data: bytes = await rig.storage.get(
+        asset_key(a["workspace_id"], a["brand_id"], a["id"], a["ext"])
+    )
+    return data
 
 
 class TestFR_E1:
@@ -468,11 +500,13 @@ class TestFR_E1:
             profile(industry={"vertical": "nightlife", "speciality": "Cocktail bar"}),
         )
         await env.save_strategy()
-        _, data = await add_asset(env, rig, "blue", source="owner")
+        await add_asset(env, rig, "blue", source="owner")
         await go(env, rig, await add_slot(env), net=Net())
         (v,) = await variants(env)
         assert "block:alcohol_age_wording" in flag_keys(v)
-        assert any(c["image"] == data for c in rig.mod.calls)
+        # The gate moderates the image the post carries: the photo, or its composite (FR-E4).
+        carried = await stored(env, rig, v["asset_id"])
+        assert any(c["image"] == carried for c in rig.mod.calls)
 
     async def test_fr_e1_15_get_post_returns_the_post_out_shape(self, env: Env, rig: Rig) -> None:
         await env.ready()
@@ -663,7 +697,7 @@ class TestFR_N2:
         picked = []
         for i, gone in enumerate((owner, uploaded, None)):
             await go(env, rig, await add_slot(env, days=3 + i))
-            picked.append((await variants(env))[-1]["asset_id"])
+            picked.append(await base_of(env, (await variants(env))[-1]["asset_id"]))
             if gone:
                 await sql(
                     env.c.engine, "UPDATE assets SET deleted_at = now() WHERE id = :i", i=gone
@@ -679,7 +713,7 @@ class TestFR_N2:
         picked = []
         for i in range(3):
             await go(env, rig, await add_slot(env, days=3 + i))
-            picked.append((await variants(env))[-1]["asset_id"])
+            picked.append(await base_of(env, (await variants(env))[-1]["asset_id"]))
         assert picked == [newer, older, newer]
 
     async def test_fr_n2_12_never_without_a_photo_gives_none_and_a_block(
@@ -707,10 +741,10 @@ class TestFR_N2:
         await go(env, rig, await add_slot(env, days=3))
         first = (await variants(env))[-1]
         assert first["visual_source"] == "generated"
-        assert first["asset_id"] != owner
+        assert await base_of(env, first["asset_id"]) != owner
         await go(env, rig, await add_slot(env, days=4))  # canned copy: shows_real is true
         second = (await variants(env))[-1]
-        assert second["asset_id"] == owner
+        assert await base_of(env, second["asset_id"]) == owner
         assert second["ai_generated"] is False
 
 
@@ -749,3 +783,522 @@ class TestFR_I7:
         assert row["status"] in ("failed", "dead")
         assert row["error"]["code"] == "provider_invalid_output"
         assert await variants(env) == []
+
+
+# FR-E4: the overlay step. Instagram's safe box is (68, 68, 1012, 1282), pad 22, bar 13.
+BAND = "#1A73E8"
+HOOK = "Eighteen hours in the pot."
+MARGIN = 68
+BOTTOM = 1282
+THIN_BAR = 13
+# The columns a composite copies from its base unchanged (the first three are ids and scope).
+COPIED = (
+    "workspace_id",
+    "brand_id",
+    "type",
+    "source",
+    "name",
+    "origin_url",
+    "created_by",
+    "rights_confirmed_at",
+    "rights_confirmed_by",
+    "prompt_used",
+    "provider",
+    "model",
+    "seed",
+    "alt_text",
+)
+
+
+def overlay_mod() -> Any:
+    return importlib.import_module("app.services.overlay")
+
+
+def step_exists() -> None:
+    """A test that expects no composite must not pass just because there is no overlay step."""
+    assert "instagram" in pg().OVERLAY_PLACEMENTS
+
+
+def hook_off_rig(committed: Committed, tmp_path: Path) -> Rig:
+    """Copy whose hook stays off the image. Without the field the copy is refused and retried."""
+    assert "hook_on_image" in pg().post_copy_model("instagram").model_fields
+    return Rig(committed, tmp_path, json.dumps(canned_copy(hook_on_image=False)))
+
+
+def decode(data: bytes) -> Image.Image:
+    return Image.open(io.BytesIO(data)).convert("RGB")
+
+
+def expected(
+    data: bytes,
+    *,
+    placement: str = "instagram_feed",
+    template: str = "band",
+    headline: str | None = HOOK,
+    colour: str | None = BAND,
+    focal: tuple[float, float] | None = None,
+) -> Image.Image:
+    ov = overlay_mod()
+    spec = ov.OverlaySpec(
+        image=data,
+        placement=placement,
+        template=template,
+        headline=headline,
+        colour=colour,
+        focal=focal,
+    )
+    out: Image.Image = ov.compose(spec)
+    return out
+
+
+def block_diff(a: Image.Image, b: Image.Image, x: int, y: int) -> float:
+    """The mean absolute channel difference over the 16x16 block at (x, y)."""
+    box = (x, y, x + 16, y + 16)
+    return sum(ImageStat.Stat(ImageChops.difference(a.crop(box), b.crop(box))).mean) / 3
+
+
+def mean_diff(a: Image.Image, b: Image.Image) -> float:
+    return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
+
+
+def margin_blocks(size: tuple[int, int]) -> list[tuple[int, int]]:
+    """Block origins on a 64 px grid (and the far edges) wholly inside the four 68 px margins."""
+    w, h = size
+    xs = sorted({*range(0, w - 15, 64), w - 16})
+    ys = sorted({*range(0, h - 15, 64), h - 16})
+    return [
+        (x, y)
+        for x in xs
+        for y in ys
+        if x + 16 <= MARGIN or x >= w - MARGIN or y + 16 <= MARGIN or y >= h - MARGIN
+    ]
+
+
+def worst_margin(a: Image.Image, b: Image.Image) -> float:
+    blocks = margin_blocks(a.size)
+    assert len(blocks) > 30
+    return max(block_diff(a, b, x, y) for x, y in blocks)
+
+
+def rgb(colour: str) -> tuple[int, int, int]:
+    return cast_rgb(ImageColor.getrgb(colour))
+
+
+def cast_rgb(value: Any) -> tuple[int, int, int]:
+    r, g, b = value[:3]
+    return int(r), int(g), int(b)
+
+
+def px(im: Image.Image, xy: tuple[int, int]) -> tuple[int, ...]:
+    return cast(tuple[int, ...], im.getpixel(xy))
+
+
+def near(pixel: Any, want: tuple[int, int, int], tol: int) -> bool:
+    return all(abs(p - q) <= tol for p, q in zip(pixel[:3], want, strict=True))
+
+
+def count_near(
+    im: Image.Image, want: tuple[int, int, int], tol: int, box: tuple[int, int, int, int]
+) -> int:
+    """The pixels of `box` within `tol` of `want` in every channel."""
+    mask: Image.Image | None = None
+    for channel, target in zip(im.crop(box).split(), want, strict=True):
+        hit = channel.point([255 if abs(v - target) <= tol else 0 for v in range(256)])
+        mask = hit if mask is None else ImageChops.darker(mask, hit)
+    assert mask is not None
+    return int(mask.histogram()[255])
+
+
+async def asset_row(env: Env, asset_id: uuid.UUID) -> dict[str, Any]:
+    (row,) = await rows(env.c.engine, "SELECT * FROM assets WHERE id = :i", i=asset_id)
+    return row
+
+
+async def overlays(env: Env, base: uuid.UUID | None = None, *, live: bool = False) -> list[Any]:
+    """The overlay composites, oldest first; of one base, and only the live ones, on request."""
+    return await rows(
+        env.c.engine,
+        "SELECT * FROM assets WHERE variant = 'overlay'"
+        " AND (CAST(:b AS uuid) IS NULL OR parent_id = :b)"
+        " AND (NOT :live OR deleted_at IS NULL) ORDER BY created_at, id",
+        b=base,
+        live=live,
+    )
+
+
+async def owner_photo(
+    env: Env,
+    rig: Rig,
+    *,
+    focal: tuple[float, float] | None = None,
+    left: str = "#20C040",
+    right: str = "#F0E020",
+) -> tuple[uuid.UUID, bytes]:
+    asset_id, data = await add_asset(
+        env, rig, source="owner", data=two_half_photo(left=left, right=right)
+    )
+    if focal is not None:
+        await sql(
+            env.c.engine,
+            "UPDATE assets SET focal_x = :x, focal_y = :y WHERE id = :i",
+            x=focal[0],
+            y=focal[1],
+            i=asset_id,
+        )
+    return asset_id, data
+
+
+async def composite(env: Env, rig: Rig) -> tuple[dict[str, Any], dict[str, Any], bytes]:
+    """The only variant, its overlay composite row and the composite's stored bytes."""
+    (v,) = await variants(env)
+    assert v["asset_id"] is not None
+    comp = await asset_row(env, v["asset_id"])
+    assert comp["variant"] == "overlay", comp["variant"]
+    return v, comp, await stored(env, rig, comp["id"])
+
+
+async def approve(env: Env, post_id: Any, version: int = 1) -> httpx.Response:
+    return await env.client.post(
+        f"/v1/posts/{post_id}/approve", json={"base_version": version}, headers=as_(env.token)
+    )
+
+
+def post_of(row: dict[str, Any]) -> str:
+    return str(row["result"]["post_id"])
+
+
+def raise_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first check_variant raises; later ones run."""
+    original = pg().check_variant
+    calls: list[int] = []
+
+    async def flaky(*a: Any, **kw: Any) -> Any:
+        if not calls:
+            calls.append(1)
+            raise RuntimeError("check_variant failed")
+        return await original(*a, **kw)
+
+    monkeypatch.setattr(pg(), "check_variant", flaky)
+
+
+def before_check(monkeypatch: pytest.MonkeyPatch, action: Any) -> list[int]:
+    """Runs `await action()` once, from inside the first check_variant: the composite exists."""
+    fired: list[int] = []
+    original = pg().check_variant
+
+    async def wrapped(*a: Any, **kw: Any) -> Any:
+        if not fired:
+            fired.append(1)
+            await action()
+        return await original(*a, **kw)
+
+    monkeypatch.setattr(pg(), "check_variant", wrapped)
+    return fired
+
+
+class TestFR_E4:
+    async def test_fr_e4_1_owner_photo_gets_a_branded_composite(self, env: Env, rig: Rig) -> None:
+        await env.ready()
+        photo, data = await owner_photo(env, rig)
+        await go(env, rig, await add_slot(env))
+        v, comp, out = await composite(env, rig)
+        assert comp["parent_id"] == photo
+        assert (comp["ext"], comp["width"], comp["height"]) == ("jpg", 1080, 1350)
+        assert comp["size_bytes"] == len(out)
+        assert comp["deleted_at"] is None
+        assert (comp["source"], v["visual_source"], v["ai_generated"]) == ("owner", "owner", False)
+        base = await asset_row(env, photo)
+        for col in COPIED:
+            assert comp[col] == base[col], col
+        assert comp["colours"] == [] and comp["tags"] == []
+        assert comp["focal_x"] is None and comp["focal_y"] is None
+        want, got = expected(data), decode(out)
+        assert got.size == (1080, 1350)
+        assert worst_margin(got, want) <= 6
+        assert mean_diff(got, want) <= 4
+        for y in (1275, BOTTOM - THIN_BAR - 10):  # the band is taller than the thin bar
+            assert near(got.getpixel((79, y)), rgb(BAND), 12), y
+        ink = rgb(overlay_mod()._ink(BAND))
+        assert count_near(got, ink, 40, (90, 1082, 990, 1282)) >= 200
+
+    async def test_fr_e4_1_the_base_focal_point_steers_the_crop(self, env: Env, rig: Rig) -> None:
+        await env.ready()
+        focal = (0.2, 0.5)
+        _, data = await owner_photo(env, rig, focal=focal)
+        await go(env, rig, await add_slot(env))
+        _, _, out = await composite(env, rig)
+        assert worst_margin(decode(out), expected(data, focal=focal)) <= 6
+        # The photo's halves differ, so the unfocused crop must tell the test apart.
+        assert worst_margin(expected(data), expected(data, focal=focal)) > 6
+
+    async def test_fr_e4_2_generated_image_keeps_its_provenance(self, env: Env, rig: Rig) -> None:
+        await env.ready()
+        await go(env, rig, await add_slot(env))
+        v, comp, _ = await composite(env, rig)
+        base = await asset_row(env, comp["parent_id"])
+        assert (base["variant"], base["source"]) == ("original", "generated")
+        assert (comp["source"], v["visual_source"], v["ai_generated"]) == (
+            "generated",
+            "generated",
+            True,
+        )
+        for col in COPIED:
+            assert comp[col] == base[col], col
+        assert comp["prompt_used"] and comp["provider"] and comp["model"]
+
+    @pytest.mark.parametrize(
+        ("platform", "size"),
+        [("instagram", (1080, 1350)), ("facebook", (1080, 1080)), ("gbp", (1200, 1200))],
+    )
+    async def test_fr_e4_3_composite_has_the_platform_aspect(
+        self, platform: str, size: tuple[int, int], env: Env, rig: Rig
+    ) -> None:
+        await env.ready()
+        photo, _ = await owner_photo(env, rig)
+        await go(env, rig, await add_slot(env, platform))
+        _, comp, out = await composite(env, rig)
+        assert comp["parent_id"] == photo
+        assert (comp["width"], comp["height"]) == size
+        assert decode(out).size == size
+
+    async def test_fr_e4_3_linkedin_gets_no_overlay(self, env: Env, rig: Rig) -> None:
+        await env.ready()
+        photo, _ = await owner_photo(env, rig)
+        await go(env, rig, await add_slot(env, "linkedin"))
+        step_exists()
+        assert "linkedin" not in pg().OVERLAY_PLACEMENTS
+        (v,) = await variants(env)
+        assert v["asset_id"] == photo
+        assert await overlays(env) == []
+
+    async def test_fr_e4_3_video_draft_keeps_the_plain_photo(self, env: Env, rig: Rig) -> None:
+        await env.ready()
+        photos = [(await owner_photo(env, rig))[0] for _ in range(3)]
+        await go(env, rig, await add_slot(env, "instagram", "video"))
+        (v,) = await variants(env)
+        assert (await rows(env.c.engine, "SELECT status FROM posts"))[0]["status"] == "generating"
+        step_exists()
+        assert v["asset_id"] in photos
+        assert (await asset_row(env, v["asset_id"]))["variant"] == "original"
+        assert await overlays(env) == []
+
+    async def test_fr_e4_3_no_visual_makes_no_overlay(self, env: Env, rig: Rig) -> None:
+        await env.ready()
+        await sql(env.c.engine, "UPDATE workspaces SET ai_images = 'never'")
+        await go(env, rig, await add_slot(env))
+        step_exists()
+        (v,) = await variants(env)
+        assert v["asset_id"] is None
+        assert await overlays(env) == []
+
+    async def test_fr_e4_4_colour_without_a_headline_is_the_thin_bar(
+        self, env: Env, committed: Committed, tmp_path: Path
+    ) -> None:
+        await env.ready()
+        rig = hook_off_rig(committed, tmp_path)
+        _, data = await owner_photo(env, rig)
+        await go(env, rig, await add_slot(env))
+        _, _, out = await composite(env, rig)
+        got, want = decode(out), expected(data, headline=None)
+        assert near(got.getpixel((79, 1275)), rgb(BAND), 12)
+        y = BOTTOM - THIN_BAR - 10
+        assert not near(got.getpixel((79, y)), rgb(BAND), 12)  # above the bar: the photo
+        assert block_diff(got, want, 79 - 8, y - 8) <= 6  # the block around the pixel
+        assert worst_margin(got, want) <= 6
+        assert mean_diff(got, want) <= 4
+        ink = rgb(overlay_mod()._ink(BAND))
+        assert count_near(got, ink, 40, (68, 68, 1012, 1282)) == 0
+
+    async def test_fr_e4_4_headline_without_a_colour_is_the_caption(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await seed(env.c, env.brand_id, profile(colours=[]))
+        await env.save_strategy()
+        _, data = await owner_photo(env, rig)
+        await go(env, rig, await add_slot(env))
+        _, _, out = await composite(env, rig)
+        got = decode(out)
+        want = expected(data, template="caption", colour=None)
+        assert worst_margin(got, want) <= 6
+        assert mean_diff(got, want) <= 4
+        plain = expected(data, headline=None)  # its thin bar is at the bottom: the top is the crop
+        for channel, base in zip(px(got, (540, 73)), px(plain, (540, 73)), strict=True):
+            assert channel <= 0.45 * base + 12  # under the translucent backing
+
+    async def test_fr_e4_4_no_colour_and_no_headline_makes_no_overlay(
+        self, env: Env, committed: Committed, tmp_path: Path
+    ) -> None:
+        await seed(env.c, env.brand_id, profile(colours=[]))
+        await env.save_strategy()
+        rig = hook_off_rig(committed, tmp_path)
+        photo, _ = await owner_photo(env, rig)
+        await go(env, rig, await add_slot(env))
+        (v,) = await variants(env)
+        assert v["asset_id"] == photo
+        assert await overlays(env) == []
+
+    async def test_fr_e4_5_the_gate_moderates_the_composite(self, env: Env, rig: Rig) -> None:
+        await env.ready()
+        _, data = await owner_photo(env, rig)
+        await go(env, rig, await add_slot(env))
+        _, _, out = await composite(env, rig)
+        assert rig.mod.calls[-1]["image"] == out
+        assert out != data
+
+    @pytest.mark.parametrize(
+        ("code", "bad"),
+        [
+            ("unsupported_media_type", b"this is plain text, not an image"),
+            ("invalid_image", b"\x89PNG\r\n\x1a\n" + b"garbage" * 20),
+        ],
+    )
+    async def test_fr_e4_6_unreadable_bytes_keep_the_plain_photo(
+        self, code: str, bad: bytes, env: Env, rig: Rig
+    ) -> None:
+        await env.ready()
+        photo, _ = await add_asset(env, rig, source="owner", data=bad)
+        with capture_logs() as logs:
+            await go(env, rig, await add_slot(env))
+        (v,) = await variants(env)
+        assert v["asset_id"] == photo
+        assert await overlays(env) == []
+        assert (await rows(env.c.engine, "SELECT status FROM posts"))[0]["status"] == "needs_review"
+        (skipped,) = [e for e in logs if e["event"] == "overlay_skipped"]
+        assert (skipped["log_level"], skipped["code"]) == ("warning", code)
+        assert HOOK not in json.dumps(logs, default=str)
+
+    async def test_fr_e4_7_deleting_and_restoring_the_photo_follows_the_composite(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await env.ready()
+        photo, _ = await owner_photo(env, rig)
+        post = post_of(await go(env, rig, await add_slot(env)))
+        _, comp, _ = await composite(env, rig)
+        h = as_(env.token)
+        assert (await env.client.delete(f"/v1/assets/{photo}", headers=h)).status_code == 204
+        assert (await asset_row(env, comp["id"]))["deleted_at"] is not None
+        r = await approve(env, post)
+        assert (r.status_code, r.json()["error"]["code"]) == (409, "post_blocked")
+        assert r.json()["error"]["details"] == {"flags": ["block:no_visual"]}
+        assert (await env.client.post(f"/v1/assets/{photo}/restore", headers=h)).status_code == 200
+        assert (await asset_row(env, comp["id"]))["deleted_at"] is None
+        assert (await approve(env, post)).status_code == 200
+
+    async def test_fr_e4_8_a_base_deleted_during_the_draft_keeps_the_plain_photo(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await env.ready()
+        photo, _ = await owner_photo(env, rig)
+        complete_json = rig.text.complete_json
+        done: list[int] = []
+
+        async def delete_then_complete(**kw: Any) -> Any:
+            if not done:
+                done.append(1)
+                await sql(
+                    env.c.engine, "UPDATE assets SET deleted_at = now() WHERE id = :i", i=photo
+                )
+            return await complete_json(**kw)
+
+        rig.text.complete_json = delete_then_complete
+        post = post_of(await go(env, rig, await add_slot(env)))
+        assert done
+        step_exists()
+        (v,) = await variants(env)
+        assert v["asset_id"] == photo
+        assert await overlays(env, photo, live=True) == []
+        r = await approve(env, post)
+        assert (r.status_code, r.json()["error"]["code"]) == (409, "post_blocked")
+        assert r.json()["error"]["details"] == {"flags": ["block:no_visual"]}
+
+    async def test_fr_e4_9_a_failed_check_leaves_no_orphan_and_a_rerun_one_composite(
+        self, env: Env, rig: Rig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await env.ready()
+        photo, _ = await owner_photo(env, rig)
+        slot = await add_slot(env)
+        raise_once(monkeypatch)
+        await go(env, rig, slot, ok=False)
+        (first,) = await overlays(env, photo)
+        assert first["deleted_at"] is not None
+        assert (await asset_row(env, photo))["deleted_at"] is None
+        assert await post_count(env) == 0
+        await go(env, rig, slot)
+        (v,) = await variants(env)
+        (live,) = await overlays(env, photo, live=True)
+        assert v["asset_id"] == live["id"] != first["id"]
+
+    async def test_fr_e4_9_a_cancel_after_the_composite_leaves_no_orphan(
+        self, env: Env, rig: Rig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await env.ready()
+        photo, _ = await owner_photo(env, rig)
+        slot = await add_slot(env)
+        original = pg().check_variant
+        fired: list[int] = []
+
+        async def cancelling(*a: Any, **kw: Any) -> Any:
+            out = await original(*a, **kw)
+            if not fired:  # the composite is stored: the next cancel check ends the job
+                fired.append(1)
+                await sql(env.c.engine, "UPDATE jobs SET cancel_requested = true")
+            return out
+
+        monkeypatch.setattr(pg(), "check_variant", cancelling)
+        row = await go(env, rig, slot, ok=False)
+        assert row["status"] == "cancelled"
+        (first,) = await overlays(env, photo)
+        assert first["deleted_at"] is not None
+        assert await post_count(env) == 0
+        await go(env, rig, slot)
+        (v,) = await variants(env)
+        (live,) = await overlays(env, photo, live=True)
+        assert v["asset_id"] == live["id"]
+
+    async def test_fr_e4_9_a_slot_gone_during_the_draft_discards_the_composite(
+        self, env: Env, rig: Rig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await env.ready()
+        photo, _ = await owner_photo(env, rig)
+        slot = await add_slot(env)
+
+        async def delete_slot() -> None:
+            await sql(env.c.engine, "DELETE FROM calendar_slots WHERE id = :i", i=slot)
+
+        fired = before_check(monkeypatch, delete_slot)
+        row = await go(env, rig, slot)
+        assert fired
+        assert row["result"] == {"outcome": "skipped"}
+        (comp,) = await overlays(env, photo)
+        assert comp["deleted_at"] is not None
+
+    async def test_fr_e4_9_a_post_written_during_the_draft_discards_the_composite(
+        self, env: Env, rig: Rig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await env.ready()
+        photo, _ = await owner_photo(env, rig)
+        slot = await add_slot(env)
+
+        async def write_post() -> None:
+            await add_post(env, slot)
+
+        fired = before_check(monkeypatch, write_post)
+        row = await go(env, rig, slot)
+        assert fired
+        assert row["result"]["outcome"] == "exists"
+        (comp,) = await overlays(env, photo)
+        assert comp["deleted_at"] is not None
+
+    async def test_fr_e4_11_consecutive_posts_rotate_over_the_photos(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await env.ready()
+        await owner_photo(env, rig)
+        await owner_photo(env, rig, left="#C02040", right="#2040C0")
+        parents = []
+        for days in (3, 4):
+            await go(env, rig, await add_slot(env, days=days))
+            asset = await asset_row(env, (await variants(env))[-1]["asset_id"])
+            assert asset["variant"] == "overlay"
+            parents.append(asset["parent_id"])
+        assert parents[0] != parents[1]
