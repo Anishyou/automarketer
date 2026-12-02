@@ -320,7 +320,9 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
       return false;
     } finally {
       m.inFlight -= 1;
-      if (m.inFlight === 0) void queryClient.invalidateQueries({ queryKey: calendarKey });
+      // A refetch while any slot's move is in flight could read that slot's old time.
+      if ([...moves.current.values()].every((x) => x.inFlight === 0))
+        void queryClient.invalidateQueries({ queryKey: calendarKey });
     }
   };
 
