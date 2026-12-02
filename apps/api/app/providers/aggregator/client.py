@@ -17,6 +17,9 @@ if TYPE_CHECKING:
     from app.providers.aggregator.fake import FakeAggregator
 
 TIMEOUT = 60.0
+# An unpublish holds the post's publish lock over its call; ending well inside a publish job's
+# retry window (10 s + 20 s) lets a run that found the lock held go out on a later try.
+DELETE_TIMEOUT = 15.0
 MAX_BYTES = 256 * 1024
 WIRE: dict[SocialPlatform, str] = {"instagram": "instagram", "facebook": "facebook", "gbp": "gmb"}
 FROM_WIRE = {wire: platform for platform, wire in WIRE.items()}
@@ -122,7 +125,12 @@ class AggregatorClient:
         return f"AggregatorClient({self._base_url!r})"
 
     async def _send(
-        self, method: Method, path: str, profile_key: str | None, body: dict[str, Any] | None
+        self,
+        method: Method,
+        path: str,
+        profile_key: str | None,
+        body: dict[str, Any] | None,
+        cap: float = TIMEOUT,
     ) -> FetchResponse:
         """`method` with `body` as JSON (GET sends none); never follows a redirect."""
         headers = {"Authorization": f"Bearer {self._api_key}"}
@@ -130,7 +138,7 @@ class AggregatorClient:
             headers["Profile-Key"] = profile_key
         url = self._base_url + path
         async with SafeHttpClient(
-            resolver=self._resolver, transport=self._transport, timeout=TIMEOUT, max_bytes=MAX_BYTES
+            resolver=self._resolver, transport=self._transport, timeout=cap, max_bytes=MAX_BYTES
         ) as http:
             if method == "GET":
                 return await http.get(url, headers=headers, follow_redirects=False)
@@ -289,7 +297,7 @@ class AggregatorClient:
         caller keeps the post live and the user can try again."""
         body = {"id": remote_id, "platforms": [WIRE[cast(SocialPlatform, platform)]]}
         try:
-            response = await self._send("DELETE", "/api/post", profile_key, body)
+            response = await self._send("DELETE", "/api/post", profile_key, body, DELETE_TIMEOUT)
         except FetchError:
             raise _unavailable() from None
         status = response.status

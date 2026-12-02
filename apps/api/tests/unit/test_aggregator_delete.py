@@ -1,12 +1,13 @@
 """The aggregator delete call (FR-H6): contract fixtures, AggregatorClient.delete, FakeAggregator's
 DELETE /api/post and Publisher.delete. The build's modules are imported at call time."""
 
+import asyncio
 import json
 import os
 import re
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -129,6 +130,25 @@ class TestFR_H6_Delete:
     async def test_fr_h6_11_a_timeout_is_unavailable(self) -> None:
         got, _ = await replay("delete_facebook", httpx.ReadTimeout("slow"))
         assert got == unavailable()
+
+    async def test_fr_h6_11_a_delete_ends_inside_a_publish_jobs_retry_window(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The unpublish holds the publish lock over this call, and a publish job tries 3 times.
+        backoff = mod("app.workers.queue").backoff_seconds
+        assert backoff(1) + backoff(2) >= agg("client").DELETE_TIMEOUT + 5
+        monkeypatch.setattr(agg("client"), "DELETE_TIMEOUT", 0.05)
+
+        async def slow(request: httpx.Request) -> httpx.Response:
+            await asyncio.sleep(5)
+            return httpx.Response(200, json=load("delete_facebook")["response"]["json"])
+
+        c = client(cast(Any, slow))
+        with pytest.raises(agg("client").AggregatorError) as caught:
+            await asyncio.wait_for(
+                c.delete("test-profile-key", platform="facebook", remote_id="x"), 2
+            )
+        assert (caught.value.code, caught.value.retryable) == ("aggregator_unavailable", True)
 
     @pytest.mark.parametrize("status", [307, 302])
     async def test_fr_h6_11_a_redirect_is_unavailable_and_not_followed(self, status: int) -> None:
