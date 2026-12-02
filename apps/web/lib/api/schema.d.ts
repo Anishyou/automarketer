@@ -676,6 +676,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/posts/{post_id}/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unpublish Post */
+        post: operations["unpublish_post_v1_posts__post_id__unpublish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/photo-requests": {
         parameters: {
             query?: never;
@@ -1139,6 +1156,10 @@ export interface components {
             started_at: string;
             /** Finished At */
             finished_at: string | null;
+            /** Unpublished At */
+            unpublished_at: string | null;
+            /** Unpublishable */
+            unpublishable: boolean;
         };
         /** AttemptsOut */
         AttemptsOut: {
@@ -2283,6 +2304,27 @@ export interface components {
             words: components["schemas"]["Strs"];
             dos: components["schemas"]["Strs"];
             donts: components["schemas"]["Strs"];
+        };
+        /** UnpublishIn */
+        UnpublishIn: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+        };
+        /** UnpublishOut */
+        UnpublishOut: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /**
+             * Unpublished At
+             * Format: date-time
+             */
+            unpublished_at: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -3967,6 +4009,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublishNowOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unpublish_post_v1_posts__post_id__unpublish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnpublishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnpublishOut"];
                 };
             };
             /** @description Validation Error */

@@ -1029,6 +1029,8 @@ ITEM_KEYS = {
     "error",
     "started_at",
     "finished_at",
+    "unpublished_at",
+    "unpublishable",
 }
 
 

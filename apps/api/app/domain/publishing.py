@@ -53,3 +53,5 @@ class PublishAttempt(WorkspaceScoped, Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The route chosen at write-ahead (NFR-C1): a re-send keeps it, whatever sync did meanwhile.
     via_aggregator: Mapped[bool] = mapped_column(server_default=false())
+    # Set once the post was removed from the platform (FR-H6); the attempt stays succeeded.
+    unpublished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -2359,6 +2359,61 @@
         }
       }
     },
+    "/v1/posts/{post_id}/unpublish": {
+      "post": {
+        "summary": "Unpublish Post",
+        "operationId": "unpublish_post_v1_posts__post_id__unpublish_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "post_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Post Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnpublishIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnpublishOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brands/{brand_id}/photo-requests": {
       "post": {
         "summary": "Create Photo Request",
@@ -3799,6 +3854,22 @@
               }
             ],
             "title": "Finished At"
+          },
+          "unpublished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unpublished At"
+          },
+          "unpublishable": {
+            "type": "boolean",
+            "title": "Unpublishable"
           }
         },
         "type": "object",
@@ -3814,7 +3885,9 @@
           "export_url",
           "error",
           "started_at",
-          "finished_at"
+          "finished_at",
+          "unpublished_at",
+          "unpublishable"
         ],
         "title": "AttemptOut"
       },
@@ -6935,6 +7008,51 @@
           "donts"
         ],
         "title": "Tone"
+      },
+      "UnpublishIn": {
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "facebook",
+              "gbp",
+              "linkedin"
+            ],
+            "title": "Platform"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "platform"
+        ],
+        "title": "UnpublishIn"
+      },
+      "UnpublishOut": {
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "facebook",
+              "gbp",
+              "linkedin"
+            ],
+            "title": "Platform"
+          },
+          "unpublished_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Unpublished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "platform",
+          "unpublished_at"
+        ],
+        "title": "UnpublishOut"
       },
       "ValidationError": {
         "properties": {
