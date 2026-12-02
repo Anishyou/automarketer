@@ -153,6 +153,18 @@ class SafeHttpClient:
         cap = self._max_bytes if max_bytes is None else max_bytes
         return await self._fetch("POST", url, headers, cap, follow=False, json=json)
 
+    async def delete(
+        self,
+        url: str,
+        *,
+        json: Any,
+        headers: Mapping[str, str] | None = None,
+        max_bytes: int | None = None,
+    ) -> FetchResponse:
+        """A JSON DELETE on the same guarded path as post(); never follows a redirect."""
+        cap = self._max_bytes if max_bytes is None else max_bytes
+        return await self._fetch("DELETE", url, headers, cap, follow=False, json=json)
+
     async def head(self, url: str, *, headers: Mapping[str, str] | None = None) -> FetchResponse:
         """A HEAD on the same guarded path as get(); no body is read."""
         return await self._fetch("HEAD", url, headers, None)
