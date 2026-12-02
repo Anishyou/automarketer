@@ -11,13 +11,14 @@ import {
 } from "@/components/post/types";
 import { api, ApiError } from "./client";
 import type { components } from "./schema";
-import { toView } from "./strategy";
+import { toApi, toView } from "./strategy";
 
 type PostOut = components["schemas"]["PostOut"];
 type AttemptsOut = components["schemas"]["AttemptsOut"];
 type AttemptOut = AttemptsOut["items"][number];
 export type ClicksOut = components["schemas"]["PostClicksOut"];
 type PublishNowOut = components["schemas"]["PublishNowOut"];
+type UnpublishOut = components["schemas"]["UnpublishOut"];
 
 export type MetricsOut = components["schemas"]["PostMetricsOut"];
 
@@ -58,14 +59,12 @@ export async function getClicks(postId: string) {
   return data;
 }
 
-// POST …/publish-now (FR-H6): Retry, and with `confirm` the send after an unknown outcome.
-export async function publishNow(postId: string, confirm: boolean): Promise<Answer<PublishNowOut>> {
+// An API call's answer: the value, or the error's code, message and details.
+async function answer<T>(
+  call: Promise<{ data?: T; error?: unknown; response: Response }>,
+): Promise<Answer<T>> {
   try {
-    const { data, error, response } = await api.POST("/v1/posts/{post_id}/publish-now", {
-      ...path(postId),
-      // `{}` as the API defaults it; the generated type marks the defaulted field required.
-      body: (confirm ? { confirm_unknown: true } : {}) as components["schemas"]["PublishNowIn"],
-    });
+    const { data, error, response } = await call;
     if (data) return { ok: true, value: data };
     const e = (error as { error?: { code?: string; message?: string; details?: unknown } })?.error;
     return {
@@ -79,6 +78,22 @@ export async function publishNow(postId: string, confirm: boolean): Promise<Answ
     return { ok: false, status: 0 };
   }
 }
+
+// POST …/publish-now (FR-H6): Retry, and with `confirm` the send after an unknown outcome.
+export const publishNow = (postId: string, confirm: boolean): Promise<Answer<PublishNowOut>> =>
+  answer(
+    api.POST("/v1/posts/{post_id}/publish-now", {
+      ...path(postId),
+      // `{}` as the API defaults it; the generated type marks the defaulted field required.
+      body: (confirm ? { confirm_unknown: true } : {}) as components["schemas"]["PublishNowIn"],
+    }),
+  );
+
+// POST …/unpublish (FR-H6): Remove from one platform.
+export const unpublish = (postId: string, p: Platform): Promise<Answer<UnpublishOut>> =>
+  answer(
+    api.POST("/v1/posts/{post_id}/unpublish", { ...path(postId), body: { platform: toApi(p) } }),
+  );
 
 // The platforms an `outcome_unknown` answer names, as view ids.
 export const unknownPlatforms = (details: unknown): Platform[] =>
@@ -110,19 +125,30 @@ export function toDetail(
   };
 }
 
-const live = (a: AttemptOut) => a.status === "succeeded" && !a.export_url;
+// Went out on its platform (removed since or not); `live` ones are still there.
+const wentOut = (a: AttemptOut) => a.status === "succeeded" && !a.export_url;
+const live = (a: AttemptOut) => wentOut(a) && !a.unpublished_at;
 
 const outcome = (a: AttemptOut): AttemptOutcome =>
   a.status === "succeeded"
     ? a.export_url
       ? "exported"
-      : "published"
+      : a.unpublished_at
+        ? "unpublished"
+        : "published"
     : a.status === "publishing"
       ? "sending"
       : a.status;
 
 // Results need a live variant on its platform: a succeeded attempt with a remote id, no export.
-export const hasLiveVariant = (a: AttemptsOut) => a.items.some((i) => live(i) && i.remote_id);
+// An unpublished variant counts: its numbers so far stay.
+export const hasLiveVariant = (a: AttemptsOut) => a.items.some((i) => wentOut(i) && i.remote_id);
+
+// Every variant that went live has been removed since.
+export function allRemoved(a: AttemptsOut) {
+  const out = a.items.filter((i) => wentOut(i) && i.remote_id);
+  return out.length > 0 && out.every((i) => i.unpublished_at);
+}
 
 // Everything keyed on the attempts, not on the post status: a failed or exported post can
 // have a live variant.
@@ -146,7 +172,13 @@ export function toPublish(a: AttemptsOut, brandId: string): PublishView {
     unlinked: unique(
       a.items.filter((i) => live(i) && !isSafeUrl(i.url)).map((i) => toView(i.platform)),
     ),
-    takeDown: unique(a.items.filter(live).map((i) => toView(i.platform))),
+    takeDown: unique(
+      a.items.filter((i) => live(i) && !i.unpublishable).map((i) => toView(i.platform)),
+    ),
+    removable: unique(a.items.filter((i) => i.unpublishable).map((i) => toView(i.platform))),
+    removed: a.items
+      .filter((i) => i.unpublished_at)
+      .map((i) => ({ platform: toView(i.platform), at: i.unpublished_at! })),
     exports: a.items
       .filter((i) => i.status === "succeeded" && i.export_url)
       .map((i) => ({ platform: toView(i.platform), url: i.export_url! })),
@@ -181,7 +213,10 @@ const sum = (xs: (number | null)[]) => {
 
 // The Results tiles (FR-I3, FR-I7). Reach and Likes add up the measured variants' latest
 // snapshots; Clicks is the short-link total once any platform has a tracked link.
-export function toResults(m: MetricsOut, c: ClicksOut): Extract<ResultsView, { state: "ready" }> {
+export function toResults(
+  m: MetricsOut,
+  c: ClicksOut,
+): Omit<Extract<ResultsView, { state: "ready" }>, "removed"> {
   const measured = m.variants.filter((v) => v.measured);
   const counted = measured.filter((v) => v.latest);
   const tracked = c.platforms.filter((p) => p.links > 0);

@@ -52,6 +52,8 @@ function view(post: Post, handles: Partial<Record<Platform, string>>, brandName:
     live: published && post.liveUrl ? [{ platform: post.platforms[0], url: post.liveUrl }] : [],
     unlinked: published && !post.liveUrl ? post.platforms : [],
     takeDown: [],
+    removable: [],
+    removed: [],
     exports: [],
     failure:
       post.status === "failed" && lastFail
@@ -81,6 +83,7 @@ function view(post: Post, handles: Partial<Record<Platform, string>>, brandName:
             ]
           : [],
         notes: [],
+        removed: false,
       }
     : undefined;
   return { detail, publish, results };

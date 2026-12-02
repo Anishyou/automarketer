@@ -10,6 +10,7 @@ import { platform, type Platform } from "@/components/brand/types";
 import { captionRules, PlatformPreview } from "@/components/post/platform-preview";
 import {
   attemptBadge,
+  REMOVABLE_ON,
   type PostDetailView,
   type PublishView,
   type ResultsView,
@@ -118,6 +119,8 @@ export function PostDetail({
   retrying = false,
   canPublish = true,
   noLink = noLinkSentence,
+  onRemove,
+  removing = null,
 }: {
   basePath: string;
   brand: HeaderBrand & { timezone: string };
@@ -131,6 +134,8 @@ export function PostDetail({
   retrying?: boolean;
   canPublish?: boolean;
   noLink?: (platforms: Platform[]) => string;
+  onRemove?: (platform: Platform) => void; // left out: no Remove buttons
+  removing?: Platform | null; // its Remove request is running
 }) {
   const when = (at: string, f = "EEE d MMM, HH:mm") => formatInTimeZone(at, brand.timezone, f);
   const failure = publish?.failure ?? null;
@@ -145,7 +150,29 @@ export function PostDetail({
     }
   }, [failure]);
   const rounds = new Set(publish?.attempts.map((a) => a.round)).size > 1;
-  const live = publish && (publish.live.length > 0 || publish.unlinked.length > 0);
+  const stillLive =
+    publish &&
+    (publish.live.length > 0 || publish.unlinked.length > 0 || publish.removable.length > 0);
+  const live = publish && (stillLive || publish.removed.length > 0);
+  const remove = (p: Platform) =>
+    onRemove &&
+    publish?.removable.includes(p) && (
+      <DisabledReason
+        reason={canPublish ? undefined : "Ask an owner, admin or editor to remove posts."}
+      >
+        <Button
+          variant="secondary"
+          size="sm"
+          className="w-max"
+          loading={removing === p}
+          disabled={!canPublish || (removing !== null && removing !== p)}
+          onClick={() => onRemove(p)}
+        >
+          {`Remove from ${platform(p).short}`}
+        </Button>
+      </DisabledReason>
+    );
+  const row = "flex flex-wrap items-center gap-x-3 gap-y-1";
 
   const retry = onRetry && (
     <DisabledReason reason={canPublish ? undefined : "Ask an owner, admin or editor to publish."}>
@@ -283,32 +310,51 @@ export function PostDetail({
               )}
               {live && (
                 <div className={cn(box, "sm:col-span-2")}>
-                  <dt className="text-caption text-muted-foreground">Live post</dt>
+                  <dt className="text-caption text-muted-foreground">
+                    {stillLive ? "Live post" : "Removed"}
+                  </dt>
                   <dd className="flex flex-col gap-1">
                     {publish.live.map((l, i) => (
-                      <a
-                        key={i}
-                        href={l.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={cn(
-                          problemLink,
-                          "inline-flex min-h-11 w-max items-center gap-1 font-semibold lg:min-h-0",
-                        )}
-                      >
-                        {`View on ${platform(l.platform).short}`}
-                        <ExternalLink className="size-4" aria-hidden />
-                        <span className="sr-only">(opens in a new tab)</span>
-                      </a>
+                      <div key={i} className={row}>
+                        <a
+                          href={l.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={cn(
+                            problemLink,
+                            "inline-flex min-h-11 w-max items-center gap-1 font-semibold lg:min-h-0",
+                          )}
+                        >
+                          {`View on ${platform(l.platform).short}`}
+                          <ExternalLink className="size-4" aria-hidden />
+                          <span className="sr-only">(opens in a new tab)</span>
+                        </a>
+                        {remove(l.platform)}
+                      </div>
                     ))}
                     {publish.unlinked.length > 0 && (
-                      <span className="font-semibold">{noLink(publish.unlinked)}</span>
+                      <div className={row}>
+                        <span className="font-semibold">{noLink(publish.unlinked)}</span>
+                        {publish.unlinked.map((p) => (
+                          <React.Fragment key={p}>{remove(p)}</React.Fragment>
+                        ))}
+                      </div>
                     )}
-                    {publish.takeDown.map((p) => (
-                      <span key={p} className="text-caption text-muted-foreground">
-                        {`To take it down, delete it in the ${platform(p).short} app. We can't remove posts for you yet.`}
+                    {publish.removed.map((r) => (
+                      <span key={r.platform} className="text-caption text-muted-foreground">
+                        {`Removed from ${platform(r.platform).short} on ${when(r.at)}.`}
                       </span>
                     ))}
+                    {publish.takeDown.map((p) => {
+                      const name = platform(p).short;
+                      return (
+                        <span key={p} className="text-caption text-muted-foreground">
+                          {`To take it down, delete it in the ${name} app.${
+                            REMOVABLE_ON.includes(p) ? "" : ` ${name} doesn't let us remove posts.`
+                          }`}
+                        </span>
+                      );
+                    })}
                   </dd>
                 </div>
               )}
@@ -361,7 +407,9 @@ export function PostDetail({
                 />
               ) : results.tiles.length === 0 ? (
                 <p className="text-body text-muted-foreground">
-                  No numbers yet. They arrive within a day of posting.
+                  {results.removed
+                    ? "No numbers were collected before it was removed."
+                    : "No numbers yet. They arrive within a day of posting."}
                 </p>
               ) : (
                 <>
