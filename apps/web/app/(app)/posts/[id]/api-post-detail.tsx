@@ -280,10 +280,13 @@ function Loaded({
 
   // Remove (FR-H6): confirmed in a dialog, one platform at a time.
   const router = useRouter();
+  // The platform outlives the close, so the dialog keeps its text while it animates out.
   const [confirming, setConfirming] = React.useState<Platform | null>(null);
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [removing, setRemoving] = React.useState<Platform | null>(null);
   const removeFocus = useReturnFocus();
-  // Set on success: the dialog may close after the answer, and focus belongs on the h1 then.
+  // Set once the Remove button goes (a success, or a 409's refetch that drops it): the dialog may
+  // close after that, and focus belongs on the h1 then.
   const removed = React.useRef(false);
   const remove = async (p: Platform) => {
     if (removing) return;
@@ -321,7 +324,16 @@ function Loaded({
         title: "This post is being published",
         description: "Try again in a minute.",
       });
-    if (r.status === 409) void attempts.refetch();
+    if (r.status === 409) {
+      const back = document.activeElement;
+      void attempts.refetch().then(({ data }) => {
+        // The answer can take the Remove button away: focus moves to the h1 before it goes.
+        const still = data?.items.some((i) => i.unpublishable && toView(i.platform) === p);
+        if (still) return;
+        removed.current = true;
+        if ([back, document.body].includes(document.activeElement)) focusHeading();
+      });
+    }
     if (r.status === 403)
       return toast({
         variant: "error",
@@ -385,10 +397,11 @@ function Loaded({
           removeFocus.remember();
           removed.current = false;
           setConfirming(p);
+          setConfirmOpen(true);
         }}
         removing={removing}
       />
-      <AlertDialog open={confirming !== null} onOpenChange={(o) => !o && setConfirming(null)}>
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent
           onCloseAutoFocus={(e) => {
             if (!removed.current) return removeFocus.onCloseAutoFocus(e);

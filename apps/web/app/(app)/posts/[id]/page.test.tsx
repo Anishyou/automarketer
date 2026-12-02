@@ -1288,6 +1288,10 @@ describe("FR-H6 real post detail remove", () => {
       SLOW,
     );
     expect(main().getByText("To take it down, delete it in the Facebook app.")).toBeInTheDocument();
+    await waitFor(
+      () => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })),
+      SLOW,
+    );
   });
 
   test.each([
