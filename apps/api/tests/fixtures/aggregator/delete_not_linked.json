@@ -1,0 +1,42 @@
+{
+  "call": "delete",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "facebook",
+    "remote_id": "fake-post-0123456789abcdef"
+  },
+  "request": {
+    "method": "DELETE",
+    "path": "/api/post",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": {
+      "id": "fake-post-0123456789abcdef",
+      "platforms": [
+        "facebook"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "status": "error",
+      "errors": [
+        {
+          "platform": "facebook",
+          "code": 156,
+          "message": "Facebook is not linked for this profile."
+        }
+      ]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "account_disconnected",
+      "retryable": false
+    }
+  },
+  "fake": true
+}

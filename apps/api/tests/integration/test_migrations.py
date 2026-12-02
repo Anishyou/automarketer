@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from alembic import command
-from tests.helpers import accounts, alembic_config
+from tests.helpers import API_ROOT, accounts, alembic_config
 
 
 class TestNFR_R8:
@@ -162,3 +162,25 @@ class TestFR_L2:
             )
         ).one()
         assert (row[0], row[1]) == (16, 8)
+
+
+class TestFR_H6:
+    async def test_fr_h6_23_publish_attempts_has_a_nullable_unpublished_at(
+        self, db_session: AsyncSession
+    ) -> None:
+        row = (
+            await db_session.execute(
+                text(
+                    "SELECT data_type, is_nullable, column_default FROM information_schema.columns "
+                    "WHERE table_name = 'publish_attempts' AND column_name = 'unpublished_at'"
+                )
+            )
+        ).one()
+        assert (row[0], row[1], row[2]) == ("timestamp with time zone", "YES", None)
+
+    def test_fr_h6_23_the_revision_is_forward_only(self) -> None:
+        [path] = sorted(API_ROOT.glob("alembic/versions/*_publish_attempt_unpublished.py"))
+        source = path.read_text(encoding="utf-8")
+        assert "unpublished_at" in source
+        assert "def downgrade" in source
+        assert "raise" in source.split("def downgrade", 1)[1]

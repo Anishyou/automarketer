@@ -107,6 +107,8 @@ const attempt = (platform: string, extra: Json = {}): Json => ({
   error: null,
   started_at: "2026-10-22T20:00:10Z",
   finished_at: WENT_OUT,
+  unpublished_at: null,
+  unpublishable: false,
   ...extra,
 });
 const failedAttempt = (platform: string, message: string, extra: Json = {}) =>
@@ -308,7 +310,7 @@ describe("FR-H6 real post detail", () => {
     expect(link).toHaveTextContent("(opens in a new tab)");
     expect(
       m.getByText(
-        "To take it down, delete it in the Instagram app. We can't remove posts for you yet.",
+        "To take it down, delete it in the Instagram app. Instagram doesn't let us remove posts.",
       ),
     ).toBeInTheDocument();
   });
@@ -526,7 +528,9 @@ describe("FR-H6 real post detail", () => {
     const attempts0 = count(ATTEMPTS);
     fireEvent.click(retry);
     expect(await screen.findByText("Publishing again", {}, SLOW)).toBeInTheDocument();
-    expect(screen.getByText("It goes out within a minute.")).toBeInTheDocument();
+    expect(
+      screen.getByText("It goes out soon. The time on this page is the latest."),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(count(POST)).toBeGreaterThan(posts0);
       expect(count(ATTEMPTS)).toBeGreaterThan(attempts0);
@@ -1071,5 +1075,276 @@ describe("Round 2 fixes", () => {
     expect(await m.findByText("Was due", {}, SLOW)).toBeInTheDocument();
     expect(within(section("Publish attempts")).getByText("None yet.")).toBeInTheDocument();
     expect(m.queryByText(/The first try is/)).not.toBeInTheDocument();
+  });
+});
+
+describe("FR-H6 real post detail remove", () => {
+  const UNPUBLISH = "POST /v1/posts/p1/unpublish";
+  // 14:30 UTC on 23 Oct is 03:30 on Sat 24 Oct in Auckland: the zone's date differs from UTC's.
+  const REMOVED_AT = "2026-10-23T14:30:00Z";
+  const REMOVED_LINE = "Removed from Facebook on Sat 24 Oct, 03:30.";
+  const removable = (platform = "facebook", extra: Json = {}) =>
+    attempt(platform, { unpublishable: true, ...extra });
+  const removed = (platform = "facebook") =>
+    attempt(platform, { unpublishable: false, unpublished_at: REMOVED_AT });
+  const facebookOnly = (items: Json[] = [removable()]) => {
+    withData(post({}, ["facebook"]), attempts(items), metrics([mv("facebook", null)]), noClicks);
+  };
+  const removeButton = async (name: string | RegExp = /^Remove from/) => {
+    const m = await loaded();
+    return m.getByRole("button", { name });
+  };
+  const confirmRemoval = async (button: HTMLElement) => {
+    button.focus();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("alertdialog", {}, SLOW);
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Remove from/ }));
+    return dialog;
+  };
+  // The attempts read answers `unpublishable` until the unpublish route has been called.
+  const removalFlow = (
+    answer: () => Response | Promise<Response> = () =>
+      json(200, { platform: "facebook", unpublished_at: REMOVED_AT }),
+  ) => {
+    let done = false;
+    routes[ATTEMPTS] = () => json(200, attempts([done ? removed() : removable()]));
+    routes[UNPUBLISH] = async () => {
+      const response = await answer();
+      if (response.status === 200) done = true;
+      return response;
+    };
+  };
+
+  test("ac25_remove_shares_a_row_with_the_link_and_opens_the_dialog", async () => {
+    facebookOnly();
+    await mount();
+    const button = await removeButton("Remove from Facebook");
+    const link = document.querySelector(`main a[href="${FB_URL}"]`)!;
+    const row = link.closest(".flex-wrap")!;
+    for (const c of ["flex", "flex-wrap", "items-center", "gap-x-3", "gap-y-1"])
+      expect(row.classList.contains(c)).toBe(true);
+    expect(row.contains(button)).toBe(true);
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("alertdialog", {}, SLOW);
+    expect(within(dialog).getByText("Remove this post from Facebook?")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("We delete it on Facebook. You can't undo this."),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Cancel", "Remove from Facebook"]);
+    expect(count(UNPUBLISH)).toBe(0);
+  });
+
+  test("ac25_cancel_and_escape_close_the_dialog_with_focus_back_on_remove", async () => {
+    facebookOnly();
+    await mount();
+    const button = await removeButton();
+    button.focus();
+    fireEvent.click(button);
+    let dialog = await screen.findByRole("alertdialog", {}, SLOW);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(button), SLOW);
+    fireEvent.click(button);
+    dialog = await screen.findByRole("alertdialog", {}, SLOW);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(button), SLOW);
+    expect(count(UNPUBLISH)).toBe(0);
+  });
+
+  test("ac25_confirming_removes_it_toasts_refetches_focuses_the_h1_and_shows_the_removal", async () => {
+    facebookOnly();
+    removalFlow();
+    await mount();
+    const button = await removeButton();
+    const attempts0 = count(ATTEMPTS);
+    await confirmRemoval(button);
+    expect(await screen.findByText("Removed from Facebook", {}, SLOW)).toBeInTheDocument();
+    await waitFor(() => expect(count(ATTEMPTS)).toBeGreaterThan(attempts0), SLOW);
+    const sent = calls.filter((c) => `${c.method} ${c.path}` === UNPUBLISH);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toEqual({ platform: "facebook" });
+    await waitFor(
+      () => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })),
+      SLOW,
+    );
+    const m = main();
+    expect(await m.findByText(REMOVED_LINE, {}, SLOW)).toBeInTheDocument();
+    expect(m.getByText("Removed", { selector: "dt" })).toBeInTheDocument();
+    expect(m.queryByText("Live post")).not.toBeInTheDocument();
+    expect(m.queryByRole("button", { name: /^Remove from/ })).not.toBeInTheDocument();
+    expect(document.querySelector(`main a[href="${FB_URL}"]`)).toBeNull();
+    const history = within(section("Publish attempts"));
+    expect(history.getByText("Removed")).toBeInTheDocument();
+    expect(history.queryByText("Published")).not.toBeInTheDocument();
+    expect(
+      within(results()).getByText("No numbers were collected before it was removed."),
+    ).toBeInTheDocument();
+    expect(m.queryByText(/To take it down/)).not.toBeInTheDocument();
+  });
+
+  test("ac25_a_failed_refetch_after_the_200_keeps_the_removal_on_the_page", async () => {
+    facebookOnly();
+    let done = false;
+    routes[ATTEMPTS] = () =>
+      done ? json(500, err("internal_error")) : json(200, attempts([removable()]));
+    routes[UNPUBLISH] = () => {
+      done = true;
+      return json(200, { platform: "facebook", unpublished_at: REMOVED_AT });
+    };
+    await mount();
+    const button = await removeButton();
+    const attempts0 = count(ATTEMPTS);
+    await confirmRemoval(button);
+    await waitFor(() => expect(count(ATTEMPTS)).toBeGreaterThan(attempts0), LONG);
+    const m = main();
+    expect(await m.findByText(REMOVED_LINE, {}, LONG)).toBeInTheDocument();
+    expect(m.queryByRole("button", { name: /^Remove from/ })).not.toBeInTheDocument();
+  });
+
+  test("ac25_a_removable_gbp_attempt_posts_gbp", async () => {
+    withData(post({}, ["gbp"]), attempts([removable("gbp")]), metrics([mv("gbp", null)]), noClicks);
+    routes[UNPUBLISH] = () => json(200, { platform: "gbp", unpublished_at: REMOVED_AT });
+    await mount();
+    await confirmRemoval(await removeButton(/^Remove from Google/));
+    await waitFor(() => expect(count(UNPUBLISH)).toBe(1), SLOW);
+    expect(calls.find((c) => c.path === "/v1/posts/p1/unpublish")!.body).toEqual({
+      platform: "gbp",
+    });
+  });
+
+  // AC 26
+  const fails = async (answer: () => Response, title: string, description?: string) => {
+    facebookOnly();
+    routes[UNPUBLISH] = answer;
+    await mount();
+    const button = await removeButton();
+    const attempts0 = count(ATTEMPTS);
+    await confirmRemoval(button);
+    expect(await screen.findByText(title, {}, SLOW)).toBeInTheDocument();
+    if (description) expect(screen.getByText(description)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(button).toBeEnabled(), SLOW);
+    expect(button).not.toHaveAttribute("aria-busy", "true");
+    await waitFor(() => expect(document.activeElement).toBe(button), SLOW);
+    expect(count(UNPUBLISH)).toBe(1);
+    return attempts0;
+  };
+
+  test("ac26_403_toasts_you_cant_remove_posts", async () => {
+    await fails(() => json(403, err("forbidden")), "You can't remove posts");
+  });
+
+  test("ac26_409_publish_busy_toasts_this_post_is_being_published_without_a_refetch", async () => {
+    const attempts0 = await fails(
+      () => json(409, err("publish_busy", "Busy.")),
+      "This post is being published",
+      "Try again in a minute.",
+    );
+    await tick(300);
+    expect(count(ATTEMPTS)).toBe(attempts0);
+  });
+
+  test("ac26_502_toasts_couldnt_remove_it_with_the_api_message", async () => {
+    await fails(
+      () =>
+        json(502, err("aggregator_unavailable", "Our publishing partner could not be reached.")),
+      "Couldn't remove it",
+      "Our publishing partner could not be reached.",
+    );
+  });
+
+  test("ac26_a_network_failure_toasts_check_your_connection", async () => {
+    await fails(
+      () => {
+        throw new TypeError("offline");
+      },
+      "Couldn't remove it",
+      "Check your connection and try again.",
+    );
+  });
+
+  test("ac26_409_not_unpublishable_refetches_and_the_button_goes_when_it_says_so", async () => {
+    facebookOnly();
+    let gone = false;
+    routes[ATTEMPTS] = () =>
+      json(200, attempts([gone ? attempt("facebook", { unpublishable: false }) : removable()]));
+    routes[UNPUBLISH] = () => {
+      gone = true;
+      return json(409, err("not_unpublishable", "We can't remove this post from Facebook."));
+    };
+    await mount();
+    const button = await removeButton();
+    const attempts0 = count(ATTEMPTS);
+    await confirmRemoval(button);
+    expect(await screen.findByText("Couldn't remove it", {}, SLOW)).toBeInTheDocument();
+    await waitFor(() => expect(count(ATTEMPTS)).toBeGreaterThan(attempts0), SLOW);
+    await waitFor(
+      () => expect(main().queryByRole("button", { name: /^Remove from/ })).not.toBeInTheDocument(),
+      SLOW,
+    );
+    expect(main().getByText("To take it down, delete it in the Facebook app.")).toBeInTheDocument();
+  });
+
+  test.each([
+    ["409", 409],
+    ["502", 502],
+  ])("ac26_%s_account_disconnected_offers_a_reconnect_action", async (_name, status) => {
+    facebookOnly();
+    routes[UNPUBLISH] = () =>
+      json(status, err("account_disconnected", "Facebook is no longer connected."));
+    await mount();
+    await confirmRemoval(await removeButton());
+    expect(await screen.findByText("Couldn't remove it", {}, SLOW)).toBeInTheDocument();
+    expect(screen.getByText("Facebook is no longer connected.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    const to = "/settings/social-accounts?brand=b1";
+    await waitFor(
+      () =>
+        expect([...nav.push.mock.calls, ...nav.replace.mock.calls].map((c) => c[0])).toContain(to),
+      SLOW,
+    );
+  });
+
+  test("ac26_a_viewer_sees_the_button_disabled_with_its_reason", async () => {
+    facebookOnly();
+    routes["GET /v1/me"] = () => json(200, ME("viewer"));
+    await mount();
+    const button = await removeButton();
+    expect(button).toBeDisabled();
+    expect(await tooltipOn(button)).toContain("Ask an owner, admin or editor to remove posts.");
+    fireEvent.click(button);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(count(UNPUBLISH)).toBe(0);
+  });
+
+  test("ac26_an_instagram_only_live_post_says_instagram_cant_be_removed_and_has_no_button", async () => {
+    withData(
+      post({}, ["instagram"]),
+      attempts([attempt("instagram")]),
+      metrics([mv("instagram", null)]),
+      noClicks,
+    );
+    await mount();
+    const m = await loaded();
+    expect(
+      m.getByText(
+        "To take it down, delete it in the Instagram app. Instagram doesn't let us remove posts.",
+      ),
+    ).toBeInTheDocument();
+    expect(m.queryByRole("button", { name: /^Remove from/ })).not.toBeInTheDocument();
+  });
+
+  test("ac26_a_live_facebook_attempt_that_is_not_unpublishable_has_no_doesnt_let_us_suffix", async () => {
+    facebookOnly([attempt("facebook", { unpublishable: false })]);
+    await mount();
+    const m = await loaded();
+    expect(m.getByText("To take it down, delete it in the Facebook app.")).toBeInTheDocument();
+    expect(m.queryByText(/doesn't let us remove posts/)).not.toBeInTheDocument();
+    expect(m.queryByRole("button", { name: /^Remove from/ })).not.toBeInTheDocument();
   });
 });

@@ -1368,3 +1368,72 @@ class TestFR_I2:
     async def test_fr_i2_13_overview_range_needs_a_session(self, web: httpx.AsyncClient) -> None:
         r = await web.get(f"/v1/brands/{uuid.uuid4()}/analytics/overview")
         assert r.status_code == 401
+
+
+class TestFR_H6:
+    # AC 21: an unpublished attempt is no longer measured
+    async def unpublish_row(self, engine: Any, attempt_id: uuid.UUID) -> None:
+        await sql(
+            engine,
+            "UPDATE publish_attempts SET unpublished_at = now() WHERE id = :i",
+            i=attempt_id,
+        )
+
+    async def test_fr_h6_21_pull_skips_an_unpublished_attempt_without_a_partner_call(
+        self, rig: Rig
+    ) -> None:
+        probe = probe_on_all(rig, Probe())
+        s, attempt_id = await seeded_attempt(rig)
+        await self.unpublish_row(rig.engine, attempt_id)
+        assert await pull(rig, attempt_id) == SKIPPED
+        assert probe.calls == []
+        assert await snapshots_of(rig.engine, s.variants["instagram"]) == []
+
+    async def test_fr_h6_21_an_unpublish_during_the_fetch_stores_nothing(self, rig: Rig) -> None:
+        s, attempt_id = await seeded_attempt(rig)
+
+        async def unpublish_meanwhile() -> None:
+            await self.unpublish_row(rig.engine, attempt_id)
+
+        probe = probe_on_all(rig, Probe(hook=unpublish_meanwhile))
+        assert await pull(rig, attempt_id) == SKIPPED
+        assert len(probe.calls) == 1  # it was live when the fetch began
+        assert await snapshots_of(rig.engine, s.variants["instagram"]) == []
+        assert (
+            await rows(
+                rig.engine, "SELECT id FROM metric_snapshots WHERE post_id = :p", p=s.post_id
+            )
+            == []
+        )
+
+    async def test_fr_h6_21_the_metrics_route_keeps_the_numbers_and_stops_the_schedule(
+        self, web: httpx.AsyncClient, committed: Committed
+    ) -> None:
+        e, ws = committed.engine, committed.workspace_id
+        p = await add_post(e, ws, await add_brand(e, ws), ("instagram", "facebook"))
+        published = NOW - timedelta(hours=3)
+        removed = await live(e, ws, p, "facebook", published, via_aggregator=True)
+        await live(e, ws, p, "instagram", published, via_aggregator=True)
+        await add_snapshot(
+            e,
+            ws,
+            p.post_id,
+            p.variants["facebook"],
+            "facebook",
+            "1h",
+            at=published + timedelta(hours=1),
+            reach=50,
+            likes=2,
+        )
+        await self.unpublish_row(e, removed)
+        token = await committed.sign_in("viewer")
+        r = await web.get(f"/v1/posts/{p.post_id}/metrics", headers=as_(token))
+        assert r.status_code == 200, r.text
+        by = {v["platform"]: v for v in r.json()["variants"]}
+        fb, ig = by["facebook"], by["instagram"]
+        assert fb["measured"] is True
+        assert stamp(fb["published_at"]) == published
+        assert fb["next_pull_at"] is None
+        assert [s["horizon"] for s in fb["snapshots"]] == ["1h"]
+        assert fb["latest"]["reach"] == 50
+        assert stamp(ig["next_pull_at"]) == published + timedelta(hours=24)
