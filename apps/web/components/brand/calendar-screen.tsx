@@ -212,7 +212,8 @@ export function CalendarScreen({
 
   // After a move, an Undo or a rollback, focus follows the card to its day, the period heading
   // when it is gone. The items may arrive a render after the answer, so focus follows the card
-  // until it lands somewhere else than the body (the card remounting on its day drops it there).
+  // until the user clicks or types, or puts focus somewhere else than the body (the card
+  // remounting on its day drops it there).
   const focusAfter = React.useRef<{ id: string; fresh: boolean } | null>(null);
   const [focusTick, setFocusTick] = React.useState(0);
   const cardRefs = React.useRef(new Map<string, HTMLButtonElement>());
@@ -234,6 +235,15 @@ export function CalendarScreen({
       focusAfter.current = null;
     }
   }, [focusTick, items]);
+  React.useEffect(() => {
+    const done = () => (focusAfter.current = null);
+    document.addEventListener("pointerdown", done, true);
+    document.addEventListener("keydown", done, true);
+    return () => {
+      document.removeEventListener("pointerdown", done, true);
+      document.removeEventListener("keydown", done, true);
+    };
+  }, []);
   const sent = (id: string, result: void | Promise<boolean>, then?: () => void) => {
     const follow = () => {
       focusAfter.current = { id, fresh: true };
