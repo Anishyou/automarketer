@@ -1153,15 +1153,28 @@ review history. "Nothing is written for this post yet." replaces the Tabs and th
 post has no variants. Live and export links are keyed on the publish attempts, not on the status:
 one "View on {platform}" link (new tab, `ExternalLink` icon, hidden "(opens in a new tab)") per live
 attempt with an http(s) URL, "Live on {platform}. We don't have a link for it. Find it in the
-{platform} app." when there is none, a caption line per live platform "To take it down, delete it in
-the {platform} app. We can't remove posts for you yet.", and "Download the {platform} export" per
-export. A skipped post reads "Was due" and its attempts "None yet.". Publish attempts show the time in the brand zone, the platform, "Round n" once there is more
+{platform} app." when there is none, and "Download the {platform} export" per export. Remove (FR-H6;
+the human accepted this flow and copy instead of a design job, built from existing components): a
+live post the partner can remove (Facebook, Google Business) gets a "Remove from {platform}" Button
+(secondary sm, `loading` while its request runs, the other Remove buttons disabled meanwhile; inside
+`DisabledReason` "Ask an owner, admin or editor to remove posts." for a viewer) in a
+`flex flex-wrap items-center gap-x-3 gap-y-1` row with its link or no-link sentence. It opens an
+AlertDialog "Remove this post from {platform}?" / "We delete it on {platform}. You can't undo this."
+(Cancel first, then the destructive "Remove from {platform}"; closing it returns focus to Remove). A
+removal toasts "Removed from {platform}", focuses the h1 and leaves a caption line "Removed from
+{platform} on {EEE d MMM, HH:mm}." in the brand zone; the block's label reads "Removed" once nothing
+is live. Failures toast "You can't remove posts" (403), "This post is being published" / "Try again
+in a minute." (busy), or "Couldn't remove it" with the API's message (or "Check your connection and
+try again."), with a "Reconnect" action to `/settings/social-accounts?brand={id}` for a disconnected
+account, and return focus to the button. Every other live platform gets a caption line "To take it
+down, delete it in the {platform} app.", followed by " {platform} doesn't let us remove posts." for
+Instagram and LinkedIn. A skipped post reads "Was due" and its attempts "None yet.". Publish attempts show the time in the brand zone, the platform, "Round n" once there is more
 than one round, and a Badge: Published (success), Exported (neutral), Failed (danger), Sending
-(neutral), Not confirmed (warning). A failed post's danger Banner names the last failed or
+(neutral), Not confirmed (warning), Removed (neutral). A failed post's danger Banner names the last failed or
 unconfirmed attempt's platform, shows the failure reason, and offers Retry (secondary sm,
 `loading`; inside `DisabledReason` "Ask an owner, admin or editor to publish." for a viewer) and,
 for a disconnected account, Reconnect to `/settings/social-accounts?brand={id}`. Retry toasts
-"Publishing again" / "It goes out within a minute." and focuses the h1 once the Banner goes; an
+"Publishing again" / "It goes out soon. The time on this page is the latest." and focuses the h1 once the Banner goes; an
 unknown outcome opens an AlertDialog "Check {platform} first" (Cancel first, then "Publish again";
 closing it returns focus to Retry);
 "This post changed", "You can't publish posts" and "Couldn't retry" are the other toasts. Results
@@ -1169,7 +1182,8 @@ closing it returns focus to Retry);
 live on its platform: Reach and Likes once a measured variant has numbers, Clicks once a link is
 tracked, a caption "Numbers so far for {platforms}." when only some have numbers and "Clicks:
 {Platform} n, {Platform} n" when more than one platform has links; Skeleton tiles while loading,
-"No numbers yet. They arrive within a day of posting." when there is neither. A read that fails
+"No numbers yet. They arrive within a day of posting." when there is neither ("No numbers were
+collected before it was removed." once every live variant was removed). A read that fails
 shows a `TryAgainBanner` in its own section; the whole page's failure is "Couldn't load this post",
 and a missing post reads "We can't find this post." with "Go to review".
 

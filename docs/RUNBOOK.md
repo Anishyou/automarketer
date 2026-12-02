@@ -62,6 +62,13 @@ a bucket) or a shared volume for `STORAGE_LOCAL_ROOT` when you need both.
 Never seed a reachable stack. If a stack seeded with fake providers is about to be exposed, delete
 the demo user and its `Demo workspace` first.
 
+Before go-live with `PROVIDERS=real`, confirm with the publishing partner what this release checked
+only against the FakeAggregator and the contract fixtures in `apps/api/tests/fixtures/aggregator/`:
+the delete contract (`DELETE /api/post` with `{"id", "platforms"}`, used by Remove on the post page),
+that Instagram posts can't be removed through it (Remove is offered for Facebook and Google Business
+only), and that the publish bucket (5 at once, then one every 72 minutes per profile and platform)
+fits the partner's per-profile limits.
+
 ## Environment
 
 | Variable | Default | Required | Purpose |
@@ -136,6 +143,14 @@ it, so their posts are blocked until they are rejected and rewritten.
 A post stuck in `generating` (its `video_render` job was cancelled while still queued, or ended
 `dead` after a worker crash on its last attempt) is recovered with
 `POST /v1/posts/{post_id}/retry`, which queues a new `video_render` job for its current version.
+
+Publishing rate (FR-H4): each connected account has a token bucket, per brand and platform: 5 at
+once, then one every 72 minutes (at most 25 sends in any 24 hours, in the `rate_limits` table as
+`publish_bucket:{brand_id}:{platform}`). Every call to the partner takes a token, re-sends
+included; exports never do. A post whose account is out of tokens is deferred, not failed: nothing
+is sent, the job ends `succeeded` with outcome `deferred`, the worker logs `post_publish_deferred`
+with `wait_seconds`, and the post waits until a token is free (back in `scheduled`, or still
+`publishing` when another platform is live). The post page shows its new time under "Goes out".
 
 Automatic post writing (FR-E1): the worker writes posts for every brand's calendar slots in the
 next 8 days (`post_generation.WRITE_AHEAD`) without a click, one `post_generation` job per slot
