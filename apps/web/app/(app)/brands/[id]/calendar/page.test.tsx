@@ -778,8 +778,9 @@ describe("FR-D4 moving slots", () => {
     expect(Date.parse(startsAt(held[1]))).toBe(Date.parse("2026-10-24T17:00:00Z"));
     accept(held[1]);
     await focusedOn("2026-10-24", SAT24);
-    expect(screen.queryAllByText("Post moved").length).toBeLessThanOrEqual(1);
-    expect(toasts().length).toBeLessThanOrEqual(1);
+    // Undo closed the first toast and opened none.
+    await waitFor(() => expect(screen.queryByText("Post moved")).toBeNull(), SLOW);
+    expect(toasts().length).toBe(0);
     expect(count("PATCH /v1/calendar-slots/a")).toBe(2);
   });
 
@@ -1032,6 +1033,41 @@ describe("FR-D4 moving slots", () => {
     expect(screen.queryByText("Too close to another post")).toBeNull();
     expect(dayLi("2026-10-28")).toContainElement(cardOn("2026-10-28", WED28));
     expect(within(dayLi("2026-10-26")).queryByRole("button", { name: MON26 })).toBeNull();
+  });
+
+  test("ac18_a_move_answering_while_another_slots_move_is_in_flight_starts_no_refetch", async () => {
+    setup([apiSlot("a", "2026-10-24T17:00:00Z"), apiSlot("b", "2026-10-27T18:00:00Z")]);
+    await mount();
+    drag(await ready(SAT24), "2026-10-26");
+    await waitFor(() => expect(held.length).toBe(1), SLOW);
+    drag(await ready(TUE27), "2026-10-28", "b");
+    await waitFor(() => expect(held.length).toBe(2), SLOW);
+    await waitFor(() => expect(cardOn("2026-10-28", WED28)).toBeInTheDocument(), SLOW);
+    const before = gets().length;
+    accept(held[0], "a");
+    await shown("Post moved", "It's now planned for Mon 26 Oct, 18:00.");
+    // A refetch now could read b at its old time and put its card back on Tue.
+    expect(gets().length).toBe(before);
+    expect(dayLi("2026-10-28")).toContainElement(cardOn("2026-10-28", WED28));
+    accept(held[1], "b");
+    await waitFor(() => expect(gets().length).toBeGreaterThan(before), SLOW);
+  });
+
+  test("ac16_focus_stops_following_the_card_once_it_has_landed", async () => {
+    setup([apiSlot("a", "2026-10-24T17:00:00Z"), apiSlot("b", "2026-10-27T18:00:00Z")]);
+    await mount();
+    drag(await ready(SAT24), "2026-10-26");
+    await waitFor(() => expect(held.length).toBe(1), SLOW);
+    const before = gets().length;
+    accept(held[0], "a");
+    await focusedOn("2026-10-26", MON26);
+    await waitFor(() => expect(gets().length).toBeGreaterThan(before), SLOW);
+    // The user clicks blank page space; a later calendar change must not pull focus back.
+    fireEvent.pointerDown(document.body);
+    (document.activeElement as HTMLElement).blur();
+    drag(await ready(TUE27), "2026-10-28", "b");
+    await waitFor(() => expect(cardOn("2026-10-28", WED28)).toBeInTheDocument(), SLOW);
+    expect(document.activeElement).toBe(document.body);
   });
 
   test("ac19_a_slot_with_no_why_now_shows_no_why_now_line_in_its_sheet", async () => {
