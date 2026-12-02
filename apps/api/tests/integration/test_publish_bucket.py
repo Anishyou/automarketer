@@ -267,6 +267,7 @@ class TestFR_H4_Publish:
     ) -> None:
         r = Rig(committed, storage)
         a = Agg(r)
+        r.route(linkedin=a.export)  # the rig's default is a FakePublisher, which never exports
         s, _ = await claimed(r, platforms=("linkedin", "instagram"))
         await a.link(s.brand_id, ("instagram",))
         await r.run_once()
