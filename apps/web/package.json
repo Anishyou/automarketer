@@ -53,7 +53,8 @@
   "packageManager": "pnpm@9.15.4",
   "pnpm": {
     "overrides": {
-      "postcss": "^8.5.23"
+      "postcss": "^8.5.23",
+      "cross-spawn": "^7.1.0"
     },
     "auditConfig": {
       "ignoreGhsas": [
