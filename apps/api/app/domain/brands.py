@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    false,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -47,6 +49,8 @@ class Brand(WorkspaceScoped, Base):
     quiet_start: Mapped[time | None] = mapped_column(Time)
     quiet_end: Mapped[time | None] = mapped_column(Time)
     digest_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    # FR-E4: post generation draws the profile's first colour as a band on image posts.
+    brand_bar: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
 class CrawlPage(WorkspaceScoped, Base):

@@ -4248,6 +4248,10 @@
                 "type": "null"
               }
             ]
+          },
+          "brand_bar": {
+            "type": "boolean",
+            "title": "Brand Bar"
           }
         },
         "type": "object",
@@ -4258,7 +4262,8 @@
           "country",
           "region",
           "digest",
-          "quiet_hours"
+          "quiet_hours",
+          "brand_bar"
         ],
         "title": "BrandOut"
       },
@@ -4378,6 +4383,10 @@
               }
             ],
             "title": "Region"
+          },
+          "brand_bar": {
+            "type": "boolean",
+            "title": "Brand Bar"
           }
         },
         "additionalProperties": false,

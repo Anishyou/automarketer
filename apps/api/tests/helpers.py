@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import importlib
+import io
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -15,6 +16,7 @@ import sentry_sdk
 from alembic.config import Config
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from PIL import Image
 from sentry_sdk.transport import Transport
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -424,3 +426,14 @@ async def set_dims(engine: AsyncEngine, asset_id: uuid.UUID, width: int, height:
 
 async def delete_asset(engine: AsyncEngine, asset_id: uuid.UUID) -> None:
     await sql(engine, "UPDATE assets SET deleted_at = now() WHERE id = :i", i=asset_id)
+
+
+def two_half_photo(
+    size: tuple[int, int] = (2000, 1000), left: str = "#20C040", right: str = "#F0E020"
+) -> bytes:
+    """A PNG whose left half is `left` and right half `right`: a crop shows its side."""
+    im = Image.new("RGB", size, left)
+    im.paste(Image.new("RGB", (size[0] - size[0] // 2, size[1]), right), (size[0] // 2, 0))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()

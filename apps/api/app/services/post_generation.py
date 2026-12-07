@@ -5,12 +5,14 @@ else an AI image when the workspace allows it (Workspace.ai_images); the brand-s
 slots up to WRITE_AHEAD out while Workspace.auto_write is on (`schedule`), and Write posts
 queues them for all of a brand's future slots (`request_all`, FR-D4)."""
 
+import asyncio
+import contextlib
 import json
 import re
 import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
 import structlog
@@ -36,9 +38,18 @@ from app.providers.image.base import PromptSpec
 from app.providers.registry import ProviderRegistry
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
-from app.services import assets, brand_profile, image_generation, links, quotas, rate_limit
+from app.services import (
+    assets,
+    brand_profile,
+    image_generation,
+    links,
+    overlay,
+    quotas,
+    rate_limit,
+)
 from app.services.compliance import gate
 from app.services.compliance.gate import GateImage, ReviewFlag
+from app.services.overlay import OverlaySpec, Placement
 from app.services.strategy import calendar
 from app.services.strategy.calendar import DAYS
 from app.services.strategy.verticals import VerticalGuide, guide_for
@@ -69,6 +80,12 @@ PLATFORM_RULES: dict[Platform, PlatformRule] = {
     "gbp": PlatformRule(1500, 0, 0, link=True, first_comment=False, aspect="1:1"),
     "linkedin": PlatformRule(3000, 5, 15, link=True, first_comment=False, aspect="1:1"),
 }
+# FR-E4: the overlay placement of a platform's image posts; each canvas has the platform's aspect.
+OVERLAY_PLACEMENTS: dict[Platform, Placement] = {
+    "instagram": "instagram_feed",
+    "facebook": "facebook_feed",
+    "gbp": "google_business",
+}
 
 HOOK_MAX = CTA_MAX = 150
 TAG_MAX = 30
@@ -97,10 +114,13 @@ POST_SYSTEM = (
     "links, and don't invent prices, offers or facts the profile lacks. Mix brand, niche and "
     "broad hashtags, without the # sign. The alt text describes the image for people who can't "
     "see it; image_subject says what a generated image would show. Set shows_real to true when "
-    "the post is about the brand's real products, venue, team or customers. When there is a "
-    "first_comment, it adds one short thought to the post. When the data has rejected, a reviewer "
-    "turned down the previous version of this post for those reasons, and the new post must "
-    "avoid them."
+    "the post is about the brand's real products, venue, team or customers. Set hook_on_image to "
+    "true only when printing the hook on the image helps the post (for example an offer, an "
+    f"event or a date), the hook is at most {overlay.HEADLINE_MAX} characters, and it uses only "
+    "plain letters, digits and basic punctuation (no accents, emoji, currency signs or dashes). "
+    "When there is a first_comment, it adds one short thought to the post. When the data has "
+    "rejected, a reviewer turned down the previous version of this post for those reasons, and "
+    "the new post must avoid them."
 )
 
 POST_PROMPT_HEADER = "Brand profile, vertical guide, post, objective and language:\n"
@@ -135,6 +155,7 @@ class PostCopy(BaseModel):
     alt_text: str = _line(250)
     image_subject: str = _line(300)
     shows_real: bool
+    hook_on_image: bool  # FR-E4: the overlay prints the hook as the image's headline
 
 
 def body_cap(rule: PlatformRule) -> int:
@@ -195,6 +216,41 @@ def plan_visual(
     if ai_images == "never":
         return "none", "No image: there is no real photo yet, and this workspace never uses AI."
     return "generated", "No real photo yet, so an AI image was made."
+
+
+def overlay_spec(
+    profile: BrandProfile,
+    copy: PostCopy,
+    placement: Placement,
+    base: Asset,
+    image: bytes,
+    *,
+    brand_bar: bool,
+) -> OverlaySpec | None:
+    """FR-E4: with the brand's `brand_bar` on, its first colour as a band (holding the hook when
+    the copy asks for it and the bundled face can draw it), else the hook as a caption, else no
+    overlay."""
+    colour = profile.colours.value[0] if brand_bar and profile.colours.value else None
+    hook = copy.hook.strip()
+    drawable = hook and len(hook) <= overlay.HEADLINE_MAX and overlay.can_render(hook)
+    headline = hook if copy.hook_on_image and drawable else None
+    if colour is not None:
+        template: overlay.Template = "band"
+    elif headline is not None:
+        template = "caption"
+    else:
+        return None
+    focal = None
+    if base.focal_x is not None and base.focal_y is not None:
+        focal = (base.focal_x, base.focal_y)
+    return OverlaySpec(
+        image=image,
+        placement=placement,
+        template=template,
+        headline=headline,
+        colour=colour,
+        focal=focal,
+    )
 
 
 def build_post_prompt(
@@ -480,13 +536,59 @@ async def enqueue_render(db: AsyncSession, post: Post, avoid: Sequence[uuid.UUID
 
 
 async def discard_video(db: AsyncSession, video_id: uuid.UUID) -> None:
-    """Soft-deletes a rendered video no variant uses (any more), in the caller's transaction."""
+    """Soft-deletes an asset no variant uses (any more), in the caller's transaction."""
     await db.flush()  # a variant rewritten in this transaction no longer points at it
     if await db.scalar(select(PostVariant.id).where(PostVariant.asset_id == video_id).limit(1)):
         return
-    video = await db.scalar(select(Asset).where(Asset.id == video_id, Asset.deleted_at.is_(None)))
-    if video is not None:
+    video = await db.get(Asset, video_id)
+    if video is None:
+        return
+    if video.deleted_at is None:
         await assets.soft_delete(db, video)
+    else:  # deleted with its parent: its own stamp, so restoring the parent leaves it deleted
+        video.deleted_at = datetime.now(UTC)
+
+
+async def discard_overlay(engine: AsyncEngine, asset_id: uuid.UUID | None) -> None:
+    """Soft-deletes a draft's overlay composite that no variant stored; any other asset stays."""
+    if asset_id is None:
+        return
+    async with AsyncSession(engine) as db:
+        variant = await db.scalar(select(Asset.variant).where(Asset.id == asset_id))
+        if variant == assets.OVERLAY:
+            await discard_video(db, asset_id)
+            await db.commit()
+
+
+async def _overlay(
+    engine: AsyncEngine,
+    storage: Storage,
+    profile: BrandProfile,
+    copy: PostCopy,
+    placement: Placement,
+    base: Asset,
+    brand_bar: bool,
+) -> Asset | None:
+    """FR-E4: the stored composite of `base`, or None for no overlay, a base that can't be
+    overlaid (logged) or a base deleted meanwhile. A missing base object fails the job."""
+    image = await storage.get(asset_key(base.workspace_id, base.brand_id, base.id, base.ext))
+    try:
+        spec = overlay_spec(profile, copy, placement, base, image, brand_bar=brand_bar)
+    except ValueError:  # pydantic's ValidationError too
+        log.warning("overlay_skipped", code="invalid_overlay")
+        return None
+    if spec is None:
+        return None
+    try:
+        out = await asyncio.to_thread(overlay.render, spec)
+    except AppError as exc:
+        log.warning("overlay_skipped", code=exc.code)
+        return None
+    async with AsyncSession(engine, expire_on_commit=False) as db:
+        made = await assets.create_overlaid(db, storage, base, out)
+    if made is not None:
+        log.info("overlay_applied", asset_id=str(made.id), template=spec.template)
+    return made
 
 
 async def check_variant(
@@ -580,7 +682,8 @@ async def draft(
     feedback: dict[str, Any] | None = None,
     avoid_assets: Sequence[uuid.UUID] = (),
 ) -> Draft:
-    """The slot's variant: the copy from one LLM call, the visual, then the gate. `feedback` and
+    """The slot's variant: the copy from one LLM call, the visual and its overlay composite
+    (FR-E4; not for a video draft), then the gate. `feedback` and
     `avoid_assets` come from a reviewer's reject (FR-G3). A video slot with MIN_SCENES real photos
     gets the first as its interim photo and `as_video`. Charged to the daily posts cap first."""
     await quotas.charge(engine, workspace_id, "posts", get_settings().cap_posts_per_day)
@@ -655,29 +758,42 @@ async def draft(
         asset = views[0].asset
     ai_generated = plan == "generated"
     await ctx.raise_if_cancelled()
+    composite = None
+    if asset is not None and platform in OVERLAY_PLACEMENTS and not as_video:
+        placement = OVERLAY_PLACEMENTS[platform]
+        composite = await _overlay(
+            engine, storage, profile, copy, placement, asset, brand.brand_bar
+        )
+        asset = composite or asset
 
     link = brand.website_url if rule.link else None
-    flags = await check_variant(
-        registry,
-        http,
-        storage,
-        profile=profile,
-        platform=platform,
-        text=text,
-        hashtags=hashtags,
-        first_comment=first_comment,
-        alt_text=copy.alt_text,
-        link=link,
-        asset=asset,
-        ai_generated=ai_generated,
-        workspace_id=workspace_id,
-        job_id=job_id,
-        publishers=publishers,
-        engine=engine,
-        brand_id=brand_id,
-        scheduled_for=slot.starts_at,
-    )
-    await ctx.raise_if_cancelled()
+    try:
+        flags = await check_variant(
+            registry,
+            http,
+            storage,
+            profile=profile,
+            platform=platform,
+            text=text,
+            hashtags=hashtags,
+            first_comment=first_comment,
+            alt_text=copy.alt_text,
+            link=link,
+            asset=asset,
+            ai_generated=ai_generated,
+            workspace_id=workspace_id,
+            job_id=job_id,
+            publishers=publishers,
+            engine=engine,
+            brand_id=brand_id,
+            scheduled_for=slot.starts_at,
+        )
+        await ctx.raise_if_cancelled()
+    except BaseException:
+        if composite is not None:  # no variant will store it; the original error wins
+            with contextlib.suppress(Exception):
+                await discard_overlay(engine, composite.id)
+        raise
     return Draft(
         text=text,
         hashtags=hashtags,
@@ -731,38 +847,45 @@ async def generate(
         publishers=publishers,
     )
 
-    async with AsyncSession(engine) as db:
-        # The calendar write takes the brand lock too, so it cannot delete the slot under us.
-        await brand_profile._lock_brand(db, workspace_id, slot.brand_id)
-        locked = await db.scalar(
-            select(CalendarSlot.id).where(CalendarSlot.id == slot_id).with_for_update()
-        )
-        if locked is None:
-            return {"outcome": "skipped"}  # deleted while the job ran
-        if existing := await _post_on(db, slot_id, job_id):
-            return existing
-        post = Post(
-            workspace_id=workspace_id,
-            brand_id=slot.brand_id,
-            slot_id=slot_id,
-            job_id=job_id,
-            status="generating" if values.as_video else "needs_review",
-            version=1,  # set here, not by the server default, so enqueue_render can read it
-        )
-        db.add(post)
-        await db.flush()
-        db.add(
-            PostVariant(
-                workspace_id=workspace_id,
-                post_id=post.id,
-                platform=slot.platform,
-                **values.columns(),
+    try:
+        async with AsyncSession(engine) as db:
+            # The calendar write takes the brand lock too, so it cannot delete the slot under us.
+            await brand_profile._lock_brand(db, workspace_id, slot.brand_id)
+            locked = await db.scalar(
+                select(CalendarSlot.id).where(CalendarSlot.id == slot_id).with_for_update()
             )
-        )
-        if values.as_video:
-            await enqueue_render(db, post, [])
-        post_id = post.id
-        await db.commit()
+            if locked is None:
+                await discard_overlay(engine, values.asset_id)
+                return {"outcome": "skipped"}  # deleted while the job ran
+            if existing := await _post_on(db, slot_id, job_id):
+                await discard_overlay(engine, values.asset_id)
+                return existing
+            post = Post(
+                workspace_id=workspace_id,
+                brand_id=slot.brand_id,
+                slot_id=slot_id,
+                job_id=job_id,
+                status="generating" if values.as_video else "needs_review",
+                version=1,  # set here, not by the server default, so enqueue_render can read it
+            )
+            db.add(post)
+            await db.flush()
+            db.add(
+                PostVariant(
+                    workspace_id=workspace_id,
+                    post_id=post.id,
+                    platform=slot.platform,
+                    **values.columns(),
+                )
+            )
+            if values.as_video:
+                await enqueue_render(db, post, [])
+            post_id = post.id
+            await db.commit()
+    except BaseException:
+        with contextlib.suppress(Exception):  # no variant stored it; the original error wins
+            await discard_overlay(engine, values.asset_id)
+        raise
     log.info(
         "post_generated",
         post_id=str(post_id),
@@ -819,12 +942,19 @@ async def _real_photos(
 ) -> list[Asset]:
     """FR-N2: the brand's next real photos other than `avoid`, best first. Owner photos, then
     uploaded, then crawled ones with confirmed rights; inside a tier the ones used least (by
-    variants and by live rendered videos), then the newest."""
+    variants on it or on its overlay composites, and by live rendered videos), then the newest."""
     tier = case({"owner": 0, "uploaded": 1}, value=Asset.source, else_=2)
+    used = aliased(Asset)
     in_variants = (
         select(func.count())
         .select_from(PostVariant)
-        .where(PostVariant.asset_id == Asset.id)
+        .join(used, used.id == PostVariant.asset_id)
+        .where(
+            or_(
+                used.id == Asset.id,
+                (used.parent_id == Asset.id) & (used.variant == assets.OVERLAY),
+            )
+        )
         .scalar_subquery()
     )
     video = aliased(Asset)

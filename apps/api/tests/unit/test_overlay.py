@@ -1,5 +1,6 @@
 """Overlay templates with platform safe zones (FR-E4)."""
 
+import importlib
 import io
 import time
 from pathlib import Path
@@ -85,9 +86,9 @@ def test_fr_e4_3_safe_zone_values() -> None:
         "instagram_feed": ((1080, 1350), (68, 68, 68, 68)),
         "instagram_story": ((1080, 1920), (250, 64, 340, 64)),
         "instagram_reel": ((1080, 1920), (220, 120, 420, 64)),
-        "facebook_feed": ((1080, 1350), (68, 68, 68, 68)),
+        "facebook_feed": ((1080, 1080), (54, 54, 54, 54)),
         "facebook_story": ((1080, 1920), (250, 64, 340, 64)),
-        "google_business": ((1200, 900), (60, 60, 60, 60)),
+        "google_business": ((1200, 1200), (60, 60, 60, 60)),
     }
     zones: dict[Any, Any] = dict(SAFE_ZONES)
     assert set(zones) == set(table)
@@ -95,6 +96,46 @@ def test_fr_e4_3_safe_zone_values() -> None:
         z = zones[name]
         assert tuple(z.size) == size
         assert tuple(z.box) == (left, top, size[0] - right, size[1] - bottom)
+
+
+def test_fr_e4_14_headline_max_is_the_spec_limit() -> None:
+    assert importlib.import_module("app.services.overlay").HEADLINE_MAX == 80
+    base = {"image": png(), "placement": "instagram_feed", "template": "caption"}
+    assert OverlaySpec(**base, headline="x" * 80).headline == "x" * 80
+    with pytest.raises(ValidationError):
+        OverlaySpec(**base, headline="x" * 81)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fresh bread daily",
+        "ABC xyz 0123456789 !\"#$%&'()*+,-./:;<=>?@[]^_`{|}~",
+        "don’t “quote” it…",
+        "two\nlines\tand  spaces",
+    ],
+)
+def test_fr_e4_4_can_render_accepts_what_the_bundled_face_draws(text: str) -> None:
+    assert importlib.import_module("app.services.overlay").can_render(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Café",
+        "piñata",
+        "£5 off",
+        "€5 off",
+        "Open late — today",
+        "9–17 daily",
+        "• bullet",
+        "Sale \U0001f389",
+        "今日セール",
+        "all plain then é",
+    ],
+)
+def test_fr_e4_4_can_render_refuses_what_it_cannot_draw(text: str) -> None:
+    assert not importlib.import_module("app.services.overlay").can_render(text)
 
 
 @pytest.mark.parametrize("placement", PLACEMENTS)

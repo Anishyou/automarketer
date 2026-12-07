@@ -1291,6 +1291,8 @@ export interface components {
              */
             digest: "daily" | "weekly" | "off";
             quiet_hours: components["schemas"]["QuietHours"] | null;
+            /** Brand Bar */
+            brand_bar: boolean;
         };
         /**
          * BrandProfile
@@ -1331,6 +1333,8 @@ export interface components {
             country?: string | null;
             /** Region */
             region?: string | null;
+            /** Brand Bar */
+            brand_bar?: boolean;
         };
         /**
          * BrandSummaryOut

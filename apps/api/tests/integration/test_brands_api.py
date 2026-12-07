@@ -179,6 +179,66 @@ class TestFR_G6_BrandSettings:
         assert r.status_code == 200, r.text
         assert (await digest_row(db_session, brand_id)).digest_due_at is None
 
+    async def test_fr_e4_brand_bar_is_off_by_default_and_set_by_patch(
+        self, auth_client: AsyncClient, db_session: AsyncSession, workspace: Any, sign_in: SignIn
+    ) -> None:
+        token = await sign_in("editor")
+        brand_id = await new_brand(db_session, workspace)
+        r = await self.patch(auth_client, brand_id, token, {})
+        assert r.status_code == 200, r.text
+        assert r.json()["brand_bar"] is False
+        r = await self.patch(auth_client, brand_id, token, {"brand_bar": True})
+        assert r.status_code == 200, r.text
+        assert r.json()["brand_bar"] is True
+        assert (r.json()["digest"], r.json()["timezone"]) == ("daily", "UTC")
+        bar = await db_session.scalar(
+            text("SELECT brand_bar FROM brands WHERE id = :i"), {"i": brand_id}
+        )
+        assert bar is True
+        r = await self.patch(auth_client, brand_id, token, {"digest": "off"})
+        assert r.json()["brand_bar"] is True  # untouched when not sent
+        r = await self.patch(auth_client, brand_id, token, {"brand_bar": False})
+        assert r.status_code == 200, r.text
+        assert r.json()["brand_bar"] is False
+
+    @pytest.mark.parametrize(
+        "body", [{"brand_bar": None}, {"brand_bar": "yes"}], ids=["null", "text"]
+    )
+    async def test_fr_e4_bad_brand_bar_is_422(
+        self,
+        body: dict[str, Any],
+        auth_client: AsyncClient,
+        db_session: AsyncSession,
+        workspace: Any,
+        sign_in: SignIn,
+    ) -> None:
+        brand_id = await new_brand(db_session, workspace)
+        r = await self.patch(auth_client, brand_id, await sign_in("editor"), body)
+        assert r.status_code == 422, r.text
+        assert r.json()["error"]["code"] == "validation_error"
+        bar = await db_session.scalar(
+            text("SELECT brand_bar FROM brands WHERE id = :i"), {"i": brand_id}
+        )
+        assert bar is False
+
+    @pytest.mark.parametrize(("role", "status"), [("viewer", 403), (None, 404)])
+    async def test_fr_e4_viewer_and_non_member_cannot_set_brand_bar(
+        self,
+        role: str | None,
+        status: int,
+        auth_client: AsyncClient,
+        db_session: AsyncSession,
+        workspace: Any,
+        sign_in: SignIn,
+    ) -> None:
+        brand_id = await new_brand(db_session, workspace)
+        r = await self.patch(auth_client, brand_id, await sign_in(role), {"brand_bar": True})
+        assert r.status_code == status, r.text
+        bar = await db_session.scalar(
+            text("SELECT brand_bar FROM brands WHERE id = :i"), {"i": brand_id}
+        )
+        assert bar is False
+
     async def test_fr_g6_13_new_brands_default_to_a_daily_digest(
         self, auth_client: AsyncClient, db_session: AsyncSession, workspace: Any, sign_in: SignIn
     ) -> None:

@@ -1,8 +1,8 @@
 """POST /v1/workspaces/{workspace_id}/brands: a brand from a website URL (FR-B1), and
 /brands/manual: a brand without one (FR-B7). PATCH /v1/brands/{brand_id}: its time zone (FR-H7),
-the country and region whose holidays its calendar uses (FR-D6), and its approval email's cadence
-and quiet hours (FR-G6). GET /v1/workspaces/{workspace_id}/brands: the brand list with each card's
-summary (FR-M1)."""
+the country and region whose holidays its calendar uses (FR-D6), its approval email's cadence
+and quiet hours (FR-G6), and whether its image posts get the brand-colour band (FR-E4).
+GET /v1/workspaces/{workspace_id}/brands: the brand list with each card's summary (FR-M1)."""
 
 import uuid
 from datetime import datetime, time
@@ -17,6 +17,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     HttpUrl,
+    StrictBool,
     StringConstraints,
     UrlConstraints,
     model_validator,
@@ -124,6 +125,7 @@ class BrandSettingsIn(BaseModel):
         | None
     ) = None
     region: str | None = None
+    brand_bar: StrictBool | SkipJsonSchema[None] = None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -131,6 +133,8 @@ class BrandSettingsIn(BaseModel):
             raise ValueError("timezone must not be null")
         if "digest" in self.model_fields_set and self.digest is None:
             raise ValueError("digest must not be null")
+        if "brand_bar" in self.model_fields_set and self.brand_bar is None:
+            raise ValueError("brand_bar must not be null")
         if "region" in self.model_fields_set and "country" not in self.model_fields_set:
             raise ValueError("region needs country")
         regions = holidays.list_supported_countries().get(self.country or "", [])
@@ -147,6 +151,7 @@ class BrandOut(BaseModel):
     region: str | None
     digest: Digest
     quiet_hours: QuietHours | None
+    brand_bar: bool
 
 
 class BrandCreatedOut(BaseModel):
@@ -232,4 +237,5 @@ async def update_brand(
         quiet_hours=None
         if start is None or end is None
         else QuietHours(start=f"{start:%H:%M}", end=f"{end:%H:%M}"),
+        brand_bar=brand.brand_bar,
     )

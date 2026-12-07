@@ -1,6 +1,7 @@
 """Overlay and branding templates (FR-E4): headline, logo and brand colour bar drawn by Pillow
 inside each platform's safe zone, so the platform's own UI never covers them."""
 
+import functools
 import io
 from dataclasses import dataclass
 from typing import Annotated, Literal, Self
@@ -46,10 +47,11 @@ SAFE_ZONES: dict[Placement, SafeZone] = {
     "instagram_feed": _zone(1080, 1350, 68, 68, 68, 68),
     "instagram_story": _zone(1080, 1920, 250, 64, 340, 64),
     "instagram_reel": _zone(1080, 1920, 220, 120, 420, 64),
-    "facebook_feed": _zone(1080, 1350, 68, 68, 68, 68),
+    "facebook_feed": _zone(1080, 1080, 54, 54, 54, 54),
     "facebook_story": _zone(1080, 1920, 250, 64, 340, 64),
-    "google_business": _zone(1200, 900, 60, 60, 60, 60),
+    "google_business": _zone(1200, 1200, 60, 60, 60, 60),
 }
+HEADLINE_MAX = 80
 
 Fraction = Annotated[float, Field(ge=0, le=1)]
 
@@ -58,7 +60,9 @@ class OverlaySpec(BaseModel):
     image: bytes
     placement: Placement
     template: Template
-    headline: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
+    headline: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=HEADLINE_MAX)] | None
+    ) = None
     colour: Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")] | None = None
     logo: bytes | None = None
     font: bytes | None = None  # a brand TTF/OTF
@@ -85,6 +89,22 @@ class Overlaid:
     data: bytes  # JPEG
     width: int
     height: int
+
+
+def _glyph(ch: str) -> tuple[tuple[int, int], bytes]:
+    mask = load_font(None, 32).getmask(ch)
+    return mask.size, bytes(mask)
+
+
+@functools.lru_cache(maxsize=4096)
+def _drawn(ch: str) -> bool:
+    return _glyph(ch) != _glyph("\uffff")  # a code point no face has
+
+
+def can_render(text: str) -> bool:
+    """Whether the bundled face draws every visible character (no font file: ASCII plus curly
+    quotes and the ellipsis, not accents, currency signs, dashes, emoji or CJK)."""
+    return all(_drawn(ch) for ch in text if not ch.isspace())
 
 
 def _too_large() -> AppError:

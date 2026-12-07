@@ -111,6 +111,7 @@ _POST_COPY = {
     "alt_text": "A bowl of tonkotsu ramen with sliced pork and a soft egg on a wooden counter",
     "image_subject": "A steaming bowl of tonkotsu ramen on a wooden counter, warm light",
     "shows_real": True,
+    "hook_on_image": True,  # plain ASCII, so overlay.can_render draws it (FR-E4)
 }
 _POST_TAGS = ["ramen", "tonkotsu", "japanesefood", "lunchtime", "eatlocal"]
 _FIRST_COMMENT = "Ask for extra chilli oil at the counter."

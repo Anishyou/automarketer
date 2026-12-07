@@ -184,3 +184,31 @@ class TestFR_H6:
         assert "unpublished_at" in source
         assert "def downgrade" in source
         assert "raise" in source.split("def downgrade", 1)[1]
+
+
+class TestFR_E4:
+    async def test_fr_e4_brand_bar_is_not_null_and_defaults_to_false(
+        self, db_session: AsyncSession
+    ) -> None:
+        col = (
+            await db_session.execute(
+                text(
+                    "SELECT is_nullable, column_default, data_type FROM information_schema.columns "
+                    "WHERE table_name = 'brands' AND column_name = 'brand_bar'"
+                )
+            )
+        ).one()
+        assert (col.is_nullable, col.column_default, col.data_type) == ("NO", "false", "boolean")
+        ws = accounts().Workspace(name="Bar")
+        db_session.add(ws)
+        await db_session.flush()
+        brand_id = uuid.uuid4()
+        # A row written without the column, as every brand before the migration was.
+        await db_session.execute(
+            text("INSERT INTO brands (id, workspace_id) VALUES (:i, :w)"),
+            {"i": brand_id, "w": ws.id},
+        )
+        bar = await db_session.scalar(
+            text("SELECT brand_bar FROM brands WHERE id = :i"), {"i": brand_id}
+        )
+        assert bar is False

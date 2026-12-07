@@ -93,9 +93,9 @@ async def create_manual(
 async def update_settings(
     db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, changes: dict[str, Any]
 ) -> Brand:
-    """Sets the brand's timezone, country, region, digest and quiet hours from `changes`
-    (validated by the router). A change to when the digest goes out makes the scheduler compute
-    its next send again."""
+    """Sets the brand's timezone, country, region, digest, quiet hours and brand bar from
+    `changes` (validated by the router). A change to when the digest goes out makes the scheduler
+    compute its next send again."""
     brand = await db.scalar(
         select(Brand)
         .where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
