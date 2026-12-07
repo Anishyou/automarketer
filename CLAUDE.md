@@ -235,7 +235,10 @@ make build       # docker build api + next build
   `too_few_photos`, `moderation_unavailable`, `quota_exceeded`, `request_limit` (the gate hit the requests cap),
   `cancelled` (also a cancel during an error), `photo_deleted`, `render_failed`, `output_invalid`, logged as
   `video_render_fallback`. `assets.soft_delete` of a photo also deletes the rendered videos made from it. MEDIA_RULES `video_max_bytes` (Instagram 300 MiB, Facebook 1024 MiB, GBP None, so
-  exported) lets an MP4 through the aggregator; the digest shows a video as a note, never an `<img>`
+  exported) lets an MP4 through the aggregator; the digest shows a video as a note, never an `<img>`, and so
+  does the approval landing page (`ApprovalPostOut.video_note`, from `links.video_note`, shared with the digest).
+  `VariantOut.video` and `poster_asset_id` (the first scene photo; built by `posts.post_outs`, one asset query per
+  response) let the review queue and the post page play the MP4 via `PlatformPreview`'s `video`
 - `apps/api/app/services/overlay.py` — overlay/branding step (FR-E4): `compose`/`render` (CPU-bound, run in a
   thread) an `OverlaySpec` onto a base image with the `band`, `caption` or `corner` template inside the
   placement's `SAFE_ZONES` box; text is laid out by `app/core/text_layout.py` (`load_font`, `wrap`, `text_image`,
