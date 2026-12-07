@@ -240,8 +240,9 @@ make build       # docker build api + next build
   placement's `SAFE_ZONES` box; text is laid out by `app/core/text_layout.py` (`load_font`, `wrap`, `text_image`,
   `SHRINK_STEPS`), the shared Pillow text layout the video text layers use too. `post_generation.draft()` applies it
   to the chosen photo or AI image of a non-video draft on the platforms in `OVERLAY_PLACEMENTS` (instagram, facebook,
-  gbp; each canvas has the platform's aspect): `band` with the brand's first colour (the hook in it when
-  `hook_on_image` and `can_render` allow, else the thin bar), else `caption` with the hook, else none (`overlay_spec`);
+  gbp; each canvas has the platform's aspect): `band` with the brand's first colour when the brand's `brand_bar` is on
+  (default off; the hook in it when `hook_on_image` and `can_render` allow, else the thin bar), else `caption` with the
+  hook, else none, so the plain photo (`overlay_spec`);
   the composite is stored by `assets.create_overlaid` as an `overlay` child of its base with the base's provenance
   (source, rights, prompt/provider/model/seed), so it is deleted and restored with the base and never listed in
   `derived`; a failed render keeps the plain photo (`overlay_skipped`), every exit that stores no variant discards it
@@ -282,7 +283,8 @@ make build       # docker build api + next build
   `crawl` job), `POST /v1/workspaces/{workspace_id}/brands/manual` (`services/brands.create_manual`, no website,
   a `manual_profile` job) and `PATCH /v1/brands/{brand_id}` (`brand_router`, `services/brands.update_settings`) for
   the brand's `timezone` (IANA name, default `UTC`), `country` (holidays alpha-2, null at creation) and `region`
-  (a subdivision of it; set together with `country`); `GET /v1/workspaces/{workspace_id}/brands` (keyset by id,
+  (a subdivision of it; set together with `country`), and `brand_bar` (FR-E4: the brand-colour band on image posts,
+  default false); `GET /v1/workspaces/{workspace_id}/brands` (keyset by id,
   `services/brands.list_for_workspace`: each card's profile fields, next post, review count, connected accounts and
   up to 5 signed photo covers, in a fixed number of statements per page)
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
@@ -314,7 +316,8 @@ make build       # docker build api + next build
   writes posts; turning it off cancels the queued keyed jobs) in `app/domain/accounts.py`, set by
   `PATCH /v1/workspaces/{workspace_id}`; service `app/services/post_generation.py` (`PLATFORM_RULES` per platform:
   caption limit, hashtag counts, link, first comment, image aspect; `compose` builds the caption; `post_copy_model`
-  caps every field so the worst case fits; `PostCopy.hook_on_image` asks for the hook on the image (FR-E4);
+  caps every field so the worst case fits; `PostCopy.hook_on_image` asks for the hook on the image (FR-E4;
+  the colour band only with the brand's `brand_bar`);
   `plan_visual` picks real photo / AI image / none; `_real_photos`: owner, uploaded, then crawled photos, least used
   first (by variants on the photo or its overlay composites, and live rendered videos); a `video` slot with plan
   real and `MIN_SCENES` (3) photos is a video plan: the first photo is the interim visual, the post is written in
