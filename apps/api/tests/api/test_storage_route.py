@@ -88,6 +88,36 @@ class TestFR_C5:
             response = await c.get(f"/v1/storage/{VALID_KEY}?expires={FAR_FUTURE}&sig=abc")
         assert response.status_code == 404
 
+    async def test_fr_f1_signed_url_answers_byte_ranges_for_video(self, tmp_path: Path) -> None:
+        app = make_app(storage_local_root=tmp_path)
+        await app.state.storage.put(VALID_KEY, b"0123456789")
+        target = request_target(await app.state.storage.signed_url(VALID_KEY))
+        cases = {
+            "bytes=0-1": (206, b"01", "bytes 0-1/10"),
+            "bytes=8-": (206, b"89", "bytes 8-9/10"),
+            "bytes=-3": (206, b"789", "bytes 7-9/10"),
+            "bytes=5-99": (206, b"56789", "bytes 5-9/10"),
+            "bytes=-99": (206, b"0123456789", "bytes 0-9/10"),
+            "bytes=3-1": (200, b"0123456789", None),
+            "bytes=0-1,4-5": (200, b"0123456789", None),
+            "items=0-1": (200, b"0123456789", None),
+        }
+        async with client_for(app) as c:
+            plain = await c.get(target)
+            assert plain.headers["accept-ranges"] == "bytes"
+            for spec, (status, body, content_range) in cases.items():
+                response = await c.get(target, headers={"Range": spec})
+                assert response.status_code == status, spec
+                assert response.content == body, spec
+                assert response.headers.get("content-range") == content_range, spec
+            for spec in ("bytes=10-", "bytes=-0"):
+                response = await c.get(target, headers={"Range": spec})
+                assert response.status_code == 416, spec
+                assert response.headers["content-range"] == "bytes */10", spec
+                assert response.json()["error"]["code"] == "range_not_satisfiable", spec
+            bad = await c.get(with_query(target, sig="0"), headers={"Range": "bytes=0-1"})
+            assert bad.status_code == 403
+
     def test_fr_c5_13_no_mount_and_no_static_files(self) -> None:
         assert [r for r in main_app.routes if isinstance(r, Mount)] == []
         hits = [
