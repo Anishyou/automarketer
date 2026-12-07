@@ -399,6 +399,124 @@ class TestFR_C4:
         r = await env.client.post(f"/v1/assets/{body['id']}/restore", headers=env.h)
         assert r.status_code == 404
 
+    async def _state(self, env: Env, *ids: str) -> list[tuple[bool, bool]]:
+        """(is deleted, deleted_with_parent) of each asset, read by SQL."""
+        out = []
+        for i in ids:
+            row = (
+                await env.db.execute(
+                    text("SELECT deleted_at, deleted_with_parent FROM assets WHERE id = :i"),
+                    {"i": uuid.UUID(i)},
+                )
+            ).one()
+            out.append((row[0] is not None, row[1]))
+        return out
+
+    async def _same_stamp(self, env: Env, child: str, parent: str) -> None:
+        """Force the child's deleted_at to the parent's, as one clock tick would."""
+        await env.db.execute(
+            text(
+                "UPDATE assets SET deleted_at = (SELECT deleted_at FROM assets WHERE id = :p) "
+                "WHERE id = :c"
+            ),
+            {"p": uuid.UUID(parent), "c": uuid.UUID(child)},
+        )
+
+    async def test_fr_c4_11_restore_leaves_a_child_deleted_on_its_own_in_the_same_tick(
+        self, env: Env
+    ) -> None:
+        body = await env.made(jpeg(400, 400))
+        aid, kids = body["id"], [x["id"] for x in body["derived"]]
+        c, h = env.client, env.h
+        assert (await c.delete(f"/v1/assets/{kids[0]}", headers=h)).status_code == 204
+        assert (await c.delete(f"/v1/assets/{aid}", headers=h)).status_code == 204
+        await self._same_stamp(env, kids[0], aid)
+        assert (await c.post(f"/v1/assets/{aid}/restore", headers=h)).status_code == 200
+        assert (await c.get(f"/v1/assets/{kids[0]}", headers=h)).status_code == 404
+        assert (await c.get(f"/v1/assets/{kids[1]}", headers=h)).status_code == 200
+
+    async def test_fr_c4_11_an_own_delete_clears_a_flag_set_after_loading(self, env: Env) -> None:
+        body = await env.made(jpeg(400, 400))
+        aid, kid = body["id"], body["derived"][0]["id"]
+        c, h = env.client, env.h
+        await env.db.execute(
+            text("UPDATE assets SET deleted_with_parent = true WHERE id = :i"),
+            {"i": uuid.UUID(kid)},
+        )
+        assert (await c.delete(f"/v1/assets/{kid}", headers=h)).status_code == 204
+        assert await self._state(env, kid) == [(True, False)]
+        assert (await c.delete(f"/v1/assets/{aid}", headers=h)).status_code == 204
+        await self._same_stamp(env, kid, aid)
+        assert (await c.post(f"/v1/assets/{aid}/restore", headers=h)).status_code == 200
+        assert (await c.get(f"/v1/assets/{kid}", headers=h)).status_code == 404
+
+    async def test_fr_c4_11_a_delete_flags_only_the_children_it_removed(self, env: Env) -> None:
+        from app.providers.video.base import RenderedVideo
+        from app.providers.video.fake import FAKE_MP4
+        from app.services import assets
+
+        body = await env.made(jpeg(400, 400))
+        aid, kids = body["id"], [x["id"] for x in body["derived"]]
+        c, h = env.client, env.h
+        assert (await c.delete(f"/v1/assets/{kids[0]}", headers=h)).status_code == 204
+        video = await assets.create_rendered(
+            env.db,
+            env.app.state.storage,
+            env.ws.id,
+            env.brand_id,
+            RenderedVideo(FAKE_MP4, 1080, 1920, 9.0, 30, "h264"),
+            name="slideshow.mp4",
+            source="uploaded",
+            scenes=[uuid.UUID(aid)],
+        )
+        vid = str(video.id)
+        assert (await c.delete(f"/v1/assets/{aid}", headers=h)).status_code == 204
+        live = await self._state(env, *kids[1:])
+        assert live == [(True, True)] * len(kids[1:])
+        assert await self._state(env, kids[0], aid, vid) == [(True, False)] * 3
+        assert (await c.post(f"/v1/assets/{aid}/restore", headers=h)).status_code == 200
+        assert await self._state(env, vid) == [(True, False)]
+
+    async def test_fr_c4_11_restore_clears_the_flags(self, env: Env) -> None:
+        body = await env.made(jpeg(400, 400))
+        aid, kids = body["id"], [x["id"] for x in body["derived"]]
+        c, h = env.client, env.h
+        assert (await c.delete(f"/v1/assets/{aid}", headers=h)).status_code == 204
+        assert await self._state(env, *kids) == [(True, True)] * len(kids)
+        assert (await c.post(f"/v1/assets/{aid}/restore", headers=h)).status_code == 200
+        assert await self._state(env, *kids, aid) == [(False, False)] * (len(kids) + 1)
+
+    async def test_fr_c4_11_a_single_row_restore_clears_its_flag(self, env: Env) -> None:
+        body = await env.made(jpeg(400, 400))
+        aid, kids = body["id"], [x["id"] for x in body["derived"]]
+        kid = kids[0]
+        c, h = env.client, env.h
+        assert (await c.delete(f"/v1/assets/{aid}", headers=h)).status_code == 204
+        assert (await c.post(f"/v1/assets/{kid}/restore", headers=h)).status_code == 200
+        assert await self._state(env, kid) == [(False, False)]
+        assert (await c.delete(f"/v1/assets/{kid}", headers=h)).status_code == 204
+        await self._same_stamp(env, kid, aid)
+        assert (await c.post(f"/v1/assets/{aid}/restore", headers=h)).status_code == 200
+        assert (await c.get(f"/v1/assets/{kid}", headers=h)).status_code == 404
+        # A restore of a live asset writes nothing.
+        before = await self._state(env, aid, *kids)
+        assert (await c.post(f"/v1/assets/{aid}/restore", headers=h)).status_code == 200
+        assert await self._state(env, aid, *kids) == before
+
+    async def test_fr_c4_11_a_second_delete_restores_only_its_own_children(self, env: Env) -> None:
+        body = await env.made(jpeg(400, 400))
+        aid, kids = body["id"], [x["id"] for x in body["derived"]]
+        c, h = env.client, env.h
+        assert (await c.delete(f"/v1/assets/{aid}", headers=h)).status_code == 204
+        assert (await c.post(f"/v1/assets/{aid}/restore", headers=h)).status_code == 200
+        assert (await c.delete(f"/v1/assets/{kids[0]}", headers=h)).status_code == 204
+        assert (await c.delete(f"/v1/assets/{aid}", headers=h)).status_code == 204
+        await self._same_stamp(env, kids[0], aid)
+        assert (await c.post(f"/v1/assets/{aid}/restore", headers=h)).status_code == 200
+        assert (await c.get(f"/v1/assets/{kids[0]}", headers=h)).status_code == 404
+        for k in kids[1:]:
+            assert (await c.get(f"/v1/assets/{k}", headers=h)).status_code == 200
+
 
 class TestFR_C5:
     async def test_fr_c5_13_signed_url_serves_bytes_and_rejects_bad_sig(self, env: Env) -> None:
