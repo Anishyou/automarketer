@@ -244,6 +244,34 @@ describe("FR-G1 prototype video post", () => {
     expect(imgs).toContain(clip.poster);
   });
 
+  test("fr_g1_19_saving_a_picked_photo_makes_the_post_a_photo_post", async () => {
+    mount();
+    showOptions();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    show("A video post");
+    fireEvent.click(action("Edit"));
+    fireEvent.click(within(post()).getByRole("button", { name: "Change photo" }));
+    const sheet = await screen.findByRole("dialog", { name: "Choose a photo" });
+    fireEvent.click(
+      await within(sheet).findByRole("button", { name: /^The dining room at night/ }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(within(post()).getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Changes saved")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(post()).queryByRole("button", { name: "Save changes" })).toBeNull(),
+    );
+    expect(post().querySelector("video")).toBeNull();
+    expect(
+      within(post()).getByRole("img", { name: /^The dining room at night/ }),
+    ).toBeInTheDocument();
+    const imgs = Array.from(document.querySelectorAll("img")).map((i) => i.getAttribute("src"));
+    expect(imgs).not.toContain(clip.poster);
+    fireEvent.click(action("Edit"));
+    expect(within(post()).getByRole("textbox", { name: "Photo description" })).toBeInTheDocument();
+    expect(within(post()).queryByRole("textbox", { name: "Video description" })).toBeNull();
+  });
+
   test("fr_g1_19_the_other_options_still_render_a_photo_card", () => {
     mount();
     expect(post().querySelector("video")).toBeNull();

@@ -185,6 +185,8 @@ export default function ReviewPage() {
               firstComment: draft.firstComment?.trim() || null,
               assetId: draft.assetId,
               altText: draft.altText,
+              // A picked photo replaces the video, as the real PATCH answers.
+              ...(draft.assetId !== v.assetId && { video: false, posterAssetId: null }),
             };
           }),
         }))
