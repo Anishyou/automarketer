@@ -114,10 +114,19 @@ export function toDetail(
     caption: post.pillar,
     variants: post.variants.map((v) => {
       const src = v.asset_id ? photos[v.asset_id] : null;
+      // A video's MP4 never reaches an <img>; a gone video is "No photo", a gone poster none.
+      const video =
+        v.video && src !== null
+          ? {
+              src: src ?? undefined,
+              poster: (v.poster_asset_id && photos[v.poster_asset_id]) ?? undefined,
+            }
+          : undefined;
       return {
         platform: toView(v.platform),
         caption: v.caption,
-        photo: src === null ? null : { src, alt: v.alt_text },
+        photo: src === null ? null : video ? { alt: v.alt_text } : { src, alt: v.alt_text },
+        ...(video && { video }),
         ai: v.ai_generated,
         handle: brandName,
       };

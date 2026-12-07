@@ -28,6 +28,8 @@ const variant: ReviewVariant = {
   altText: "A bowl of ramen",
   firstComment: null,
   assetId: "a1",
+  video: false,
+  posterAssetId: null,
   visualSource: "uploaded",
   aiGenerated: false,
   visualReason: "Your own photo.",

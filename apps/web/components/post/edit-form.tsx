@@ -170,6 +170,7 @@ export function EditForm({
   photo,
   photoButton,
   tz,
+  video = false,
 }: {
   edit: EditState;
   onChange: (change: Partial<EditState>) => void;
@@ -178,9 +179,10 @@ export function EditForm({
   onEscape: () => void;
   onChangePhoto: () => void;
   saving: boolean;
-  photo: string | null | undefined; // the draft photo's URL
+  photo: string | null | undefined; // the draft photo's URL (a video's poster)
   photoButton: React.Ref<HTMLButtonElement>;
   tz: string;
+  video?: boolean; // the draft still holds the post's video
 }) {
   const id = React.useId();
   const { errors } = edit;
@@ -260,6 +262,11 @@ export function EditForm({
       )}
       <Field>
         <span className="text-caption font-medium">Photo</span>
+        {video && (
+          <FieldDescription id={`${id}-photo-help`}>
+            This post is a video. Choosing a photo replaces the video.
+          </FieldDescription>
+        )}
         <div className="flex items-center gap-3">
           <span className="size-14 shrink-0 overflow-hidden rounded-lg bg-muted">
             {photo && (
@@ -272,7 +279,7 @@ export function EditForm({
             type="button"
             variant="secondary"
             aria-invalid={errors.photo ? true : undefined}
-            aria-describedby={described("photo")}
+            aria-describedby={described("photo", video ? `${id}-photo-help` : undefined)}
             onClick={onChangePhoto}
           >
             Change photo
@@ -282,7 +289,7 @@ export function EditForm({
       </Field>
       {edit.assetId && (
         <Field className="max-w-none">
-          <Label htmlFor={`${id}-alt`}>Photo description</Label>
+          <Label htmlFor={`${id}-alt`}>{video ? "Video description" : "Photo description"}</Label>
           <Input
             id={`${id}-alt`}
             maxLength={MAX_ALT}
@@ -292,7 +299,7 @@ export function EditForm({
             onChange={(e) => onChange({ altText: e.target.value })}
           />
           <FieldDescription id={`${id}-alt-help`}>
-            Read out to people who can&apos;t see the photo.
+            Read out to people who can&apos;t see the {video ? "video" : "photo"}.
           </FieldDescription>
           {error("alt")}
         </Field>

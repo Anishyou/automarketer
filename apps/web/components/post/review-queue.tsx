@@ -225,7 +225,12 @@ export function ReviewQueue(props: ReviewQueueProps) {
   // Each photo the screen shows is asked for once.
   const wantPhoto = props.wantPhoto;
   const assetIds = [
-    ...posts.flatMap((p) => p.variants.map((v) => (v.visualSource === "none" ? null : v.assetId))),
+    ...posts.flatMap((p) =>
+      p.variants.flatMap((v) => [
+        v.visualSource === "none" ? null : v.assetId,
+        v.video ? v.posterAssetId : null,
+      ]),
+    ),
     edit?.assetId ?? null,
   ].filter((a): a is string => a !== null);
   const wanted = [...new Set(assetIds)].join(",");
@@ -662,11 +667,19 @@ export function ReviewQueue(props: ReviewQueueProps) {
     .map((w) => props.brands.find((b) => b.id === w.brandId))
     .filter((b): b is ReviewBrand => b !== undefined);
 
+  // A video variant whose shown asset is still its video: the still is the poster, never the MP4.
+  const playing = (v: ReviewVariant, assetId: string | null) =>
+    v.video && assetId !== null && assetId === v.assetId;
+  const posterOf = (v: ReviewVariant) => (v.posterAssetId ? photos[v.posterAssetId] : null);
+
   const preview = (p: ReviewPost, v: ReviewVariant) => {
     const editing = edit?.postId === p.id && edit.opened.platform === v.platform ? edit : null;
     const assetId = editing ? editing.assetId : v.visualSource === "none" ? null : v.assetId;
     const alt = editing ? editing.altText : v.altText;
     const src = assetId ? photos[assetId] : null;
+    const video = playing(v, assetId)
+      ? { src: src ?? undefined, poster: posterOf(v) ?? undefined }
+      : undefined;
     const text = editing ? compose(editing.text, parseTags(editing.tags)) : v.caption;
     const name = p.brand.name ?? "";
     return (
@@ -678,7 +691,8 @@ export function ReviewQueue(props: ReviewQueueProps) {
             brand={{ ...p.brand, name }}
             handle={name}
             at={p.startsAt}
-            photo={src === null ? null : { src, alt }}
+            photo={src === null ? null : video ? { alt } : { src, alt }}
+            video={video}
             text={text}
             ai={editing ? editing.ai : v.aiGenerated}
           />
@@ -702,6 +716,8 @@ export function ReviewQueue(props: ReviewQueueProps) {
     const open = p.status === "needs_review";
     const blocked = blockedOf(p);
     const editing = edit?.postId === p.id ? edit : null;
+    const edited = editing && p.variants.find((x) => x.platform === editing.opened.platform);
+    const editedVideo = Boolean(edited && editing && playing(edited, editing.assetId));
     const undoable = !open && decidedAt[p.id] !== undefined && now() - decidedAt[p.id] < UNDO_MS;
     return (
       <article
@@ -765,9 +781,12 @@ export function ReviewQueue(props: ReviewQueueProps) {
               }}
               onChangePhoto={() => setPicker(true)}
               saving={Boolean(busy[`save:${p.id}`])}
-              photo={editing.assetId ? photos[editing.assetId] : null}
+              photo={
+                editedVideo ? posterOf(edited!) : editing.assetId ? photos[editing.assetId] : null
+              }
               photoButton={photoButton}
               tz={p.brand.timezone}
+              video={editedVideo}
             />
           )}
 
@@ -1024,8 +1043,13 @@ export function ReviewQueue(props: ReviewQueueProps) {
                 >
                   {posts.map((p) => {
                     const v = p.variants[0];
-                    const src =
-                      v && v.visualSource !== "none" && v.assetId ? photos[v.assetId] : null;
+                    const src = !v
+                      ? null
+                      : v.video
+                        ? posterOf(v)
+                        : v.visualSource !== "none" && v.assetId
+                          ? photos[v.assetId]
+                          : null;
                     const decidedOne = p.status !== "needs_review";
                     return (
                       <li key={p.id} className="shrink-0">

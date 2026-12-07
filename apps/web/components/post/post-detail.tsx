@@ -265,6 +265,7 @@ export function PostDetail({
                         handle={v.handle}
                         at={post.startsAt}
                         photo={v.photo}
+                        video={v.video}
                         text={v.caption}
                         ai={v.ai}
                       />

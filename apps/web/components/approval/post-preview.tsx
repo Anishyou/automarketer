@@ -1,3 +1,4 @@
+import { Film } from "lucide-react";
 import { BrandMark } from "@/components/brand/brand-mark";
 import { platform, type Platform } from "@/components/brand/types";
 
@@ -5,6 +6,8 @@ export type ApprovalPost = {
   brand: { name: string; logo: string | null; colour: string | null };
   // null: a post without an image, or one whose image has gone.
   photo: { src: string; alt: string } | null;
+  // A video post (not played here): "Slideshow video of 4 photos" or "Video", shown without a photo.
+  videoNote?: string | null;
   caption: string;
   hashtags: string[];
   // Already formatted in the brand's timezone: "Fri 23 Oct, 18:00".
@@ -26,11 +29,18 @@ export function PostPreview({
 }) {
   return (
     <article className="flex flex-col overflow-hidden rounded-2xl border">
-      {post.photo && (
+      {post.photo ? (
         <div className="aspect-[4/5] bg-muted">
           {/* eslint-disable-next-line @next/next/no-img-element -- a fixture or signed storage URL */}
           <img src={post.photo.src} alt={post.photo.alt} className="size-full object-cover" />
         </div>
+      ) : (
+        post.videoNote && (
+          <div className="flex aspect-video flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">
+            <Film className="size-8" aria-hidden />
+            <span className="text-caption">{post.videoNote}</span>
+          </div>
+        )
       )}
       <div className="flex flex-col gap-4 p-4 sm:p-6">
         <div className="flex items-center gap-3">

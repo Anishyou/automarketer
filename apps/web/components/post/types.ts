@@ -45,6 +45,7 @@ export type Post = {
   liveUrl: string | null;
   metrics: { reach: number; likes: number; clicks: number } | null;
   video?: { template: VideoTemplate; voice: boolean; music: boolean; scenes: Scene[] };
+  clip?: { src: string; poster: string }; // the rendered video the Instagram tab plays
 };
 
 export type VideoTemplate = "caption-bar" | "big-type" | "minimal";
@@ -97,6 +98,8 @@ export type ReviewVariant = {
   altText: string;
   firstComment: string | null;
   assetId: string | null;
+  video: boolean; // the asset is a video (`assetId` is its MP4)
+  posterAssetId: string | null; // a rendered video's first scene photo
   visualSource: AssetSource | "none";
   aiGenerated: boolean;
   visualReason: string;
@@ -155,6 +158,7 @@ export type DetailVariant = {
   platform: Platform;
   caption: string; // as the platform posts it
   photo: { src?: string; alt: string } | null; // null: "No photo"; no `src` yet: still loading
+  video?: { src?: string; poster?: string }; // a video variant: the MP4 and its poster
   ai: boolean;
   handle: string;
 };
