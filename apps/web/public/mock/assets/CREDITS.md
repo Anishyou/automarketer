@@ -16,3 +16,7 @@ Prototype fixture photos from Unsplash (https://unsplash.com/license), downloade
 | front-door.jpg       | photo-1617093727343-374698b1b08d |
 | the-room-full.jpg    | photo-1574391884720-bbc3740c59d1 |
 | the-bar.jpg          | photo-1514933651103-005eec06c04b |
+
+`ramen-slideshow.mp4` (6 s, 360 × 640, H.264) is a slideshow of four photos above, 1.5 s each, in this
+order: tonkotsu-ramen.jpg, gyoza-close-up.jpg, lunch-set.jpg, salmon-nigiri.jpg. Made with the
+ffmpeg from `imageio-ffmpeg` in `apps/api`.

@@ -213,13 +213,10 @@ describe("FR-E review queue", () => {
 describe("FR-G1 prototype video post", () => {
   const clip = (postMocks as unknown as { slideshowClip: { src: string; poster: string } })
     .slideshowClip;
+  // showOptions() leaves the listbox open, so the option is picked there.
   const show = (name: string) => {
     showOptions();
-    const trigger = screen.getByRole("combobox", { name: /Show/ });
-    if (trigger instanceof HTMLSelectElement) {
-      const option = Array.from(trigger.options).find((o) => o.text === name)!;
-      fireEvent.change(trigger, { target: { value: option.value } });
-    } else fireEvent.click(screen.getByRole("option", { name }));
+    fireEvent.click(screen.getByRole("option", { name }));
   };
 
   test("fr_g1_19_the_fixture_clip_is_the_shared_slideshow", () => {

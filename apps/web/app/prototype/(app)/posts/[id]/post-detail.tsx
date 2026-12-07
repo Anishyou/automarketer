@@ -40,6 +40,8 @@ function view(post: Post, handles: Partial<Record<Platform, string>>, brandName:
       platform: id,
       caption: platformText(id, post.variants?.[id] ?? post.caption, post.hashtags),
       photo: post.photo,
+      // A real video post has one variant; this fixture plays its clip on Instagram only.
+      ...(id === "instagram" && post.clip && { video: post.clip }),
       ai: false,
       handle: handles[id] ?? brandName,
     })),
