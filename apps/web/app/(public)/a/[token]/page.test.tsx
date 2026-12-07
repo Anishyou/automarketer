@@ -419,3 +419,50 @@ describe("FR-G7 approval landing page", () => {
     }
   });
 });
+
+describe("FR-G6 video posts on the approval landing page", () => {
+  const NOTE = "Slideshow video of 5 photos";
+  const withPost = (state: string, post: Record<string, unknown>, extra = {}) =>
+    out(state, { post: { ...POST, ...post }, ...extra });
+  const VIDEO = { photo_url: null, video_note: NOTE };
+  // The states whose screen shows the post preview (used and open_in_app show none).
+  const states: [string, Record<string, unknown>][] = [
+    ["approved", {}],
+    ["skipped", {}],
+    ["undone", {}],
+    ["already_approved", { at: "2026-10-21T07:40:00Z" }],
+  ];
+
+  test.each(states)(
+    "ac18_state_%s_shows_the_note_in_a_film_block_and_no_img",
+    async (state, extra) => {
+      route = () => json(200, withPost(state, VIDEO, extra));
+      await mount();
+      const preview = await screen.findByRole("article");
+      expect(within(preview).getByText(NOTE)).toBeVisible();
+      const film = preview.querySelector("svg.lucide-film");
+      expect(film).toHaveAttribute("aria-hidden", "true");
+      const block = film!.closest("div")!;
+      expect(block).toHaveClass("aspect-video", "bg-muted", "text-muted-foreground");
+      expect(block).toContainElement(screen.getByText(NOTE));
+      expect(preview.querySelector("img")).toBeNull();
+    },
+  );
+
+  test("ac18_neither_a_photo_nor_a_note_shows_nothing_in_the_photo_place", async () => {
+    route = () => json(200, withPost("approved", { photo_url: null, video_note: null }));
+    await mount();
+    const preview = await screen.findByRole("article");
+    expect(preview.querySelector("img")).toBeNull();
+    expect(preview.querySelector("svg.lucide-film")).toBeNull();
+  });
+
+  test("ac18_a_photo_wins_over_a_note", async () => {
+    route = () => json(200, withPost("approved", { video_note: NOTE }));
+    await mount();
+    const preview = await screen.findByRole("article");
+    expect(within(preview).getByRole("img", { name: POST.photo_alt })).toBeVisible();
+    expect(within(preview).queryByText(NOTE)).toBeNull();
+    expect(preview.querySelector("svg.lucide-film")).toBeNull();
+  });
+});

@@ -274,3 +274,77 @@ describe("FR-H6 post detail mapping", () => {
     });
   });
 });
+
+describe("FR-F1 video on the post page", () => {
+  const toDetail = (
+    detail as unknown as {
+      toDetail: (
+        post: unknown,
+        photos: Record<string, string | null | undefined>,
+        brand: string,
+      ) => {
+        variants: {
+          photo: { src?: string; alt: string } | null;
+          video?: { src?: string; poster?: string };
+        }[];
+      };
+    }
+  ).toDetail;
+  const postOf = (variant: Record<string, unknown>) => ({
+    id: "p1",
+    brand_id: "b1",
+    starts_at: "2026-10-23T17:00:00Z",
+    status: "needs_review",
+    pillar: "Menu hero",
+    variants: [
+      {
+        platform: "instagram",
+        caption: "Tonkotsu tonight.",
+        alt_text: "A bowl",
+        ai_generated: false,
+        asset_id: "v1",
+        video: false,
+        poster_asset_id: null,
+        ...variant,
+      },
+    ],
+  });
+  const MP4 = "https://files.test/v.mp4";
+  const JPG = "https://files.test/p.jpg";
+  const first = (variant: Record<string, unknown>, photos: Record<string, string | null>) =>
+    toDetail(postOf(variant), photos, "Nori").variants[0]!;
+
+  test("ac17_a_video_with_a_poster_gets_both_urls_and_no_photo_src", () => {
+    const v = first({ video: true, poster_asset_id: "pp1" }, { v1: MP4, pp1: JPG });
+    expect(v.video).toEqual({ src: MP4, poster: JPG });
+    expect(v.photo?.src).toBeUndefined();
+    expect(v.photo?.alt).toBe("A bowl");
+  });
+
+  test("ac17_a_missing_poster_drops_the_poster", () => {
+    const v = first({ video: true, poster_asset_id: "pp1" }, { v1: MP4, pp1: null });
+    expect(v.video?.src).toBe(MP4);
+    expect(v.video?.poster).toBeUndefined();
+    expect(v.photo).not.toBeNull();
+  });
+
+  test("ac17_a_loading_video_has_a_video_without_src", () => {
+    const v = toDetail(postOf({ video: true, poster_asset_id: "pp1" }), { pp1: JPG }, "Nori")
+      .variants[0]!;
+    expect(v.video).toBeDefined();
+    expect(v.video?.src).toBeUndefined();
+    expect(v.photo).not.toBeNull();
+  });
+
+  test("ac17_a_missing_video_is_no_photo_and_no_video", () => {
+    const v = first({ video: true, poster_asset_id: "pp1" }, { v1: null, pp1: JPG });
+    expect(v.photo).toBeNull();
+    expect(v.video).toBeUndefined();
+  });
+
+  test("ac17_an_image_variant_has_no_video", () => {
+    const v = first({}, { v1: JPG });
+    expect(v.video).toBeUndefined();
+    expect(v.photo?.src).toBe(JPG);
+  });
+});

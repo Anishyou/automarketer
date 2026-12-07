@@ -4,6 +4,7 @@ import { createElement, type ComponentType, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as PageModule from "./page";
 import * as LayoutModule from "../../layout";
+import * as postMocks from "@/mocks/posts";
 
 const nav = vi.hoisted(() => ({ pathname: "/prototype/posts/post-nori-fri", push: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -149,5 +150,36 @@ describe("post detail", () => {
   test("post_detail_copy_has_no_exclamation_marks_or_middle_dots", async () => {
     await mount("post-nori-gyoza");
     expect(screen.getByRole("main").textContent).not.toMatch(/[!·]/);
+  });
+});
+
+describe("FR-F1 prototype video post", () => {
+  const clip = (postMocks as unknown as { slideshowClip: { src: string; poster: string } })
+    .slideshowClip;
+
+  test("fr_f1_20_the_instagram_tab_plays_the_clip", async () => {
+    await mount("post-nori-lanterns");
+    const ig = within(main().getByRole("figure", { name: "Instagram preview" }));
+    expect(ig.queryByRole("img", { name: /tonkotsu ramen/ })).toBeNull();
+    const video = document.querySelector("main video");
+    expect(video).not.toBeNull();
+    expect(video).toHaveAttribute("src", clip.src);
+    expect(video).toHaveAttribute("poster", clip.poster);
+    expect(document.querySelector(`main img[src="${clip.src}"]`)).toBeNull();
+  });
+
+  test("fr_f1_20_the_facebook_tab_keeps_the_photo_and_has_no_video", async () => {
+    expect(clip.src).toBe("/mock/assets/ramen-slideshow.mp4");
+    await mount("post-nori-lanterns");
+    fireEvent.mouseDown(main().getByRole("tab", { name: "Facebook" }));
+    const fb = main().getByRole("figure", { name: "Facebook preview" });
+    expect(fb.querySelector("img")).not.toBeNull();
+    expect(fb.querySelector("video")).toBeNull();
+    expect(document.querySelector("main video")).toBeNull();
+  });
+
+  test("fr_f1_20_a_post_without_a_clip_has_no_video", async () => {
+    await mount("post-nori-fri");
+    expect(document.querySelector("main video")).toBeNull();
   });
 });

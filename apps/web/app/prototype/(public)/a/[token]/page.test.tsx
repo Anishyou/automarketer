@@ -225,3 +225,57 @@ describe("FR-G7 approval screen states", () => {
     expect(src).not.toMatch(/from\s+["'](@\/app\/prototype|@\/components\/prototype)/);
   });
 });
+
+describe("FR-G6 prototype video post", () => {
+  const NOTE = "Slideshow video of 4 photos";
+  const dialog = async () => {
+    if (!screen.queryByRole("dialog")) fireEvent.click(pill());
+    return within(await screen.findByRole("dialog"));
+  };
+  const pick = async (select: "Show" | "More", name: string) => {
+    fireEvent.click((await dialog()).getByRole("combobox", { name: select }));
+    fireEvent.click(await screen.findByRole("option", { name }));
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+  };
+  const optionsOf = async (select: "Show" | "More") => {
+    fireEvent.click((await dialog()).getByRole("combobox", { name: select }));
+    const names = (await screen.findAllByRole("option")).map((o) => o.textContent ?? "");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    return names;
+  };
+  // Dialogs hide the page from role queries, so the preview is found in the document.
+  const preview = () => document.querySelector("article");
+
+  test("fr_g6_21_the_video_post_switch_exists_and_is_off_by_default_with_the_photo_shown", async () => {
+    await mount("nori-fri-approve");
+    expect(preview()?.querySelector("img[alt]")).not.toBeNull();
+    expect(preview()?.querySelector("svg.lucide-film")).toBeNull();
+    expect((await dialog()).getByRole("switch", { name: "Video post" })).not.toBeChecked();
+  });
+
+  test("fr_g6_21_with_the_switch_on_every_state_with_a_preview_shows_the_note_and_no_photo", async () => {
+    await mount("nori-fri-approve");
+    fireEvent.click((await dialog()).getByRole("switch", { name: "Video post" }));
+    const mustShow = ["Approved", "Skipped", "Undone", "Already approved", "Post changed"];
+    const skipped = ["Link expired, nothing waiting", "Loading", "Load error"];
+    const shown: string[] = [];
+    for (const select of ["Show", "More"] as const) {
+      for (const name of await optionsOf(select)) {
+        if (skipped.includes(name)) continue;
+        await pick(select, name);
+        const article = preview();
+        if (!article) {
+          expect(mustShow, name).not.toContain(name);
+          continue;
+        }
+        shown.push(name);
+        expect(article.textContent, name).toContain(NOTE);
+        const film = article.querySelector("svg.lucide-film");
+        expect(film, name).toHaveAttribute("aria-hidden", "true");
+        expect(film?.closest("div"), name).toHaveClass("aspect-video", "bg-muted");
+        expect(article.querySelector("img[alt]:not([alt=''])"), name).toBeNull();
+      }
+    }
+    expect(shown).toEqual(expect.arrayContaining(mustShow));
+  });
+});

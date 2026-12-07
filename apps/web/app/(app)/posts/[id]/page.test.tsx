@@ -1352,3 +1352,45 @@ describe("FR-H6 real post detail remove", () => {
     expect(m.queryByRole("button", { name: /^Remove from/ })).not.toBeInTheDocument();
   });
 });
+
+describe("FR-F1 video on the post page", () => {
+  const videoPost = () =>
+    post(
+      {
+        status: "needs_review",
+        variants: [variant("instagram", { asset_id: "v1", video: true, poster_asset_id: "pp1" })],
+      },
+      ["instagram"],
+    );
+  const signs = (id: string, url: string) => {
+    routes[`GET /v1/assets/${id}/url`] = () =>
+      json(200, { url, expires_at: "2026-10-21T00:00:00Z" });
+  };
+  const theVideo = () => document.querySelector("main video");
+
+  test("ac17_a_video_variant_plays_the_signed_mp4_with_its_poster_and_no_img_has_the_mp4", async () => {
+    withData(videoPost(), attempts([]), metrics([]));
+    signs("v1", "https://files.test/v.mp4");
+    signs("pp1", "https://files.test/p.jpg");
+    await mount();
+    await loaded();
+    await waitFor(() => expect(theVideo()).not.toBeNull(), SLOW);
+    expect(theVideo()).toHaveAttribute("src", "https://files.test/v.mp4");
+    await waitFor(
+      () => expect(theVideo()).toHaveAttribute("poster", "https://files.test/p.jpg"),
+      SLOW,
+    );
+    const srcs = Array.from(document.querySelectorAll("img")).map((i) => i.getAttribute("src"));
+    expect(srcs).not.toContain("https://files.test/v.mp4");
+  });
+
+  test("ac17_a_missing_video_shows_no_photo_and_no_video", async () => {
+    withData(videoPost(), attempts([]), metrics([]));
+    routes["GET /v1/assets/v1/url"] = () => json(404, err("asset_not_found"));
+    signs("pp1", "https://files.test/p.jpg");
+    await mount();
+    await loaded();
+    expect(await screen.findByText("No photo", {}, LONG)).toBeVisible();
+    expect(theVideo()).toBeNull();
+  }, 20000);
+});

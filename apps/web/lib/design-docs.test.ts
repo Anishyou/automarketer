@@ -184,3 +184,82 @@ describe("FR-D4 ac21 docs", () => {
     expect(claude.includes("no moving")).toBe(false);
   });
 });
+
+describe("FR-F1 video posts docs", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const design = readFileSync(join(root, "docs", "DESIGN.md"), "utf8");
+  const claude = readFileSync(join(root, "CLAUDE.md"), "utf8");
+  const HEADING = "### Video posts (job 053)";
+  const section = () => {
+    const from = design.indexOf(HEADING);
+    expect(from, HEADING).toBeGreaterThanOrEqual(0);
+    const next = design.indexOf("\n### ", from + HEADING.length);
+    return flat(design.slice(from, next === -1 ? undefined : next));
+  };
+
+  test("ac23_the_section_sits_before_journeys", () => {
+    const at = design.indexOf(HEADING);
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(design.indexOf(HEADING, at + 1)).toBe(-1);
+    const journeys = design.indexOf("### Journeys (D2)");
+    expect(journeys).toBeGreaterThan(at);
+  });
+
+  test("ac23_the_section_states_every_item", () => {
+    const text = section();
+    for (const t of [
+      "muted",
+      "controls",
+      "poster",
+      "9:16",
+      "16:9",
+      "square",
+      "Instagram",
+      "Facebook",
+      "LinkedIn",
+      "Google Business",
+      "VIDEO_ASPECT",
+      "PLATFORM_RULES",
+      "60svh",
+      "Couldn't load the video",
+      "No photo",
+      "This photo was deleted",
+      "Change photo",
+      "the browser decides what to show",
+      "thumbnail",
+      "edit form",
+      "This post is a video. Choosing a photo replaces the video.",
+      "Video description",
+      "Slideshow video of {n} photos",
+      "Film",
+      "does not play",
+      "post-nori-lanterns",
+      "A video post",
+      "Video post",
+    ])
+      expect(text.includes(t), t).toBe(true);
+    expect(text).toMatch(/alt[ -]text/i);
+    expect(text).toMatch(/["`\u201c]Video["`\u201d]/);
+    expect(text).toMatch(/loading/i);
+    expect(text).toMatch(/empty/i);
+    expect(text).toMatch(/tokens only/i);
+  });
+
+  test("ac23_brand_components_mention_the_video_prop_and_video_note", () => {
+    const from = design.indexOf("### Brand components");
+    expect(from).toBeGreaterThanOrEqual(0);
+    const next = design.indexOf("\n### ", from + 10);
+    const blocks = design.slice(from, next === -1 ? undefined : next).split(/\n\s*\n/);
+    const about = (name: string) => blocks.filter((b) => b.includes(`\`${name}\``));
+    expect(about("PlatformPreview").some((b) => b.includes("`video`"))).toBe(true);
+    expect(about("PostPreview").some((b) => b.includes("`videoNote`"))).toBe(true);
+  });
+
+  test("ac24_claude_md_names_the_new_fields", () => {
+    for (const t of ["poster_asset_id", "video_note"])
+      expect(
+        claude.split("\n").some((l) => l.includes(t)),
+        t,
+      ).toBe(true);
+  });
+});

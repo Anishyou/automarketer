@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import * as brandsMod from "./brands";
@@ -22,6 +22,7 @@ import * as socialMod from "./social-accounts";
 // @ts-ignore module is built by this job
 import * as strategiesMod from "./strategies";
 import * as usersMod from "./users";
+import * as postsMod from "./posts";
 
 // The tests find fixtures by shape, not by export name, so the builder is free to name exports.
 type Rec = Record<string, unknown>;
@@ -382,5 +383,37 @@ describe("FR-M6 mock data", () => {
       }
     }
     expect(JSON.stringify(lists.restaurant)).toContain("3 dishes you're proud of");
+  });
+});
+
+describe("FR-F1 video fixture", () => {
+  const assets = join(process.cwd(), "public", "mock", "assets");
+  const mp4 = join(assets, "ramen-slideshow.mp4");
+
+  test("ac22_the_slideshow_is_an_mp4_of_at_most_500_kb", () => {
+    expect(existsSync(mp4)).toBe(true);
+    expect(statSync(mp4).size).toBeLessThanOrEqual(500 * 1024);
+    expect(readFileSync(mp4).subarray(4, 8).toString("latin1")).toBe("ftyp");
+  });
+
+  test("ac22_credits_name_the_clip_and_the_four_photos_it_was_made_from", () => {
+    const credits = readFileSync(join(assets, "CREDITS.md"), "utf8");
+    const at = credits.indexOf("ramen-slideshow.mp4");
+    expect(at).toBeGreaterThanOrEqual(0);
+    const near = credits.slice(at, at + 400);
+    for (const photo of [
+      "tonkotsu-ramen.jpg",
+      "gyoza-close-up.jpg",
+      "lunch-set.jpg",
+      "salmon-nigiri.jpg",
+    ])
+      expect(near, photo).toContain(photo);
+  });
+
+  test("ac22_slideshow_clip_points_at_the_mp4_and_the_first_photo", () => {
+    expect((postsMod as unknown as Rec).slideshowClip).toEqual({
+      src: "/mock/assets/ramen-slideshow.mp4",
+      poster: "/mock/assets/tonkotsu-ramen.jpg",
+    });
   });
 });

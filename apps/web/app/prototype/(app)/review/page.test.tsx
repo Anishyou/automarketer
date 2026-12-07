@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as PageModule from "./page";
 import * as LayoutModule from "../layout";
 import { brands } from "@/mocks/brands";
+import * as postMocks from "@/mocks/posts";
 import { reviewPosts } from "@/mocks/review";
 
 vi.mock("next/navigation", () => ({
@@ -206,5 +207,49 @@ describe("FR-E review queue", () => {
     ).toBeInTheDocument();
     expect(within(sheet).queryByRole("button", { name: /Rights unconfirmed/ })).toBeNull();
     expect(within(sheet).queryByRole("button", { name: /^Sake bottles/ })).toBeNull();
+  });
+});
+
+describe("FR-G1 prototype video post", () => {
+  const clip = (postMocks as unknown as { slideshowClip: { src: string; poster: string } })
+    .slideshowClip;
+  const show = (name: string) => {
+    showOptions();
+    const trigger = screen.getByRole("combobox", { name: /Show/ });
+    if (trigger instanceof HTMLSelectElement) {
+      const option = Array.from(trigger.options).find((o) => o.text === name)!;
+      fireEvent.change(trigger, { target: { value: option.value } });
+    } else fireEvent.click(screen.getByRole("option", { name }));
+  };
+
+  test("fr_g1_19_the_fixture_clip_is_the_shared_slideshow", () => {
+    expect(clip).toEqual({
+      src: "/mock/assets/ramen-slideshow.mp4",
+      poster: "/mock/assets/tonkotsu-ramen.jpg",
+    });
+  });
+
+  test("fr_g1_19_show_a_video_post_plays_the_clip_in_a_single_variant_card", () => {
+    mount();
+    expect(showOptions()).toContain("A video post");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    show("A video post");
+    const card = document.querySelector("article")!;
+    const video = card.querySelector("video");
+    expect(video).not.toBeNull();
+    expect(video).toHaveAttribute("src", clip.src);
+    expect(video).toHaveAttribute("poster", clip.poster);
+    expect(card.querySelectorAll("figure")).toHaveLength(1);
+    expect(within(card).queryByRole("tablist", { name: "Platform" })).toBeNull();
+    expect(card.querySelector(`img[src="${clip.src}"]`)).toBeNull();
+    // The queue item's thumbnail is the poster (the card itself shows no img).
+    const imgs = Array.from(document.querySelectorAll("img")).map((i) => i.getAttribute("src"));
+    expect(imgs).toContain(clip.poster);
+  });
+
+  test("fr_g1_19_the_other_options_still_render_a_photo_card", () => {
+    mount();
+    expect(post().querySelector("video")).toBeNull();
+    expect(within(post()).getByRole("img", { name: /tonkotsu ramen/ })).toBeInTheDocument();
   });
 });
