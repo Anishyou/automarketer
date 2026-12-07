@@ -219,6 +219,7 @@ def spec_for(
     colours: list[str],
     on_image: bool = True,
     focal: tuple[float | None, float | None] = (None, None),
+    brand_bar: bool = True,
 ) -> Any:
     return pg().overlay_spec(
         brand_profile(colours),
@@ -226,6 +227,7 @@ def spec_for(
         "instagram_feed",
         base_asset(focal_x=focal[0], focal_y=focal[1]),
         b"image bytes",
+        brand_bar=brand_bar,
     )
 
 
@@ -307,6 +309,17 @@ class TestFR_E4:
             None,
         )
         assert spec_for("Sale ends Friday", [], on_image=False) is None
+
+    @pytest.mark.parametrize("colours", [[COLOUR, "#FF0000"], []])
+    def test_fr_e4_brand_bar_off_never_uses_the_colour(self, colours: list[str]) -> None:
+        caption = spec_for("Sale ends Friday", colours, brand_bar=False)
+        assert (caption.template, caption.headline, caption.colour) == (
+            "caption",
+            "Sale ends Friday",
+            None,
+        )
+        assert spec_for("Sale ends Friday", colours, on_image=False, brand_bar=False) is None
+        assert spec_for("Café", colours, brand_bar=False) is None
 
     def test_fr_e4_4_the_spec_carries_the_placement_image_and_the_focal_point(self) -> None:
         spec = spec_for("Sale", [COLOUR], focal=(0.2, 0.5))

@@ -219,11 +219,18 @@ def plan_visual(
 
 
 def overlay_spec(
-    profile: BrandProfile, copy: PostCopy, placement: Placement, base: Asset, image: bytes
+    profile: BrandProfile,
+    copy: PostCopy,
+    placement: Placement,
+    base: Asset,
+    image: bytes,
+    *,
+    brand_bar: bool,
 ) -> OverlaySpec | None:
-    """FR-E4: the brand's first colour as a band (holding the hook when the copy asks for it and
-    the bundled face can draw it), else the hook as a caption, else no overlay."""
-    colour = profile.colours.value[0] if profile.colours.value else None
+    """FR-E4: with the brand's `brand_bar` on, its first colour as a band (holding the hook when
+    the copy asks for it and the bundled face can draw it), else the hook as a caption, else no
+    overlay."""
+    colour = profile.colours.value[0] if brand_bar and profile.colours.value else None
     hook = copy.hook.strip()
     drawable = hook and len(hook) <= overlay.HEADLINE_MAX and overlay.can_render(hook)
     headline = hook if copy.hook_on_image and drawable else None
@@ -560,12 +567,13 @@ async def _overlay(
     copy: PostCopy,
     placement: Placement,
     base: Asset,
+    brand_bar: bool,
 ) -> Asset | None:
     """FR-E4: the stored composite of `base`, or None for no overlay, a base that can't be
     overlaid (logged) or a base deleted meanwhile. A missing base object fails the job."""
     image = await storage.get(asset_key(base.workspace_id, base.brand_id, base.id, base.ext))
     try:
-        spec = overlay_spec(profile, copy, placement, base, image)
+        spec = overlay_spec(profile, copy, placement, base, image, brand_bar=brand_bar)
     except ValueError:  # pydantic's ValidationError too
         log.warning("overlay_skipped", code="invalid_overlay")
         return None
@@ -753,7 +761,9 @@ async def draft(
     composite = None
     if asset is not None and platform in OVERLAY_PLACEMENTS and not as_video:
         placement = OVERLAY_PLACEMENTS[platform]
-        composite = await _overlay(engine, storage, profile, copy, placement, asset)
+        composite = await _overlay(
+            engine, storage, profile, copy, placement, asset, brand.brand_bar
+        )
         asset = composite or asset
 
     link = brand.website_url if rule.link else None

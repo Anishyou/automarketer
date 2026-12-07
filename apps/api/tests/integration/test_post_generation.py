@@ -996,9 +996,14 @@ def before_check(monkeypatch: pytest.MonkeyPatch, action: Any) -> list[int]:
     return fired
 
 
+async def brand_bar_on(env: Env) -> None:
+    await sql(env.c.engine, "UPDATE brands SET brand_bar = true WHERE id = :i", i=env.brand_id)
+
+
 class TestFR_E4:
     async def test_fr_e4_1_owner_photo_gets_a_branded_composite(self, env: Env, rig: Rig) -> None:
         await env.ready()
+        await brand_bar_on(env)
         photo, data = await owner_photo(env, rig)
         await go(env, rig, await add_slot(env))
         v, comp, out = await composite(env, rig)
@@ -1023,6 +1028,7 @@ class TestFR_E4:
 
     async def test_fr_e4_1_the_base_focal_point_steers_the_crop(self, env: Env, rig: Rig) -> None:
         await env.ready()
+        await brand_bar_on(env)
         focal = (0.2, 0.5)
         _, data = await owner_photo(env, rig, focal=focal)
         await go(env, rig, await add_slot(env))
@@ -1095,6 +1101,7 @@ class TestFR_E4:
         self, env: Env, committed: Committed, tmp_path: Path
     ) -> None:
         await env.ready()
+        await brand_bar_on(env)
         rig = hook_off_rig(committed, tmp_path)
         _, data = await owner_photo(env, rig)
         await go(env, rig, await add_slot(env))
@@ -1133,6 +1140,37 @@ class TestFR_E4:
         rig = hook_off_rig(committed, tmp_path)
         photo, _ = await owner_photo(env, rig)
         await go(env, rig, await add_slot(env))
+        (v,) = await variants(env)
+        assert v["asset_id"] == photo
+        assert await overlays(env) == []
+
+    async def test_fr_e4_brand_bar_is_off_by_default_so_a_colour_gives_no_band(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await env.ready()
+        (brand,) = await rows(
+            env.c.engine, "SELECT brand_bar FROM brands WHERE id = :i", i=env.brand_id
+        )
+        assert brand["brand_bar"] is False
+        _, data = await owner_photo(env, rig)
+        await go(env, rig, await add_slot(env))
+        _, _, out = await composite(env, rig)
+        got = decode(out)
+        want = expected(data, template="caption", colour=None)
+        assert worst_margin(got, want) <= 6
+        assert mean_diff(got, want) <= 4
+        for y in (1275, BOTTOM - THIN_BAR - 10):
+            assert not near(got.getpixel((79, y)), rgb(BAND), 12), y
+        assert count_near(got, rgb(BAND), 12, (68, 68, 1012, 1282)) == 0
+
+    async def test_fr_e4_brand_bar_off_and_no_headline_keeps_the_plain_photo(
+        self, env: Env, committed: Committed, tmp_path: Path
+    ) -> None:
+        await env.ready()
+        rig = hook_off_rig(committed, tmp_path)
+        photo, _ = await owner_photo(env, rig)
+        await go(env, rig, await add_slot(env))
+        step_exists()
         (v,) = await variants(env)
         assert v["asset_id"] == photo
         assert await overlays(env) == []
