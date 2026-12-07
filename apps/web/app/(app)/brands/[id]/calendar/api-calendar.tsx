@@ -12,6 +12,7 @@ import type { components } from "@/lib/api/schema";
 import { NEXT_4_WEEKS, toSlot, useBrandHeader } from "@/lib/api/strategy";
 
 type Out = components["schemas"]["CalendarOut"];
+type SlotOut = components["schemas"]["SlotOut"];
 type Written = components["schemas"]["WritePostsOut"];
 type Range = { from: string; to: string };
 
@@ -50,6 +51,25 @@ function writtenToast({ queued, over_limit }: Written) {
   return { title: "All planned posts are written or being written", description: IN_REVIEW };
 }
 
+// FR-D4: the one toast for a move the API refused, by status and code.
+function moveError(status: number, code: string | undefined) {
+  const [title, description] =
+    status === 409 && code === "slot_has_post"
+      ? ["This post is written or being written", "Change its time in Review."]
+      : status === 409 && code === "slot_too_close"
+        ? ["Too close to another post", "Posts on one platform need at least 2 hours between them."]
+        : status === 409 && code === "slot_started"
+          ? ["This post's time has passed", "Only upcoming posts can move."]
+          : status === 422
+            ? ["Pick a later day", "Posts can move to a day from now to a year ahead."]
+            : status === 404
+              ? ["This post isn't on the calendar any more", "We loaded the calendar again."]
+              : status === 403
+                ? ["You can't move posts for this brand", "Ask someone who can edit it."]
+                : ["Couldn't move the post", "Check your connection and try again."];
+  return { variant: "error" as const, title, description };
+}
+
 const COULD_NOT_SWITCH = {
   variant: "error" as const,
   title: "Couldn't change automatic writing",
@@ -58,8 +78,10 @@ const COULD_NOT_SWITCH = {
 
 // The calendar on the API (FR-D4, FR-H7): the planned slots as text cards (written posts appear
 // in Review, not on the cards), in the brand's zone from GET …/calendar, and generation followed
-// through its job. No slot API exists, so nothing moves. Write posts queues the posts for every
-// open slot; the Switch row is the workspace's auto_write (FR-E1) for the first membership.
+// through its job. A future slot without a post moves by drag or the Sheet (PATCH
+// /v1/calendar-slots/{id}): the card moves at once and goes back if the API refuses. Write posts
+// queues the posts for every open slot; the Switch row is the workspace's auto_write (FR-E1) for
+// the first membership.
 export function ApiCalendar({ brandId }: { brandId: string }) {
   const router = useRouter();
   const { show: toast } = useToast();
@@ -242,6 +264,68 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
     }
   };
 
+  // Per slot: the latest move's number, the moves in flight and the last starts_at the API
+  // confirmed, so only the latest answer acts and a refused move goes back there.
+  const moves = React.useRef(
+    new Map<string, { latest: number; inFlight: number; confirmed: string }>(),
+  );
+  const calendarKey = ["calendar", brandId];
+  const writeSlot = (id: string, change: (s: SlotOut) => SlotOut | null) =>
+    queryClient.setQueriesData<Out>({ queryKey: calendarKey }, (out) =>
+      out?.slots.some((s) => s.id === id)
+        ? {
+            ...out,
+            slots: out.slots.flatMap((s) => (s.id === id ? (change(s) ?? []) : [s])),
+          }
+        : out,
+    );
+  const moveSlot = async (id: string, at: string): Promise<boolean> => {
+    let m = moves.current.get(id);
+    if (!m) moves.current.set(id, (m = { latest: 0, inFlight: 0, confirmed: "" }));
+    if (m.inFlight === 0) {
+      const cached = queryClient
+        .getQueriesData<Out>({ queryKey: calendarKey })
+        .flatMap(([, out]) => out?.slots ?? [])
+        .find((s) => s.id === id);
+      m.confirmed = cached?.starts_at ?? at;
+    }
+    const n = ++m.latest;
+    m.inFlight += 1;
+    try {
+      // A refetch that read the old time must not land after the move.
+      await queryClient.cancelQueries({ queryKey: calendarKey });
+      writeSlot(id, (s) => ({ ...s, starts_at: at }));
+      let status = 0;
+      let code: string | undefined;
+      try {
+        const { data, error, response } = await api.PATCH("/v1/calendar-slots/{calendar_slot_id}", {
+          params: { path: { calendar_slot_id: id } },
+          // regenerate_idea defaults to false; the generated type marks defaults as required.
+          body: { starts_at: at } as components["schemas"]["SlotEditIn"],
+        });
+        if (data) {
+          m.confirmed = data.slot.starts_at;
+          if (n !== m.latest) return false; // a newer move of this slot decides
+          await queryClient.cancelQueries({ queryKey: calendarKey });
+          writeSlot(id, () => data.slot);
+          return true;
+        }
+        status = response.status;
+        code = new ApiError(status, error).code;
+      } catch {}
+      if (n !== m.latest) return false;
+      const back = m.confirmed;
+      writeSlot(id, (s) => (status === 404 ? null : { ...s, starts_at: back }));
+      toast(moveError(status, code));
+      return false;
+    } finally {
+      m.inFlight -= 1;
+      // A refetch while any slot's move is in flight could read that slot's old time.
+      if ([...moves.current.values()].every((x) => x.inFlight === 0))
+        void queryClient.invalidateQueries({ queryKey: calendarKey });
+    }
+  };
+
   const items = (out: Out | undefined): CalendarItem[] =>
     (out?.slots ?? []).map((s) => ({ kind: "slot", id: s.id, ...toSlot(s, brandId) }));
   const progress = job.data?.progress ?? 0;
@@ -279,6 +363,8 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
       }
       onGenerate={generate}
       onWritePosts={writePosts}
+      onMove={moveSlot}
+      canMove={member?.role === "owner" || member?.role === "admin" || member?.role === "editor"}
       writing={writing}
       autoWrite={
         member && workspace.data

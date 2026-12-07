@@ -461,11 +461,34 @@ provider and viewport once.
   too far ahead) shows Banner danger "Couldn't load the calendar" / "Check your connection and try
   again." with "Try again". Cards are text cards: the time and platform icon over the idea as
   plain text in place of the photo, the pillar, no status Badge; named "{EEE d MMM, HH:mm},
-  {platform}, {pillar}". The Sheet shows the idea, "{pillar}, {format}", "Why now: …", When (with
-  the zone, "Mon 26 Oct, 18:00 London time") and Where; no Open post, Review or failed-post state.
-  Moving is not available yet: cards don't drag, the hint reads "Open a post to see its idea.
-  Moving posts isn't available yet.", and the Sheet's date field and "Move post" are disabled with
-  the Tooltip "Moving posts isn't available yet". "Generate the next 4 weeks" follows its job:
+  {platform}, {pillar}". The Sheet shows the idea, "{pillar}, {format}", "Why now: …" (hidden when
+  the slot's why now is empty, as for a slot the user added), When (with the zone, "Mon 26 Oct,
+  18:00 London time") and Where; no Open post, Review or failed-post state.
+  Moving works as in the prototype: the hint reads "Drag a post to another day to move it, or open
+  it to see more." ("Open a post to see it or move it." below `lg`), and a future slot without a
+  post drags to another day or moves with the Sheet's "Move to another day" and "Move post"
+  (`PATCH /v1/calendar-slots/{id}`), keeping its brand-zone time. A viewer's cards don't drag and
+  the date field and "Move post" are disabled with the Tooltip "Ask someone who can edit it.";
+  while a calendar generation runs slots are blocked the same way with "Wait until the calendar is
+  planned". A day is a target only when the slot's time on it is after now and at most 366 days
+  ahead: other days don't highlight, a drop there does nothing, "Move post" stays disabled, and the
+  date field's `max` is that last day. A slot that is locked shows, where the move form would be,
+  "This post is written." with a secondary Button link "Change its time in Review" (`/review`) for
+  a slot with a post, or "This time has passed." for a past one; their cards don't drag and their
+  names end with ", post written" or ", time passed". The card moves at once and the toast shows
+  only after the API answers: "Post moved" / "It's now planned for {EEE d MMM, HH:mm}." with Undo
+  (a prototype post keeps "Post moved" / "It now goes out {EEE d MMM, HH:mm}."); Undo sends the old
+  time and shows no toast unless it is refused. A refused move puts the card back (a 404 removes it) and shows
+  one error toast: 409 `slot_has_post` "This post is written or being written" / "Change its time
+  in Review."; 409 `slot_too_close` "Too close to another post" / "Posts on one platform need at
+  least 2 hours between them."; 409 `slot_started` "This post's time has passed" / "Only upcoming
+  posts can move."; 422 "Pick a later day" / "Posts can move to a day from now to a year ahead.";
+  404 "This post isn't on the calendar any more" / "We loaded the calendar again."; 403 "You can't
+  move posts for this brand" / "Ask someone who can edit it."; anything else "Couldn't move the
+  post" / "Check your connection and try again.". When two moves of one slot overlap, only the
+  latest one's answer shows a toast, and the calendar is read again once none is in flight. After a
+  move, an Undo or a refusal, focus goes to the slot's card on its day, or to the period heading
+  when the card is gone. "Generate the next 4 weeks" follows its job:
   "Planning the next 4 weeks" with "{n} %" (a status region) and a Progress "Planning posts"
   (cards from tomorrow on are Skeletons; when the button that started it is gone, focus moves to
   the progress), then toasts "Next 4 weeks planned" / "{n} posts planned. Nothing is posted until
@@ -519,7 +542,8 @@ provider and viewport once.
   version." (the post is loaded again), 404 "This post was deleted" (it leaves the list), 403 "You
   can't change posts in this workspace", else "Couldn't approve the post" (or undo, reject, save) /
   "Check your connection and try again."; Undo after the window toasts "This can no longer be
-  undone.".
+  undone.". A post whose slot has an empty why now (a slot the user added) has no "Why this slot"
+  row: it is hidden.
 
 
 ### Regions
@@ -819,7 +843,7 @@ Steps:
   it." (12 for Fresh Start), "Times in London time.", `CalendarPreview`: per week an `h2` "Week of
   26 Oct" and "4 posts", then rows with a 56 px date block (48 on a phone: "Tue", "27"), the idea
   (body 500), the time (right on desktop, under the idea on a phone), platform, format, a pillar
-  Badge and "Why now: …"; a hairline between weeks. "Go to calendar" →
+  Badge and "Why now: …" (hidden when a slot's why now is empty); a hairline between weeks. "Go to calendar" →
   `/prototype/brands/nori-kitchen/calendar` (website path) or `/prototype/brands/fresh-start/calendar`.
 
 ### Brand list (`/prototype/brands`)

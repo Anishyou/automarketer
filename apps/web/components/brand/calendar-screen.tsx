@@ -70,7 +70,7 @@ function shift(view: CalendarView, anchor: string, by: number) {
 
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const chip = "rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-semibold";
-const MOVE_UNAVAILABLE = "Moving posts isn't available yet";
+const AHEAD = 366 * DAY; // the latest a post may move to, as the API allows
 // The workspace's automatic post writing (FR-E1): the Switch row's value and its change.
 export type CalendarAutoWrite = {
   on: boolean;
@@ -81,7 +81,9 @@ const platformsOf = (item: CalendarItem) =>
   item.kind === "post" ? item.platforms : [item.platform];
 
 // The brand calendar (FR-D4, FR-H7). Items, loading and generation come in as props; without
-// `onMove` nothing can be moved. `onRange` hears the grid's days as [from, to) on every change.
+// `onMove` nothing can be moved. An `onMove` that returns a promise shows "Post moved" only once
+// it resolves true (its own toasts tell a failure). `canMove` false keeps everything in place.
+// `onRange` hears the grid's days as [from, to) on every change.
 // `onWritePosts` and `autoWrite` are the real app's Write posts button and Switch row (the
 // prototype passes neither). `children` is the prototype's Prototype states pill.
 export function CalendarScreen({
@@ -102,6 +104,7 @@ export function CalendarScreen({
   writing = false,
   autoWrite,
   onMove,
+  canMove = true,
   failedId = null,
   retrying = false,
   onRetryPost,
@@ -123,7 +126,8 @@ export function CalendarScreen({
   onWritePosts?: () => void;
   writing?: boolean; // a Write posts request is running
   autoWrite?: CalendarAutoWrite;
-  onMove?: (id: string, at: string) => void;
+  onMove?: (id: string, at: string) => void | Promise<boolean>;
+  canMove?: boolean; // false: the viewer may not move anything
   failedId?: string | null; // a post that couldn't be written
   retrying?: boolean;
   onRetryPost?: (item: CalendarItem) => void;
@@ -183,27 +187,99 @@ export function CalendarScreen({
   const to = addDays(days[days.length - 1], 1);
   React.useEffect(() => onRange?.(from, to), [from, to, onRange]);
 
+  const nowMs = Date.parse(now);
+  const lastDay = dayOf(new Date(nowMs + AHEAD).toISOString());
+  // A slot with a post moves with its post, in Review; a slot whose time has passed stays.
+  const locked = (p: CalendarItem) =>
+    p.kind !== "slot" ? null : p.postId ? "written" : Date.parse(p.at) <= nowMs ? "passed" : null;
   const movable = (p: CalendarItem) =>
-    Boolean(onMove) && p.kind === "post" && p.status !== "published" && p.id !== failedId;
+    Boolean(onMove) &&
+    (p.kind === "post" ? p.status !== "published" && p.id !== failedId : !locked(p));
+  const blocked = (p: CalendarItem) =>
+    !canMove
+      ? "Ask someone who can edit it."
+      : p.kind === "slot" && generating
+        ? "Wait until the calendar is planned"
+        : undefined;
+  const draggable = (p: CalendarItem) => movable(p) && !blocked(p);
+  // The instant on `day` at the item's brand-zone time, while it is from now to a year ahead.
+  const targetAt = (p: CalendarItem, day: string) => {
+    if (day === dayOf(p.at)) return null;
+    const at = fromZonedTime(`${day}T${when(p.at, "HH:mm")}:00`, tz);
+    const ms = at.getTime();
+    return ms > nowMs && ms - nowMs <= AHEAD ? at.toISOString() : null;
+  };
+
+  // After a move, an Undo or a rollback, focus follows the card to its day, the period heading
+  // when it is gone. The items may arrive a render after the answer, so focus follows the card
+  // until the user clicks or types, or puts focus somewhere else than the body (the card
+  // remounting on its day drops it there).
+  const focusAfter = React.useRef<{ id: string; fresh: boolean } | null>(null);
+  const [focusTick, setFocusTick] = React.useState(0);
+  const cardRefs = React.useRef(new Map<string, HTMLButtonElement>());
+  const headingRef = React.useRef<HTMLHeadingElement>(null);
+  React.useEffect(() => {
+    const f = focusAfter.current;
+    if (!f) return;
+    const el = cardRefs.current.get(f.id);
+    const active = document.activeElement;
+    if (el && active === el) return;
+    if (!f.fresh && active && active !== document.body) {
+      focusAfter.current = null; // the user went on
+      return;
+    }
+    f.fresh = false;
+    if (el) el.focus();
+    else if (!items.some((p) => p.id === f.id)) {
+      headingRef.current?.focus();
+      focusAfter.current = null;
+    }
+  }, [focusTick, items]);
+  React.useEffect(() => {
+    const done = () => (focusAfter.current = null);
+    document.addEventListener("pointerdown", done, true);
+    document.addEventListener("keydown", done, true);
+    return () => {
+      document.removeEventListener("pointerdown", done, true);
+      document.removeEventListener("keydown", done, true);
+    };
+  }, []);
+  const sent = (id: string, result: void | Promise<boolean>, then?: () => void) => {
+    const follow = () => {
+      focusAfter.current = { id, fresh: true };
+      setFocusTick((n) => n + 1);
+    };
+    if (!(result instanceof Promise)) {
+      then?.();
+      return follow();
+    }
+    void result.then((ok) => {
+      if (ok) then?.();
+      follow();
+    });
+  };
+
   const moveTo = (id: string, day: string) => {
     const p = items.find((x) => x.id === id);
-    if (!p || !movable(p) || day < today || day === dayOf(p.at)) return;
+    const at = p && draggable(p) ? targetAt(p, day) : null;
+    if (!p || !at) return;
     const was = p.at;
-    const at = fromZonedTime(`${day}T${when(was, "HH:mm")}:00`, tz).toISOString();
-    onMove!(id, at);
     setMoveDay(day);
-    toast({
-      title: "Post moved",
-      description: `It now goes out ${when(at)}.`,
-      action: {
-        label: "Undo",
-        altText: "Undo",
-        onClick: () => {
-          onMove!(id, was);
-          setMoveDay(dayOf(was));
+    sent(id, onMove!(id, at), () =>
+      toast({
+        title: "Post moved",
+        description:
+          p.kind === "slot" ? `It's now planned for ${when(at)}.` : `It now goes out ${when(at)}.`,
+        action: {
+          label: "Undo",
+          altText: "Undo",
+          onClick: () => {
+            setMoveDay(dayOf(was));
+            sent(id, onMove!(id, was));
+          },
         },
-      },
-    });
+      }),
+    );
   };
 
   const open = (p: CalendarItem) => {
@@ -222,7 +298,8 @@ export function CalendarScreen({
 
   const drop = (k: string) => ({
     onDragOver: (e: React.DragEvent) => {
-      if (!dragId || k < today) return;
+      const p = items.find((x) => x.id === dragId);
+      if (!p || !targetAt(p, k)) return;
       e.preventDefault();
       setOver(k);
     },
@@ -250,6 +327,7 @@ export function CalendarScreen({
       .join(" and ");
     const status =
       p.kind === "slot" ? null : failed ? "Couldn't write this post" : statusLabel[p.status];
+    const lock = locked(p);
     const time = (
       <span
         className={cn(
@@ -278,10 +356,14 @@ export function CalendarScreen({
     return (
       <button
         key={p.id}
+        ref={(el) => {
+          if (el) cardRefs.current.set(p.id, el);
+          else cardRefs.current.delete(p.id);
+        }}
         type="button"
-        draggable={movable(p)}
+        draggable={draggable(p)}
         onDragStart={(e) => {
-          if (!movable(p)) return;
+          if (!draggable(p)) return;
           e.dataTransfer?.setData("text/plain", p.id);
           if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
           setDragId(p.id);
@@ -291,10 +373,18 @@ export function CalendarScreen({
           setOver(null);
         }}
         onClick={() => open(p)}
-        aria-label={[when(p.at), where, status, p.pillar].filter(Boolean).join(", ")}
+        aria-label={[
+          when(p.at),
+          where,
+          status,
+          p.pillar,
+          lock && (lock === "written" ? "post written" : "time passed"),
+        ]
+          .filter(Boolean)
+          .join(", ")}
         className={cn(
           "flex w-full min-w-0 flex-col gap-1.5 rounded-lg text-left transition-opacity",
-          movable(p) && "cursor-grab active:cursor-grabbing",
+          draggable(p) && "cursor-grab active:cursor-grabbing",
           dragId === p.id && "opacity-40",
         )}
       >
@@ -505,7 +595,12 @@ export function CalendarScreen({
               >
                 <ChevronLeft aria-hidden />
               </Button>
-              <h2 className="min-w-36 text-center text-headline tabular-nums" aria-live="polite">
+              <h2
+                ref={headingRef}
+                tabIndex={-1}
+                className="min-w-36 text-center text-headline tabular-nums focus:outline-none"
+                aria-live="polite"
+              >
                 {period}
               </h2>
               <Button
@@ -539,7 +634,7 @@ export function CalendarScreen({
                 <span className="lg:hidden">Open a post to see it or move it.</span>
               </>
             ) : (
-              `Open a post to see its idea. ${MOVE_UNAVAILABLE}.`
+              "Open a post to see its idea."
             )}
           </p>
 
@@ -670,7 +765,9 @@ export function CalendarScreen({
                       <span className="text-caption text-muted-foreground">
                         {`${sheetItem.pillar}, ${sheetItem.format.toLowerCase()}`}
                       </span>
-                      <p className="text-body text-pretty break-words">{`Why now: ${sheetItem.whyNow}`}</p>
+                      {sheetItem.whyNow && (
+                        <p className="text-body text-pretty break-words">{`Why now: ${sheetItem.whyNow}`}</p>
+                      )}
                     </>
                   )}
                   <dl className="grid gap-2">
@@ -698,42 +795,59 @@ export function CalendarScreen({
                       </dd>
                     </div>
                   </dl>
-                  {(movable(sheetItem) || !onMove) && (
-                    <form
-                      className="flex flex-col gap-2"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        // Close first: the modal sheet would block the toast's Undo.
-                        setSheetOpen(false);
-                        moveTo(sheetItem.id, moveDay);
-                      }}
-                    >
-                      <Label htmlFor="move-day">Move to another day</Label>
-                      <div className="flex gap-2">
-                        <Input
-                          id="move-day"
-                          type="date"
-                          min={today}
-                          value={moveDay}
-                          disabled={!onMove}
-                          onChange={(e) => setMoveDay(e.target.value)}
-                        />
-                        <DisabledReason reason={onMove ? undefined : MOVE_UNAVAILABLE}>
-                          <Button
-                            type="submit"
-                            variant="secondary"
-                            disabled={
-                              !onMove ||
-                              !moveDay ||
-                              moveDay < today ||
-                              moveDay === dayOf(sheetItem.at)
-                            }
-                          >
-                            Move post
-                          </Button>
-                        </DisabledReason>
-                      </div>
-                    </form>
+                  {locked(sheetItem) === "written" ? (
+                    <div className="flex flex-col items-start gap-2">
+                      <p className="text-body text-muted-foreground">This post is written.</p>
+                      <Button variant="secondary" asChild>
+                        <Link href={`${basePath}/review`}>Change its time in Review</Link>
+                      </Button>
+                    </div>
+                  ) : locked(sheetItem) === "passed" ? (
+                    <p className="text-body text-muted-foreground">This time has passed.</p>
+                  ) : (
+                    movable(sheetItem) && (
+                      <form
+                        className="flex flex-col gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          // Close first: the modal sheet would block the toast's Undo.
+                          setSheetOpen(false);
+                          moveTo(sheetItem.id, moveDay);
+                        }}
+                      >
+                        {/* The field comes after the Label, so peer-disabled can't dim it. */}
+                        <Label
+                          htmlFor="move-day"
+                          className={cn(blocked(sheetItem) && "opacity-50")}
+                        >
+                          Move to another day
+                        </Label>
+                        <div className="flex gap-2">
+                          <Input
+                            id="move-day"
+                            type="date"
+                            min={today}
+                            max={lastDay}
+                            value={moveDay}
+                            disabled={Boolean(blocked(sheetItem))}
+                            onChange={(e) => setMoveDay(e.target.value)}
+                          />
+                          <DisabledReason reason={blocked(sheetItem)}>
+                            <Button
+                              type="submit"
+                              variant="secondary"
+                              disabled={
+                                Boolean(blocked(sheetItem)) ||
+                                !moveDay ||
+                                !targetAt(sheetItem, moveDay)
+                              }
+                            >
+                              Move post
+                            </Button>
+                          </DisabledReason>
+                        </div>
+                      </form>
+                    )
                   )}
                   {sheetItem.kind === "post" && (
                     <div className="flex flex-wrap gap-2">

@@ -16,6 +16,7 @@ from app.workers.handlers import (
     publish,
     publish_notice,
     review_check,
+    slot_idea,
     strategy_pillars,
     video_render,
 )
@@ -29,6 +30,7 @@ HANDLERS: dict[str, Handler] = {
     "manual_profile": manual_profile.run,
     "strategy_pillars": strategy_pillars.run,
     "calendar_generation": calendar_generation.run,
+    "slot_idea": slot_idea.run,
     "post_generation": post_generation.run,
     "review_check": review_check.run,
     "post_regeneration": post_regeneration.run,

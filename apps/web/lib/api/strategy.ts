@@ -86,6 +86,7 @@ export const toSlot = (s: SlotOut, brandId: string): CalendarSlot => ({
   format: FORMATS[s.format],
   idea: s.idea,
   whyNow: s.why_now,
+  postId: s.post_id,
 });
 
 // A brand's strategy as a form (FR-M1): loads it, holds the edits, suggests pillars once per visit

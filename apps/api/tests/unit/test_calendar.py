@@ -240,3 +240,52 @@ class TestFR_H7:
         model.model_validate({})
         model.model_validate({"timezone": "Europe/Berlin", "country": "DE", "region": "BY"})
         model.model_validate({"country": None})
+
+
+class TestFR_D4:
+    def _prompt(self, pillar: str, **kw: Any) -> dict[str, Any]:
+        brands = importlib.import_module("app.domain.brands")
+        profile = brands.BrandProfile.model_validate(json.loads(fake_mod().CANNED["BrandProfile"]))
+        guides = importlib.import_module("app.services.strategy.verticals")
+        slot = cal().PlannedSlot(
+            platform="instagram",
+            day=date(2027, 1, 12),
+            time="18:00",
+            starts_at=utc(2027, 1, 12, 18),
+            pillar=pillar,
+            format="image",
+            holiday=None,
+            season="winter",
+        )
+        f = default_fields()
+        prompt = cal().build_calendar_prompt(
+            profile, guides.guide_for("restaurant"), f, [slot], **kw
+        )
+        data, _ = json.JSONDecoder().raw_decode(prompt[prompt.index("{") :])
+        out: dict[str, Any] = data
+        return out
+
+    def test_fr_d4_9b_the_prompt_has_no_previous_idea_by_default(self) -> None:
+        pillar = canned_pillars()[0]
+        data = self._prompt(pillar.name)
+        assert "previous_idea" not in data
+        assert data["slots"][0]["angles"] == pillar.angles
+
+    def test_fr_d4_9b_the_previous_idea_is_a_top_level_key(self) -> None:
+        pillar = canned_pillars()[0].name
+        data = self._prompt(pillar, previous_idea="Last idea")
+        assert data["previous_idea"] == "Last idea"
+        assert len(data["slots"]) == 1
+        assert {k for k in self._prompt(pillar)} | {"previous_idea"} == set(data)
+
+    def test_fr_d4_9b_previous_idea_is_keyword_only_and_defaults_to_none(self) -> None:
+        import inspect
+
+        param = inspect.signature(cal().build_calendar_prompt).parameters["previous_idea"]
+        assert param.kind is inspect.Parameter.KEYWORD_ONLY
+        assert param.default is None
+
+    def test_fr_d4_9b_a_pillar_that_left_the_strategy_builds_with_no_angles(self) -> None:
+        data = self._prompt("A pillar nobody saved")
+        assert data["slots"][0]["pillar"] == "A pillar nobody saved"
+        assert data["slots"][0]["angles"] == []

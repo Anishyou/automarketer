@@ -177,15 +177,15 @@ describe("FR-D4 real calendar", () => {
     await waitFor(() => expect(gets()).toContain("?from=2026-10-26&to=2026-12-07"), SLOW);
   });
 
-  test("ac7_opening_a_card_shows_the_text_sheet_and_moving_is_disabled", async () => {
+  test("ac7_opening_a_card_shows_the_text_sheet_with_a_live_move_form", async () => {
     pin("2026-10-20T12:00:00Z");
     withSlots("Europe/London", [
-      slot("a", "2026-10-26T18:00:00Z"),
-      slot("b", "2026-10-28T18:00:00Z"),
+      slot("a", "2026-10-26T18:00:00Z", { post_id: null }),
+      slot("b", "2026-10-28T18:00:00Z", { post_id: null }),
     ]);
     await mount();
     const a = await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
-    expect(a).toHaveAttribute("draggable", "false");
+    await waitFor(() => expect(a).toHaveAttribute("draggable", "true"), SLOW);
     fireEvent.click(a);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Mon 26 Oct, 18:00")).toBeVisible();
@@ -195,33 +195,13 @@ describe("FR-D4 real calendar", () => {
     expect(within(dialog).getByText("When")).toBeVisible();
     expect(within(dialog).getByText("Where")).toBeVisible();
     expect(within(dialog).queryByText("Open post")).toBeNull();
-    const move = within(dialog).getByRole("button", { name: "Move post" });
-    expect(move).toBeDisabled();
-    expect(within(dialog).getByLabelText("Move to another day")).toBeDisabled();
-    move.parentElement!.focus();
-    expect((await screen.findAllByText("Moving posts isn't available yet")).length).toBeGreaterThan(
-      0,
-    );
-    expect(
-      screen.getByText("Open a post to see its idea. Moving posts isn't available yet."),
-    ).toBeInTheDocument();
-  });
-
-  test("ac7_a_drop_on_another_day_sends_nothing_and_moves_nothing", async () => {
-    pin("2026-10-20T12:00:00Z");
-    withSlots("Europe/London", [slot("a", "2026-10-26T18:00:00Z")]);
-    await mount();
-    const a = await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
-    const day = (k: string) => document.querySelector(`time[datetime="${k}"]`)!.closest("li")!;
-    expect(day("2026-10-26")).toContainElement(a);
-    const before = calls.length;
-    const dataTransfer = { setData: () => {}, getData: () => "a", effectAllowed: "" };
-    fireEvent.dragStart(a, { dataTransfer });
-    fireEvent.dragOver(day("2026-10-28"), { dataTransfer });
-    fireEvent.drop(day("2026-10-28"), { dataTransfer });
-    await new Promise((r) => setTimeout(r, 100));
-    expect(calls.length).toBe(before);
-    expect(day("2026-10-26")).toContainElement(a);
+    const day = within(dialog).getByLabelText("Move to another day");
+    expect(day).toBeEnabled();
+    expect(day).toHaveAttribute("min", "2026-10-20");
+    // The brand-zone date of now + 366 days (London is still on summer time on 21 Oct 2027).
+    expect(day).toHaveAttribute("max", "2027-10-21");
+    expect(within(dialog).getByRole("button", { name: "Move post" })).toBeDisabled(); // same day
+    expect(document.body.textContent).not.toContain("Moving posts isn't available yet");
   });
 
   test("ac8_generate_follows_the_job_and_refetches_on_success", async () => {
@@ -687,5 +667,415 @@ describe("FR-D4 auto-write switch", () => {
     await waitFor(() => expect(count(WS_GET)).toBeGreaterThan(0), SLOW);
     await new Promise((r) => setTimeout(r, 200));
     expect(screen.queryByRole("switch")).toBeNull();
+  });
+});
+
+describe("FR-D4 moving slots", () => {
+  type Json = Record<string, unknown>;
+  type Held = { call: Call; settle: (r: Response | Error) => void };
+  const SAT24 = "Sat 24 Oct, 18:00, Instagram, Menu hero";
+  const MON26 = "Mon 26 Oct, 18:00, Instagram, Menu hero";
+  const TUE27 = "Tue 27 Oct, 18:00, Instagram, Menu hero";
+  const WED28 = "Wed 28 Oct, 18:00, Instagram, Menu hero";
+  const apiSlot = (id: string, starts_at: string, extra: Json = {}): Json => ({
+    ...slot(id, starts_at),
+    cites: { kind: "season", label: "autumn" },
+    post_id: null,
+    ...extra,
+  });
+  let store: Json[];
+  let held: Held[];
+  let getsFail: boolean;
+  const toasts = () => document.querySelectorAll('[data-slot="toast"]');
+  const dayLi = (k: string) =>
+    document.querySelector(`time[datetime="${k}"]`)!.closest("li") as HTMLElement;
+  const cardOn = (k: string, name: string) =>
+    within(dayLi(k)).getByRole("button", { name }) as HTMLElement;
+  const setup = (slots: Json[], now = "2026-10-20T12:00:00Z", role = "owner") => {
+    pin(now);
+    store = slots;
+    held = [];
+    getsFail = false;
+    routes["GET /v1/brands/b1/calendar"] = () =>
+      getsFail ? json(500, err("internal")) : json(200, cal("Europe/London", store));
+    routes["GET /v1/me"] = () =>
+      json(200, {
+        ...ME,
+        memberships: [{ workspace_id: "w1", workspace_name: "Ada workspace", role }],
+      });
+    for (const id of ["a", "b", "p", "past"])
+      routes[`PATCH /v1/calendar-slots/${id}`] = (c) =>
+        new Promise<Response>((resolve, reject) =>
+          held.push({ call: c, settle: (r) => (r instanceof Error ? reject(r) : resolve(r)) }),
+        );
+  };
+  const startsAt = (h: Held) => (h.call.body as { starts_at: string }).starts_at;
+  // The answer a server would give: the slot at `at`, the stored one untouched.
+  const answer = (h: Held, id: string, at: string) =>
+    h.settle(
+      json(200, { slot: { ...store.find((s) => s.id === id)!, starts_at: at }, job_id: null }),
+    );
+  // A 200 that also moves the stored slot, so a later refetch agrees.
+  const accept = (h: Held, id = "a") => {
+    const at = new Date(startsAt(h)).toISOString();
+    store = store.map((s) => (s.id === id ? { ...s, starts_at: at } : s));
+    answer(h, id, at);
+  };
+  const transfer = (id: string) => ({ setData: () => {}, getData: () => id, effectAllowed: "" });
+  const drag = (from: HTMLElement, day: string, id = "a") => {
+    const dataTransfer = transfer(id);
+    fireEvent.dragStart(from, { dataTransfer });
+    fireEvent.dragOver(dayLi(day), { dataTransfer });
+    fireEvent.drop(dayLi(day), { dataTransfer });
+  };
+  const ready = async (name: string) => {
+    const el = await card(name);
+    await waitFor(() => expect(el).toHaveAttribute("draggable", "true"), SLOW);
+    return el;
+  };
+  const focusedOn = (k: string, name: string) =>
+    waitFor(() => expect(document.activeElement).toBe(cardOn(k, name)), SLOW);
+  const shown = async (title: string, description: string, variant?: string) => {
+    const el = (await screen.findByText(title, {}, SLOW)).closest('[data-slot="toast"]')!;
+    if (variant) expect(el).toHaveAttribute("data-variant", variant);
+    expect(within(el as HTMLElement).getByText(description)).toBeVisible();
+    expect(toasts().length).toBe(1);
+    return el as HTMLElement;
+  };
+  const closeSheet = async () => {
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), SLOW);
+  };
+  const reason = async (move: HTMLElement, text: string) => {
+    await waitFor(() => expect(move).toBeDisabled(), SLOW);
+    move.parentElement!.focus();
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+  };
+
+  test("ac14_a_drop_sends_one_patch_keeps_the_zone_time_and_shows_the_card_at_once", async () => {
+    // Sat 24 Oct is still summer time (18:00 = 17:00 UTC); Mon 26 Oct is not (18:00 = 18:00 UTC).
+    setup([apiSlot("a", "2026-10-24T17:00:00Z"), apiSlot("b", "2026-10-27T18:00:00Z")]);
+    await mount();
+    const a = await ready(SAT24);
+    expect(dayLi("2026-10-24")).toContainElement(a);
+    drag(a, "2026-10-26");
+    await waitFor(() => expect(held.length).toBe(1), SLOW);
+    expect(count("PATCH /v1/calendar-slots/a")).toBe(1);
+    const body = held[0].call.body as Json;
+    expect(Object.keys(body)).toEqual(["starts_at"]);
+    expect(startsAt(held[0])).toMatch(/(Z|[+-]\d\d:\d\d)$/);
+    expect(Date.parse(startsAt(held[0]))).toBe(Date.parse("2026-10-26T18:00:00Z"));
+    // Before the answer: on the new day, off the old one, and no toast.
+    await waitFor(() => expect(cardOn("2026-10-26", MON26)).toBeInTheDocument(), SLOW);
+    expect(within(dayLi("2026-10-24")).queryByRole("button", { name: SAT24 })).toBeNull();
+    expect(screen.queryByText("Post moved")).toBeNull();
+    accept(held[0]);
+    const toast = await shown("Post moved", "It's now planned for Mon 26 Oct, 18:00.");
+    await focusedOn("2026-10-26", MON26);
+    // Undo sends the old instant and shows no second "Post moved".
+    fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(held.length).toBe(2), SLOW);
+    expect(Date.parse(startsAt(held[1]))).toBe(Date.parse("2026-10-24T17:00:00Z"));
+    accept(held[1]);
+    await focusedOn("2026-10-24", SAT24);
+    // Undo closed the first toast and opened none.
+    await waitFor(() => expect(screen.queryByText("Post moved")).toBeNull(), SLOW);
+    expect(toasts().length).toBe(0);
+    expect(count("PATCH /v1/calendar-slots/a")).toBe(2);
+  });
+
+  test("ac14_a_day_whose_time_has_passed_is_not_a_target_and_a_drop_there_sends_nothing", async () => {
+    // 18:30 UTC is 19:30 in London: today's 18:00 has gone, tomorrow's has not.
+    setup([apiSlot("a", "2026-10-24T17:00:00Z")], "2026-10-20T18:30:00Z");
+    await mount();
+    const a = await ready(SAT24);
+    const dataTransfer = transfer("a");
+    fireEvent.dragStart(a, { dataTransfer });
+    fireEvent.dragOver(dayLi("2026-10-20"), { dataTransfer });
+    expect(dayLi("2026-10-20").className).not.toContain("bg-primary-subtle");
+    fireEvent.dragOver(dayLi("2026-10-21"), { dataTransfer });
+    expect(dayLi("2026-10-21").className).toContain("bg-primary-subtle");
+    fireEvent.drop(dayLi("2026-10-20"), { dataTransfer });
+    expect(dayLi("2026-10-24")).toContainElement(a);
+    // The next real drop is the first request that was sent.
+    drag(a, "2026-10-26");
+    await waitFor(() => expect(held.length).toBe(1), SLOW);
+    expect(Date.parse(startsAt(held[0]))).toBe(Date.parse("2026-10-26T18:00:00Z"));
+    expect(count("PATCH /v1/calendar-slots/a")).toBe(1);
+  });
+
+  test("ac14_a_day_more_than_366_days_ahead_is_not_a_target_and_the_date_field_stops_there", async () => {
+    // now + 366 days is 21 Oct 2026 12:00 UTC: 09:00 in London is in range that day, not the next.
+    setup([apiSlot("a", "2026-10-23T08:00:00Z")], "2025-10-20T12:00:00Z");
+    await mount();
+    await screen.findByRole("tab", { name: "Month" }, SLOW); // the zone and the plan are loaded
+    for (let i = 0; i < 12; i++) click("Next month");
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "October 2026" }, SLOW),
+    ).toBeVisible();
+    const a = await ready("Fri 23 Oct, 09:00, Instagram, Menu hero");
+    const dataTransfer = transfer("a");
+    fireEvent.dragStart(a, { dataTransfer });
+    fireEvent.dragOver(dayLi("2026-10-22"), { dataTransfer });
+    expect(dayLi("2026-10-22").className).not.toContain("bg-primary-subtle");
+    fireEvent.dragOver(dayLi("2026-10-21"), { dataTransfer });
+    expect(dayLi("2026-10-21").className).toContain("bg-primary-subtle");
+    fireEvent.drop(dayLi("2026-10-22"), { dataTransfer });
+    expect(dayLi("2026-10-23")).toContainElement(a);
+    drag(a, "2026-10-21");
+    await waitFor(() => expect(held.length).toBe(1), SLOW);
+    expect(Date.parse(startsAt(held[0]))).toBe(Date.parse("2026-10-21T08:00:00Z"));
+    expect(count("PATCH /v1/calendar-slots/a")).toBe(1);
+    // The Sheet's date field has the same last day, and Move post refuses the day after it.
+    fireEvent.click(await card("Wed 21 Oct, 09:00, Instagram, Menu hero"));
+    const dialog = await screen.findByRole("dialog");
+    const day = within(dialog).getByLabelText("Move to another day");
+    expect(day).toHaveAttribute("max", "2026-10-21");
+    fireEvent.change(day, { target: { value: "2026-10-22" } });
+    expect(within(dialog).getByRole("button", { name: "Move post" })).toBeDisabled();
+    fireEvent.change(day, { target: { value: "2026-10-20" } });
+    expect(within(dialog).getByRole("button", { name: "Move post" })).toBeEnabled();
+  });
+
+  test("ac15_a_slot_with_a_post_or_a_past_time_is_locked_and_says_why", async () => {
+    setup([
+      apiSlot("p", "2026-10-26T18:00:00Z", { post_id: "post1" }),
+      apiSlot("past", "2026-10-19T18:00:00Z"),
+      apiSlot("a", "2026-10-27T18:00:00Z"),
+    ]);
+    await mount();
+    await ready(TUE27);
+    const written = await card(`${MON26}, post written`);
+    const past = await card("Mon 19 Oct, 19:00, Instagram, Menu hero, time passed");
+    expect(written).toHaveAttribute("draggable", "false");
+    expect(past).toHaveAttribute("draggable", "false");
+    expect(
+      screen.getByText("Drag a post to another day to move it, or open it to see more."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Open a post to see it or move it.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("Moving posts isn't available yet");
+    fireEvent.click(written);
+    let dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("This post is written.")).toBeVisible();
+    expect(within(dialog).getByRole("link", { name: "Change its time in Review" })).toHaveAttribute(
+      "href",
+      "/review",
+    );
+    expect(within(dialog).queryByRole("button", { name: "Move post" })).toBeNull();
+    expect(within(dialog).queryByLabelText("Move to another day")).toBeNull();
+    await closeSheet();
+    fireEvent.click(past);
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("This time has passed.")).toBeVisible();
+    expect(within(dialog).queryByRole("button", { name: "Move post" })).toBeNull();
+    expect(within(dialog).queryByLabelText("Move to another day")).toBeNull();
+    expect(count("PATCH /v1/calendar-slots/p")).toBe(0);
+  });
+
+  test("ac15b_while_a_generation_runs_slots_do_not_move", async () => {
+    setup([apiSlot("a", "2026-10-20T18:00:00Z")]); // today, so its card is not a skeleton
+    routes["POST /v1/brands/b1/calendar/generate"] = () =>
+      json(202, { brand_id: "b1", job_id: "j1" });
+    routes["GET /v1/jobs/j1"] = () => json(200, job("running", { progress: 10 }));
+    await mount();
+    const a = await ready("Tue 20 Oct, 19:00, Instagram, Menu hero");
+    click("Generate the next 4 weeks");
+    expect(await screen.findByText("Planning the next 4 weeks", {}, SLOW)).toBeVisible();
+    await waitFor(() => expect(a).toHaveAttribute("draggable", "false"), SLOW);
+    fireEvent.click(a);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Move to another day")).toBeDisabled();
+    await reason(
+      within(dialog).getByRole("button", { name: "Move post" }),
+      "Wait until the calendar is planned",
+    );
+  });
+
+  test("ac15c_a_viewer_cannot_move_slots", async () => {
+    setup([apiSlot("a", "2026-10-26T18:00:00Z")], "2026-10-20T12:00:00Z", "viewer");
+    await mount();
+    const a = await card(MON26);
+    await waitFor(() => expect(count("GET /v1/me")).toBeGreaterThan(0), SLOW);
+    fireEvent.click(a);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Move to another day")).toBeDisabled();
+    await reason(
+      within(dialog).getByRole("button", { name: "Move post" }),
+      "Ask someone who can edit it.",
+    );
+    expect(a).toHaveAttribute("draggable", "false");
+    expect(count("PATCH /v1/calendar-slots/a")).toBe(0);
+  });
+
+  test("ac16_the_sheet_moves_a_slot_with_one_patch_then_the_toast", async () => {
+    setup([apiSlot("a", "2026-10-26T18:00:00Z"), apiSlot("b", "2026-10-27T18:00:00Z")]);
+    await mount();
+    fireEvent.click(await ready(MON26));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Move to another day"), {
+      target: { value: "2026-10-28" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move post" }));
+    await waitFor(() => expect(held.length).toBe(1), SLOW);
+    expect(count("PATCH /v1/calendar-slots/a")).toBe(1);
+    expect(Date.parse(startsAt(held[0]))).toBe(Date.parse("2026-10-28T18:00:00Z"));
+    expect(screen.queryByText("Post moved")).toBeNull();
+    accept(held[0]);
+    await shown("Post moved", "It's now planned for Wed 28 Oct, 18:00.");
+    await focusedOn("2026-10-28", WED28);
+    expect(count("PATCH /v1/calendar-slots/a")).toBe(1);
+  });
+
+  test.each([
+    [
+      "409_slot_has_post",
+      () => json(409, err("slot_has_post")),
+      "This post is written or being written",
+      "Change its time in Review.",
+    ],
+    [
+      "409_slot_too_close",
+      () => json(409, err("slot_too_close")),
+      "Too close to another post",
+      "Posts on one platform need at least 2 hours between them.",
+    ],
+    [
+      "409_slot_started",
+      () => json(409, err("slot_started")),
+      "This post's time has passed",
+      "Only upcoming posts can move.",
+    ],
+    [
+      "422",
+      () => json(422, err("invalid_slot_time")),
+      "Pick a later day",
+      "Posts can move to a day from now to a year ahead.",
+    ],
+    [
+      "404",
+      () => json(404, err("calendar_slot_not_found")),
+      "This post isn't on the calendar any more",
+      "We loaded the calendar again.",
+    ],
+    [
+      "403",
+      () => json(403, err("forbidden")),
+      "You can't move posts for this brand",
+      "Ask someone who can edit it.",
+    ],
+    [
+      "500",
+      () => json(500, err("internal")),
+      "Couldn't move the post",
+      "Check your connection and try again.",
+    ],
+    [
+      "network",
+      () => new TypeError("Failed to fetch"),
+      "Couldn't move the post",
+      "Check your connection and try again.",
+    ],
+  ])(
+    "ac17_%s_shows_its_one_toast_and_puts_the_card_back",
+    async (name, answerWith, title, text) => {
+      setup([apiSlot("a", "2026-10-26T18:00:00Z"), apiSlot("b", "2026-10-27T18:00:00Z")]);
+      await mount();
+      const a = await ready(MON26);
+      drag(a, "2026-10-28");
+      await waitFor(() => expect(held.length).toBe(1), SLOW);
+      await waitFor(() => expect(cardOn("2026-10-28", WED28)).toBeInTheDocument(), SLOW);
+      getsFail = true; // the refetch that follows fails too
+      const before = gets().length;
+      held[0].settle(answerWith());
+      await shown(title, text, "error");
+      await waitFor(() => expect(gets().length).toBeGreaterThan(before), SLOW);
+      expect(screen.queryByText("Post moved")).toBeNull();
+      expect(toasts().length).toBe(1);
+      expect(within(dayLi("2026-10-28")).queryByRole("button", { name: WED28 })).toBeNull();
+      if (name === "404") {
+        expect(screen.queryByRole("button", { name: MON26 })).toBeNull();
+        expect(screen.getByRole("button", { name: TUE27 })).toBeInTheDocument();
+        await waitFor(
+          () =>
+            expect(document.activeElement).toBe(
+              screen.getByRole("heading", { level: 2, name: "October 2026" }),
+            ),
+          SLOW,
+        );
+      } else {
+        await focusedOn("2026-10-26", MON26);
+      }
+    },
+  );
+
+  test.each([
+    ["an_error", (h: Held) => h.settle(json(409, err("slot_too_close")))],
+    ["a_200", (h: Held) => answer(h, "a", "2026-10-26T18:00:00Z")],
+  ])("ac18_a_first_move_that_answers_last_with_%s_shows_nothing", async (_name, lateAnswer) => {
+    setup([apiSlot("a", "2026-10-24T17:00:00Z"), apiSlot("b", "2026-10-27T18:00:00Z")]);
+    await mount();
+    drag(await ready(SAT24), "2026-10-26");
+    await waitFor(() => expect(held.length).toBe(1), SLOW);
+    await waitFor(() => expect(cardOn("2026-10-26", MON26)).toBeInTheDocument(), SLOW);
+    drag(cardOn("2026-10-26", MON26), "2026-10-28");
+    await waitFor(() => expect(held.length).toBe(2), SLOW);
+    await waitFor(() => expect(cardOn("2026-10-28", WED28)).toBeInTheDocument(), SLOW);
+    // No refetch while a newer move of the slot is in flight.
+    const before = gets().length;
+    accept(held[1]);
+    await shown("Post moved", "It's now planned for Wed 28 Oct, 18:00.");
+    expect(gets().length).toBe(before);
+    lateAnswer(held[0]);
+    // The slot's last answer ends the moves: the calendar is read again.
+    await waitFor(() => expect(gets().length).toBeGreaterThan(before), SLOW);
+    expect(toasts().length).toBe(1);
+    expect(screen.queryAllByText("Post moved").length).toBe(1);
+    expect(screen.queryByText("Too close to another post")).toBeNull();
+    expect(dayLi("2026-10-28")).toContainElement(cardOn("2026-10-28", WED28));
+    expect(within(dayLi("2026-10-26")).queryByRole("button", { name: MON26 })).toBeNull();
+  });
+
+  test("ac18_a_move_answering_while_another_slots_move_is_in_flight_starts_no_refetch", async () => {
+    setup([apiSlot("a", "2026-10-24T17:00:00Z"), apiSlot("b", "2026-10-27T18:00:00Z")]);
+    await mount();
+    drag(await ready(SAT24), "2026-10-26");
+    await waitFor(() => expect(held.length).toBe(1), SLOW);
+    drag(await ready(TUE27), "2026-10-28", "b");
+    await waitFor(() => expect(held.length).toBe(2), SLOW);
+    await waitFor(() => expect(cardOn("2026-10-28", WED28)).toBeInTheDocument(), SLOW);
+    const before = gets().length;
+    accept(held[0], "a");
+    await shown("Post moved", "It's now planned for Mon 26 Oct, 18:00.");
+    // A refetch now could read b at its old time and put its card back on Tue.
+    expect(gets().length).toBe(before);
+    expect(dayLi("2026-10-28")).toContainElement(cardOn("2026-10-28", WED28));
+    accept(held[1], "b");
+    await waitFor(() => expect(gets().length).toBeGreaterThan(before), SLOW);
+  });
+
+  test("ac16_focus_stops_following_the_card_once_it_has_landed", async () => {
+    setup([apiSlot("a", "2026-10-24T17:00:00Z"), apiSlot("b", "2026-10-27T18:00:00Z")]);
+    await mount();
+    drag(await ready(SAT24), "2026-10-26");
+    await waitFor(() => expect(held.length).toBe(1), SLOW);
+    const before = gets().length;
+    accept(held[0], "a");
+    await focusedOn("2026-10-26", MON26);
+    await waitFor(() => expect(gets().length).toBeGreaterThan(before), SLOW);
+    // The user clicks blank page space; a later calendar change must not pull focus back.
+    fireEvent.pointerDown(document.body);
+    (document.activeElement as HTMLElement).blur();
+    drag(await ready(TUE27), "2026-10-28", "b");
+    await waitFor(() => expect(cardOn("2026-10-28", WED28)).toBeInTheDocument(), SLOW);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test("ac19_a_slot_with_no_why_now_shows_no_why_now_line_in_its_sheet", async () => {
+    setup([apiSlot("a", "2026-10-26T18:00:00Z", { why_now: "" })]);
+    await mount();
+    fireEvent.click(await card(MON26));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Idea a")).toBeVisible();
+    expect(within(dialog).queryByText(/Why now:/)).toBeNull();
   });
 });

@@ -101,3 +101,86 @@ describe("FR-M5 ac15 docs", () => {
     ).toBe(true);
   });
 });
+
+describe("FR-D4 ac21 docs", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const bullet = (doc: string, start: string) => {
+    const from = doc.indexOf(start);
+    expect(from, start).toBeGreaterThanOrEqual(0);
+    const next = doc.indexOf("\n- ", from + start.length);
+    return flat(doc.slice(from, next === -1 ? undefined : next));
+  };
+  const design = readFileSync(join(root, "docs", "DESIGN.md"), "utf8");
+  const claude = readFileSync(join(root, "CLAUDE.md"), "utf8");
+  const calendar = () => bullet(design, "- `/brands/[id]/calendar` (in the shell");
+
+  test("ac21_the_real_calendar_bullet_has_every_move_toast_verbatim", () => {
+    const text = calendar();
+    for (const t of [
+      "Post moved",
+      "It now goes out {EEE d MMM, HH:mm}.",
+      "It's now planned for {EEE d MMM, HH:mm}.",
+      "This post is written or being written",
+      "Change its time in Review.",
+      "Too close to another post",
+      "Posts on one platform need at least 2 hours between them.",
+      "This post's time has passed",
+      "Only upcoming posts can move.",
+      "Pick a later day",
+      "Posts can move to a day from now to a year ahead.",
+      "This post isn't on the calendar any more",
+      "We loaded the calendar again.",
+      "You can't move posts for this brand",
+      "Ask someone who can edit it.",
+      "Couldn't move the post",
+      "Check your connection and try again.",
+    ])
+      expect(text.includes(t), t).toBe(true);
+  });
+
+  test("ac21_the_real_calendar_bullet_has_the_locked_slot_and_reason_texts", () => {
+    const text = calendar();
+    for (const t of [
+      "Wait until the calendar is planned",
+      "This post is written.",
+      "Change its time in Review",
+      "This time has passed.",
+      "post written",
+      "time passed",
+      "Drag a post to another day to move it, or open it to see more.",
+      "Open a post to see it or move it.",
+    ])
+      expect(text.includes(t), t).toBe(true);
+  });
+
+  test("ac21_the_old_unavailable_copy_is_gone", () => {
+    expect(design.includes("Moving posts isn't available yet")).toBe(false);
+    expect(design.includes("Moving is not available yet")).toBe(false);
+    const file = join(web, "app", "(app)", "brands", "[id]", "calendar", "api-calendar.tsx");
+    expect(readFileSync(file, "utf8").includes("No slot API exists")).toBe(false);
+  });
+
+  test("ac21_the_empty_why_now_is_documented", () => {
+    const near = (text: string, what: string) =>
+      new RegExp(
+        String.raw`${what}[\s\S]{0,200}(hidden|empty)|(hidden|empty)[\s\S]{0,200}${what}`,
+        "i",
+      ).test(text);
+    expect(near(calendar(), "Why now")).toBe(true);
+    expect(near(bullet(design, "- `/review` (in the shell"), "Why this slot")).toBe(true);
+    expect(near(bullet(design, "- **First calendar:**"), "Why now:")).toBe(true);
+  });
+
+  test("ac21_claude_md_calendar_entry_names_the_routes_the_job_and_post_id", () => {
+    const entry = bullet(claude, "- Calendar (FR-D3/D6/H7)");
+    for (const t of [
+      "PATCH /v1/calendar-slots/{calendar_slot_id}",
+      "POST /v1/brands/{brand_id}/calendar/slots",
+      "DELETE /v1/calendar-slots/{calendar_slot_id}",
+      "slot_idea",
+      "post_id",
+    ])
+      expect(entry.includes(t), t).toBe(true);
+    expect(claude.includes("no moving")).toBe(false);
+  });
+});

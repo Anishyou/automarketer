@@ -100,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(brand_profile.router)
     app.include_router(strategy.router)
     app.include_router(calendar.router)
+    app.include_router(calendar.slot_router)
     app.include_router(posts.slot_router)
     app.include_router(posts.router)
     app.include_router(posts.brand_router)

@@ -334,19 +334,9 @@ TODAY = func.to_char(func.timezone("UTC", func.now()), "YYYY-MM-DD")
 PENDING = (JobStatus.queued, JobStatus.running)
 
 
-def _pending_job() -> ColumnElement[bool]:
-    return exists().where(
-        Job.workspace_id == CalendarSlot.workspace_id,
-        Job.type == "post_generation",
-        Job.status.in_(PENDING),
-        Job.cancel_requested.is_(False),  # a job being cancelled will not deliver a post
-        Job.payload["slot_id"].astext == sql_cast(CalendarSlot.id, String),
-    )
-
-
 def _open() -> ColumnElement[bool]:
     """Future, without a post and without a pending post_generation job."""
-    return (CalendarSlot.starts_at > func.now()) & ~calendar.HAS_POST & ~_pending_job()
+    return (CalendarSlot.starts_at > func.now()) & ~calendar.HAS_POST & ~calendar.post_pending()
 
 
 def _open_for_tick(day: str | ColumnElement[str]) -> ColumnElement[bool]:
