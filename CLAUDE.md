@@ -176,8 +176,10 @@ make build       # docker build api + next build
 - `apps/web/app/(app)/posts/[id]/` — the post page (`PostDetail` in `components/post/post-detail.tsx`, with
   `BackLink` and `TryAgainBanner`): `GET /v1/posts/{post_id}` and `…/attempts`, then the brand header and zone
   (`GET …/calendar`), and `GET /v1/posts/{post_id}/metrics` (034) and `…/clicks` (033) only once a variant is live;
-  Retry calls publish-now and polls every 2 s for up to 2 minutes; `apps/web/lib/api/post-detail.ts` — the reads,
-  `toDetail`/`toPublish`/`toResults` (attempt-keyed live and export links, http(s) only) and `publishNow`
+  Retry calls publish-now and polls every 2 s for up to 2 minutes; Remove (FR-H6, `onRemove`) confirms in an
+  AlertDialog, calls `unpublish` and writes the answer into the cached attempts before refetching them;
+  `apps/web/lib/api/post-detail.ts` — the reads, `toDetail`/`toPublish`/`toResults` (attempt-keyed live and export
+  links, http(s) only; `removable`/`removed`, `allRemoved`), `publishNow` and `unpublish`
 - `apps/web/app/(app)/settings/social-accounts/` — social accounts for `?brand={id}` (`SocialAccountsSettings` in
   `components/settings/social-accounts-settings.tsx`; `SettingsHeader`/`Rows` in `components/settings/section.tsx`):
   032's `GET …/social-accounts`, one `POST …/sync` per visit (and on a back/forward-cache return), `POST …/connect`
@@ -196,8 +198,8 @@ make build       # docker build api + next build
 - `apps/api/app/core/settings.py` — env config (`Settings`, `get_settings()`, `ConfigError`)
 - `apps/api/app/core/errors.py` — `AppError` and the error envelope
 - `apps/api/app/core/safe_http.py` — `SafeHttpClient`, `FetchError`, `FetchResponse`, `is_public_ip`;
-  the only outbound HTTP client; `post()` and `get(follow_redirects=False)` never follow a redirect (a 3xx is
-  returned), so credential headers stay on the vetted host
+  the only outbound HTTP client; `post()`, `delete()` and `get(follow_redirects=False)` never follow a redirect (a
+  3xx is returned), so credential headers stay on the vetted host
 - `apps/api/app/core/logging.py` — structlog JSON logging (`configure_logging`)
 - `apps/api/app/core/sentry.py` — `init_sentry` (api and worker) and `scrub_event` (request reduced to
   its method, user to its id, emails and URL credentials masked; `AppError` is never reported)
@@ -380,7 +382,17 @@ make build       # docker build api + next build
   `POST /v1/posts/{post_id}/publish-now` (same router, body `{confirm_unknown}`) runs `publish_now` in
   `app/services/publish_now.py`: failed or scheduled → a new round (scheduled and due now, or publishing under a
   new job when `possibly_live`); 409 `post_not_publishable`, `nothing_to_publish`, `outcome_unknown` (an unknown
-  attempt needs `confirm_unknown`); a scheduled post already due is returned unchanged
+  attempt needs `confirm_unknown`); a scheduled post already due is returned unchanged. Publish rate (FR-H4): every
+  aggregator send (re-sends too, never exports) first takes a token with `take_bucket`
+  (`app/services/rate_limit.py`, GCRA in `rate_limits`, key `bucket_key` = `publish_bucket:{brand_id}:{platform}`,
+  `PUBLISH_BUCKET_CAPACITY` 5, `PUBLISH_BUCKET_INTERVAL` 72 minutes) after the refusals pass; an empty bucket writes no attempt (and discards a new
+  attempt's links) and ends the run with outcome `deferred`: `scheduled` at now + wait, or `publishing` under
+  `requeue` when `possibly_live`; no recovery or notice is counted. Unpublish (FR-H6): `Publisher.delete` (the base
+  raises `unpublish_unsupported`; `AggregatorPublisher` sends it for `UNPUBLISHABLE` = Facebook and GBP), `POST
+  /v1/posts/{post_id}/unpublish` (same router, write = edit, body `{platform}`) runs `app/services/unpublish.py` under
+  the post's publish lock (409 `publish_busy`, `not_unpublishable`, `account_disconnected`; a partner error is a 502
+  with its code) and stamps `publish_attempts.unpublished_at` (the attempt stays `succeeded`; the post's status, links
+  and counts are left alone); `…/attempts` items carry `unpublished_at` and `unpublishable`
 - Short links (FR-I7): models `ShortLink` (`short_links`, one per (variant, original URL): `code`, `url_hash`, the
   `short_url` as sent, the UTM'd `target_url`) and `LinkClick` (`link_clicks`) in `app/domain/links.py`; service
   `app/services/links.py`: `rewrite` runs in `publishing._spec` (text, first comment and link; rows commit with the
@@ -395,9 +407,10 @@ make build       # docker build api + next build
   host. Router `app/api/links.py`: public `GET /l/{code}` (302 `no-store`, 404 `link_not_found`),
   `GET /v1/posts/{post_id}/clicks`, `GET /v1/brands/{brand_id}/clicks?from=&to=` (local dates, 28 days by default).
 - Aggregator (FR-H8, NFR-C1, NFR-S6): `app/providers/aggregator/` — `AggregatorClient` (`client.py`: the
-  Ayrshare-compatible contract over `SafeHttpClient.post`/`get(follow_redirects=False)`; `AggregatorError(code,
-  retryable)`, `AggregatorInDoubt`, `ERROR_CODES`, `facebook_text`), `FakeAggregator` (`fake.py`: in-process server,
-  `linked`, `fail_next`, `fail_after_record`), `build_aggregator` (`app.state.aggregator`; `.fake` in fake mode);
+  Ayrshare-compatible contract over `SafeHttpClient.post`/`delete`/`get(follow_redirects=False)`; `delete` is
+  `DELETE /api/post` with `{"id", "platforms"}`; `AggregatorError(code, retryable)`, `AggregatorInDoubt`,
+  `ERROR_CODES`, `facebook_text`), `FakeAggregator` (`fake.py`: in-process server, `linked`, `fail_next`,
+  `fail_after_record`, `deleted`), `build_aggregator` (`app.state.aggregator`; `.fake` in fake mode);
   `app/providers/publishers/aggregator.py` — `AggregatorPublisher` (`MEDIA_RULES`, `MESSAGES`, the export fallback);
   `app/domain/social_accounts.py` — `AggregatorProfile` (`aggregator_profiles`, the profile key as a `SecretBox` blob
   under `profile_key_aad(brand_id)`), `SocialAccount` (`social_accounts`, one row per connection, the consent record);
@@ -423,8 +436,8 @@ make build       # docker build api + next build
   Router `app/api/analytics.py`: `GET /v1/posts/{post_id}/metrics` and `GET /v1/brands/{brand_id}/analytics/overview`
   (reuses `links.brand_clicks` for its window, defaults, errors and `link_clicks`; posts and metrics count by publish
   time). Queued pulls sit up to 84 days out, so retention cleanup (NFR-S8) must purge only finished jobs (`succeeded`,
-  `dead`, `cancelled`), by finish time. A future unpublish must make the pull skip (for example by clearing
-  `remote_id`)
+  `dead`, `cancelled`), by finish time. The pull skips an attempt with `unpublished_at` (outcome `skipped`, and its
+  insert requires it unset), and `GET …/metrics` gives such a variant `next_pull_at` null (its numbers stay)
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
   `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
   in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,

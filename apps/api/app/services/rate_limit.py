@@ -1,4 +1,5 @@
-"""Fixed-window rate limits (NFR-S7) and daily counters (FR-L3) stored in Postgres."""
+"""Fixed-window rate limits (NFR-S7), daily counters (FR-L3) and token buckets (FR-H4) stored in
+Postgres."""
 
 from datetime import datetime, timedelta
 
@@ -57,6 +58,30 @@ async def take_daily(db: AsyncSession, key: str, limit: int) -> bool:
         where=expired | (RateLimit.count < limit),
     )
     return (await db.execute(stmt.returning(RateLimit.count))).first() is not None
+
+
+async def take_bucket(
+    db: AsyncSession, key: str, capacity: int, interval: timedelta
+) -> timedelta | None:
+    """Takes one token from `key`'s bucket (GCRA: `window_start` is the theoretical arrival time,
+    `capacity` at once, then one per `interval`); None when taken, else the wait until one is
+    free, writing nothing. Never commits; the conflicting row's lock serialises callers."""
+    burst = capacity * interval
+    new_tat = func.greatest(RateLimit.window_start, func.now()) + interval
+    stmt = insert(RateLimit).values(key=key, window_start=func.now() + interval, count=1)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[RateLimit.key],
+        set_={"window_start": new_tat, "count": 1, "updated_at": func.clock_timestamp()},
+        where=new_tat - func.now() <= burst,
+    )
+    if (await db.execute(stmt.returning(RateLimit.id))).first() is not None:
+        return None
+    # Refused: the row exists and the upsert locked it, so this reads the value it refused on.
+    wait: timedelta | None = await db.scalar(
+        select(new_tat - func.now() - burst).where(RateLimit.key == key)
+    )
+    assert wait is not None
+    return wait
 
 
 async def daily_count(db: AsyncSession, key: str) -> int:

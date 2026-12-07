@@ -1,0 +1,42 @@
+{
+  "call": "delete",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "facebook",
+    "remote_id": "fake-post-0123456789abcdef"
+  },
+  "request": {
+    "method": "DELETE",
+    "path": "/api/post",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": {
+      "id": "fake-post-0123456789abcdef",
+      "platforms": [
+        "facebook"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "json": {
+      "status": "error",
+      "errors": [
+        {
+          "platform": "facebook",
+          "code": 137,
+          "message": "This post can't be deleted."
+        }
+      ]
+    }
+  },
+  "expect": {
+    "error": {
+      "code": "delete_rejected",
+      "retryable": false
+    }
+  },
+  "fake": false
+}

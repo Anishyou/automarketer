@@ -159,7 +159,8 @@ export type DetailVariant = {
   handle: string;
 };
 
-export type AttemptOutcome = "published" | "exported" | "failed" | "sending" | "unknown";
+export type AttemptOutcome =
+  "published" | "exported" | "failed" | "sending" | "unknown" | "unpublished";
 
 export const attemptBadge = {
   published: { label: "Published", variant: "success" },
@@ -167,6 +168,7 @@ export const attemptBadge = {
   failed: { label: "Failed", variant: "danger" },
   sending: { label: "Sending", variant: "neutral" },
   unknown: { label: "Not confirmed", variant: "warning" },
+  unpublished: { label: "Removed", variant: "neutral" },
 } as const satisfies Record<AttemptOutcome, { label: string; variant: string }>;
 
 export type DetailAttempt = {
@@ -194,6 +196,8 @@ export type PublishView = {
   live: { platform: Platform; url: string }[]; // one link per live attempt with a safe URL
   unlinked: Platform[]; // live without a link
   takeDown: Platform[]; // a line each on deleting it in that app
+  removable: Platform[]; // live, and we can remove it: a Remove button each
+  removed: { platform: Platform; at: string }[]; // removed from that platform at `at` (UTC)
   exports: { platform: Platform; url: string }[];
   failure: { title: string; description: string; reconnect: string | null } | null;
   attempts: DetailAttempt[];
@@ -204,4 +208,8 @@ export type ResultTile = { label: "Reach" | "Likes" | "Clicks"; value: number | 
 export type ResultsView =
   | { state: "loading" }
   | { state: "error"; onRetry: () => Promise<boolean> }
-  | { state: "ready"; tiles: ResultTile[]; notes: string[] }; // no tiles: "No numbers yet"
+  // No tiles: "No numbers yet", or with `removed` (every live variant removed) why there are none.
+  | { state: "ready"; tiles: ResultTile[]; notes: string[]; removed: boolean };
+
+// The platforms whose live posts we can remove (the API's UNPUBLISHABLE, in view ids).
+export const REMOVABLE_ON: Platform[] = ["facebook", "google_business"];

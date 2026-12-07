@@ -4,6 +4,7 @@ runs; the "publish" job runs publish_post. Every write repeats the expected stat
 that moved meanwhile (an undo, a settled run) is never overwritten, and an attempt is written as
 `publishing` before the call, so a crash leaves it in doubt instead of sending it twice."""
 
+import math
 import uuid
 from collections.abc import Mapping
 from datetime import datetime, timedelta
@@ -23,7 +24,7 @@ from app.providers.publishers.aggregator import route_key
 from app.providers.publishers.base import Media, PostSpec, Publisher, PublishError
 from app.providers.registry import _release_slots
 from app.providers.storage.keys import CONTENT_TYPES, asset_key
-from app.services import analytics, links, post_generation, social_accounts
+from app.services import analytics, links, post_generation, rate_limit, social_accounts
 from app.services.approval import notices
 from app.services.post_generation import PLATFORM_RULES
 from app.workers.queue import JobContext, JobQueue
@@ -43,11 +44,19 @@ BLOCKED = "Blocked by brand-safety checks: {codes}"
 IMAGE_DELETED = "The image for {name} was deleted."
 KEPT_FAILING = "{name} kept failing: {message}"
 NO_VARIANTS = "The post has nothing to publish."
+# Per connected account (FR-H4): 5 sends at once, then one per 72 minutes, so at most 25 a day.
+PUBLISH_BUCKET_CAPACITY = 5
+PUBLISH_BUCKET_INTERVAL = timedelta(minutes=72)
 
 
 def lock_key(post_id: uuid.UUID) -> str:
     """The advisory lock a publish run holds on its post (hashtextextended(key, 0))."""
     return f"publish:{post_id}"
+
+
+def bucket_key(brand_id: uuid.UUID, platform: str) -> str:
+    """One connected account per brand per platform."""
+    return f"publish_bucket:{brand_id}:{platform}"
 
 
 async def _write(s: AsyncSession, stmt: Executable) -> bool:
@@ -173,6 +182,32 @@ async def _publish(
         await s.commit()
         return outcome("skipped" if moved else name)
 
+    async def defer(s: AsyncSession, platform: Platform, wait: timedelta) -> dict[str, Any]:
+        """The account's bucket is empty: nothing was sent or written; try again after `wait`."""
+        log.info(
+            "post_publish_deferred",
+            post_id=str(post_id),
+            platform=platform,
+            wait_seconds=math.ceil(wait.total_seconds()),
+        )
+        if await possibly_live(s, post_id):
+            values = await requeue(s, ctx.workspace_id, post_id, wait)
+            return await settle(s, "deferred", **values)
+        return await settle(
+            s, "deferred", status="scheduled", publish_at=func.now() + wait, publish_job_id=None
+        )
+
+    async def take(s: AsyncSession, spec: PostSpec) -> timedelta | None:
+        """A token from the account's bucket when the call goes to the aggregator."""
+        if spec.aggregator_profile_key is None:
+            return None
+        return await rate_limit.take_bucket(
+            s,
+            bucket_key(spec.brand_id, spec.platform),
+            PUBLISH_BUCKET_CAPACITY,
+            PUBLISH_BUCKET_INTERVAL,
+        )
+
     async with AsyncSession(engine, expire_on_commit=False) as s:
         post = await _locked_post(s, post_id, ctx.job_id)
         if post is None:
@@ -221,6 +256,8 @@ async def _publish(
                     return await settle(
                         s, "failed", status="failed", failure_reason=problem or reason
                     )
+                if (wait := await take(s, spec)) is not None:
+                    return await defer(s, platform, wait)  # stays in doubt with its key
             else:
                 attempt = PublishAttempt(
                     workspace_id=v.workspace_id,
@@ -242,6 +279,9 @@ async def _publish(
                     s.add(attempt)
                     log.info("post_publish_failed", **fields, attempt_no=attempt.attempt_no)
                     return await settle(s, "failed", status="failed", failure_reason=problem)
+                if (wait := await take(s, spec)) is not None:
+                    await links.discard(s, v.id)  # never sent: no links tracked
+                    return await defer(s, platform, wait)
                 s.add(attempt)
             await s.commit()  # write-ahead: the attempt exists before the call
         fields["attempt_no"] = attempt.attempt_no

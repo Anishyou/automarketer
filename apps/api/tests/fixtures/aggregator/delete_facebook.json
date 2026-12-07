@@ -1,0 +1,33 @@
+{
+  "call": "delete",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "facebook",
+    "remote_id": "fake-post-0123456789abcdef"
+  },
+  "request": {
+    "method": "DELETE",
+    "path": "/api/post",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": {
+      "id": "fake-post-0123456789abcdef",
+      "platforms": [
+        "facebook"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "status": "success",
+      "id": "fake-post-0123456789abcdef"
+    }
+  },
+  "expect": {
+    "result": null
+  },
+  "fake": true
+}

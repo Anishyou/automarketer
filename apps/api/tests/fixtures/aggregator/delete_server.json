@@ -1,0 +1,34 @@
+{
+  "call": "delete",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "facebook",
+    "remote_id": "fake-post-0123456789abcdef"
+  },
+  "request": {
+    "method": "DELETE",
+    "path": "/api/post",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": {
+      "id": "fake-post-0123456789abcdef",
+      "platforms": [
+        "facebook"
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "body": "Service Unavailable",
+    "content_type": "text/plain"
+  },
+  "expect": {
+    "error": {
+      "code": "aggregator_unavailable",
+      "retryable": true
+    }
+  },
+  "fake": false
+}

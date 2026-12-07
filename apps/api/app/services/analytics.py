@@ -3,7 +3,7 @@ live, MetricSnapshot rows, the per-post metrics and the minimal brand overview."
 
 import uuid
 from collections.abc import Iterable, Mapping
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, cast, get_args
 
 import structlog
@@ -111,6 +111,7 @@ async def pull(
             attempt.status != "succeeded"
             or attempt.remote_id is None
             or attempt.export_key is not None
+            or attempt.unpublished_at is not None
         ):
             return _outcome("skipped")
         taken = await s.scalar(
@@ -160,7 +161,11 @@ async def pull(
                 PublishAttempt.platform,
                 literal(horizon, String),
                 *values,
-            ).where(PublishAttempt.id == attempt_id, PublishAttempt.status == "succeeded"),
+            ).where(
+                PublishAttempt.id == attempt_id,
+                PublishAttempt.status == "succeeded",
+                PublishAttempt.unpublished_at.is_(None),  # removed during the fetch
+            ),
         )
         .on_conflict_do_nothing(index_elements=["post_variant_id", "horizon"])
         .returning(MetricSnapshot.id)
@@ -198,11 +203,21 @@ async def post_metrics(
         )
     ).all()
     live = await db.execute(
-        select(PublishAttempt.post_variant_id, PublishAttempt.finished_at).where(
+        select(
+            PublishAttempt.post_variant_id,
+            PublishAttempt.finished_at,
+            PublishAttempt.unpublished_at,
+        ).where(
             PublishAttempt.post_id == post_id, PublishAttempt.workspace_id == workspace_id, *_live()
         )
     )
-    published = {v: at for v, at in live.all() if at is not None}  # succeeded: always set
+    published: dict[uuid.UUID, datetime] = {}
+    removed: set[uuid.UUID] = set()
+    for variant_id, at, unpublished_at in live.all():
+        if at is not None:  # succeeded: always set
+            published[variant_id] = at
+        if unpublished_at is not None:
+            removed.add(variant_id)
     by_variant: dict[uuid.UUID, list[MetricSnapshot]] = {}
     for snap in await db.scalars(
         select(MetricSnapshot).where(
@@ -219,7 +234,8 @@ async def post_metrics(
         next_pull = None
         if at is not None:
             snaps = sorted(by_variant.get(v.id, []), key=lambda s: ORDER[cast(Horizon, s.horizon)])
-            next_pull = next((at + span for span in HORIZONS.values() if at + span > now), None)
+            if v.id not in removed:  # an unpublished post is no longer pulled
+                next_pull = next((at + span for span in HORIZONS.values() if at + span > now), None)
         last = latest(snaps)
         out.append(
             {

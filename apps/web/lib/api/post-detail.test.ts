@@ -1,9 +1,21 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { components } from "./schema";
+import * as detail from "./post-detail";
 import { isSafeUrl, toPublish, toResults, type ClicksOut, type MetricsOut } from "./post-detail";
 
 type AttemptsOut = components["schemas"]["AttemptsOut"];
-type Item = AttemptsOut["items"][number];
+// `unpublished_at` and `unpublishable` come with the regenerated schema (FR-H6).
+type Item = AttemptsOut["items"][number] & {
+  unpublished_at?: string | null;
+  unpublishable?: boolean;
+};
+// What this job adds to the module and to what `toPublish` returns.
+const lib = detail as unknown as {
+  allRemoved: (a: AttemptsOut) => boolean;
+  unpublish: (postId: string, platform: string) => Promise<{ ok: boolean }>;
+};
+type Removal = { removable: string[]; removed: { platform: string; at: string }[] };
+const publish = (a: AttemptsOut) => toPublish(a, "b1") as ReturnType<typeof toPublish> & Removal;
 type Snapshot = NonNullable<MetricsOut["variants"][number]["latest"]>;
 
 const item = (platform: Item["platform"], extra: Partial<Item> = {}): Item => ({
@@ -19,6 +31,8 @@ const item = (platform: Item["platform"], extra: Partial<Item> = {}): Item => ({
   error: null,
   started_at: "2026-10-22T20:00:00Z",
   finished_at: "2026-10-22T20:01:00Z",
+  unpublished_at: null,
+  unpublishable: false,
   ...extra,
 });
 const attempts = (items: Item[], extra: Partial<AttemptsOut> = {}): AttemptsOut => ({
@@ -161,5 +175,102 @@ describe("FR-H6 post detail mapping", () => {
       { label: "Reach", value: null },
       { label: "Likes", value: null },
     ]);
+  });
+
+  // AC 24
+  const REMOVED_AT = "2026-10-23T09:30:00Z";
+
+  test("ac24_removable_removed_and_take_down_are_split_by_what_the_partner_can_remove", () => {
+    const p = publish(
+      attempts([
+        item("facebook", { unpublishable: true }),
+        item("instagram"),
+        item("gbp", { unpublished_at: REMOVED_AT }),
+      ]),
+    );
+    expect(p.removable).toEqual(["facebook"]);
+    expect(p.takeDown).toEqual(["instagram"]);
+    expect(p.removed).toEqual([{ platform: "google_business", at: REMOVED_AT }]);
+    expect(p.live.map((l) => l.platform)).toEqual(["facebook", "instagram"]); // no link for GBP
+    expect(p.unlinked).toEqual([]);
+    expect(p.attempts.map((a) => [a.platform, a.outcome])).toEqual([
+      ["facebook", "published"],
+      ["instagram", "published"],
+      ["google_business", "unpublished"],
+    ]);
+  });
+
+  test("ac24_a_live_facebook_attempt_that_is_not_unpublishable_lands_in_take_down", () => {
+    const p = publish(attempts([item("facebook", { unpublishable: false })]));
+    expect(p.takeDown).toEqual(["facebook"]);
+    expect(p.removable).toEqual([]);
+  });
+
+  test("ac24_a_removable_gbp_attempt_is_removable_in_view_ids", () => {
+    const p = publish(attempts([item("gbp", { unpublishable: true })]));
+    expect(p.removable).toEqual(["google_business"]);
+    expect(p.takeDown).toEqual([]);
+  });
+
+  test("ac24_an_unpublished_attempt_has_no_link_no_sentence_and_no_take_down_line", () => {
+    const p = publish(attempts([item("facebook", { unpublished_at: REMOVED_AT, url: null })]));
+    expect(p.live).toEqual([]);
+    expect(p.unlinked).toEqual([]);
+    expect(p.takeDown).toEqual([]);
+    expect(p.removable).toEqual([]);
+    expect(p.removed).toEqual([{ platform: "facebook", at: REMOVED_AT }]);
+  });
+
+  test("ac24_has_live_variant_and_all_removed_hold_when_the_only_live_attempt_is_unpublished", () => {
+    const only = attempts([item("gbp", { unpublished_at: REMOVED_AT })]);
+    expect(detail.hasLiveVariant(only)).toBe(true);
+    expect(lib.allRemoved(only)).toBe(true);
+    const mixed = attempts([item("gbp", { unpublished_at: REMOVED_AT }), item("facebook")]);
+    expect(lib.allRemoved(mixed)).toBe(false);
+    expect(
+      lib.allRemoved(attempts([item("facebook", { status: "failed", remote_id: null })])),
+    ).toBe(false);
+  });
+
+  describe("ac24_unpublish_call", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    test("unpublish_posts_the_api_platform_id", async () => {
+      const seen: { method: string; url: string; body: unknown }[] = [];
+      vi.stubGlobal("fetch", async (input: Request) => {
+        seen.push({ method: input.method, url: input.url, body: await input.json() });
+        return new Response(
+          JSON.stringify({ platform: "gbp", unpublished_at: "2026-10-23T09:30:00Z" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      });
+      const answer = await lib.unpublish("p1", "google_business");
+      expect(answer.ok).toBe(true);
+      expect(seen).toHaveLength(1);
+      expect(seen[0].method).toBe("POST");
+      expect(new URL(seen[0].url).pathname).toBe("/v1/posts/p1/unpublish");
+      expect(seen[0].body).toEqual({ platform: "gbp" });
+    });
+
+    test("unpublish_answers_the_error_code_and_status_and_a_network_failure_as_status_0", async () => {
+      vi.stubGlobal(
+        "fetch",
+        async () =>
+          new Response(JSON.stringify({ error: { code: "publish_busy", message: "Busy." } }), {
+            status: 409,
+            headers: { "content-type": "application/json" },
+          }),
+      );
+      expect(await lib.unpublish("p1", "facebook")).toMatchObject({
+        ok: false,
+        status: 409,
+        code: "publish_busy",
+        message: "Busy.",
+      });
+      vi.stubGlobal("fetch", async () => {
+        throw new TypeError("offline");
+      });
+      expect(await lib.unpublish("p1", "facebook")).toMatchObject({ ok: false, status: 0 });
+    });
   });
 });

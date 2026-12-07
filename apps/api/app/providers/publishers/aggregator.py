@@ -55,8 +55,12 @@ MESSAGES = {
     "aggregator_auth": "Our publishing partner refused our credentials.",
     "aggregator_unavailable": "Our publishing partner could not be reached.",
     "metrics_unavailable": "{name} has no results for this post.",
+    "delete_rejected": "{name} refused to remove the post. Delete it in the {name} app.",
 }
 UNREADABLE = "This brand's publishing connection can't be read."
+# The platforms whose live posts the partner can remove (FR-H6): Instagram's API can't, LinkedIn
+# exports.
+UNPUBLISHABLE: frozenset[Platform] = frozenset({"facebook", "gbp"})
 
 
 def broken_rule(platform: str, media: Media | None) -> str | None:
@@ -177,3 +181,26 @@ class AggregatorPublisher(Publisher):
         if all(v is None for v in result.values()):
             return None
         return PostMetrics(**result)
+
+    async def delete(
+        self,
+        remote_id: str,
+        *,
+        brand_id: uuid.UUID,
+        platform: Platform,
+        aggregator_profile_key: bytes | None,
+    ) -> None:
+        if aggregator_profile_key is None or platform not in UNPUBLISHABLE:
+            await super().delete(
+                remote_id, brand_id=brand_id, platform=platform, aggregator_profile_key=None
+            )
+            return
+        try:
+            key = read_profile_key(self.box, aggregator_profile_key, brand_id)
+        except SecretUnreadable:
+            raise PublishError("profile_key_unreadable", UNREADABLE, True) from None
+        try:
+            await self.client.delete(key, platform=platform, remote_id=remote_id)
+        except AggregatorError as exc:
+            message = MESSAGES[exc.code].format(name=PLATFORM_NAMES[platform])
+            raise PublishError(exc.code, message, exc.retryable) from None

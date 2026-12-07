@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useReturnFocus } from "@/components/brand/return-focus";
 import { platform, type Platform } from "@/components/brand/types";
@@ -22,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiError } from "@/lib/api/client";
 import {
+  allRemoved,
   getAttempts,
   getClicks,
   getMetrics,
@@ -32,12 +35,14 @@ import {
   toPublish,
   toResults,
   unknownPlatforms,
+  unpublish,
 } from "@/lib/api/post-detail";
 import type { components } from "@/lib/api/schema";
-import { useBrandHeader } from "@/lib/api/strategy";
+import { toView, useBrandHeader } from "@/lib/api/strategy";
 
 type PostOut = components["schemas"]["PostOut"];
-type Attempts = UseQueryResult<components["schemas"]["AttemptsOut"]>;
+type AttemptsOut = components["schemas"]["AttemptsOut"];
+type Attempts = UseQueryResult<AttemptsOut>;
 
 const POLL_MS = 2000;
 const POLL_FOR_MS = 2 * 60 * 1000;
@@ -251,7 +256,7 @@ function Loaded({
       toast({
         variant: "success",
         title: "Publishing again",
-        description: "It goes out within a minute.",
+        description: "It goes out soon. The time on this page is the latest.",
       });
       startPolling();
       return refetch();
@@ -270,6 +275,79 @@ function Loaded({
             description: "Ask an owner, admin or editor to publish.",
           }
         : { title: "Couldn't retry", description: "Check your connection and try again." }),
+    });
+  };
+
+  // Remove (FR-H6): confirmed in a dialog, one platform at a time.
+  const router = useRouter();
+  // The platform outlives the close, so the dialog keeps its text while it animates out.
+  const [confirming, setConfirming] = React.useState<Platform | null>(null);
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [removing, setRemoving] = React.useState<Platform | null>(null);
+  const removeFocus = useReturnFocus();
+  // Set once the Remove button goes (a success, or a 409's refetch that drops it): the dialog may
+  // close after that, and focus belongs on the h1 then.
+  const removed = React.useRef(false);
+  const remove = async (p: Platform) => {
+    if (removing) return;
+    setRemoving(p);
+    const key = ["post", post.id, "attempts"];
+    // Before and after the call: a read of the old row never lands over the removal.
+    await queryClient.cancelQueries({ queryKey: key });
+    const r = await unpublish(post.id, p);
+    const name = platform(p).short;
+    if (r.ok) {
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData<AttemptsOut>(
+        key,
+        (old) =>
+          old && {
+            ...old,
+            items: old.items.map((i) =>
+              i.unpublishable && toView(i.platform) === p
+                ? { ...i, unpublished_at: r.value.unpublished_at, unpublishable: false }
+                : i,
+            ),
+          },
+      );
+      setRemoving(null);
+      toast({ variant: "success", title: `Removed from ${name}` });
+      removed.current = true;
+      focusHeading();
+      return void attempts.refetch();
+    }
+    // Rendered at once, so the button is enabled again before it gets focus back.
+    flushSync(() => setRemoving(null));
+    removeFocus.onCloseAutoFocus(new Event("focus"));
+    if (r.status === 409 && r.code === "publish_busy")
+      return toast({
+        title: "This post is being published",
+        description: "Try again in a minute.",
+      });
+    if (r.status === 409) {
+      const back = document.activeElement;
+      void attempts.refetch().then(({ data }) => {
+        // The answer can take the Remove button away: focus moves to the h1 before it goes.
+        const still = data?.items.some((i) => i.unpublishable && toView(i.platform) === p);
+        if (still) return;
+        removed.current = true;
+        if ([back, document.body].includes(document.activeElement)) focusHeading();
+      });
+    }
+    if (r.status === 403)
+      return toast({
+        variant: "error",
+        title: "You can't remove posts",
+        description: "Ask an owner, admin or editor to remove posts.",
+      });
+    const reconnect = `/settings/social-accounts?brand=${encodeURIComponent(brandId)}`;
+    toast({
+      variant: "error",
+      title: "Couldn't remove it",
+      description: r.message ?? "Check your connection and try again.",
+      ...(r.code === "account_disconnected" && {
+        action: { label: "Reconnect", altText: "Reconnect", onClick: () => router.push(reconnect) },
+      }),
     });
   };
 
@@ -293,7 +371,7 @@ function Loaded({
     : (metrics.isError && !metrics.data) || (clicks.isError && !clicks.data)
       ? { state: "error", onRetry: () => reload([metrics, clicks]) }
       : metrics.data && clicks.data
-        ? toResults(metrics.data, clicks.data)
+        ? { ...toResults(metrics.data, clicks.data), removed: allRemoved(attempts.data!) }
         : { state: "loading" };
   const shown = unknown ?? [];
   return (
@@ -315,7 +393,40 @@ function Loaded({
         }
         retrying={retrying}
         canPublish={canPublish}
+        onRemove={(p) => {
+          removeFocus.remember();
+          removed.current = false;
+          setConfirming(p);
+          setConfirmOpen(true);
+        }}
+        removing={removing}
       />
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent
+          onCloseAutoFocus={(e) => {
+            if (!removed.current) return removeFocus.onCloseAutoFocus(e);
+            e.preventDefault();
+            focusHeading();
+          }}
+        >
+          {confirming && (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{`Remove this post from ${platform(confirming).short}?`}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {`We delete it on ${platform(confirming).short}. You can't undo this.`}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" onClick={() => void remove(confirming)}>
+                  {`Remove from ${platform(confirming).short}`}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          )}
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={unknown !== null} onOpenChange={(o) => !o && setUnknown(null)}>
         <AlertDialogContent onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
           <AlertDialogHeader>

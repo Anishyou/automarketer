@@ -6,7 +6,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from app.core.errors import AppError
 from app.core.safe_http import FetchError, FetchResponse, MockTransport, Resolver, SafeHttpClient
@@ -17,6 +17,9 @@ if TYPE_CHECKING:
     from app.providers.aggregator.fake import FakeAggregator
 
 TIMEOUT = 60.0
+# An unpublish holds the post's publish lock over its call; ending well inside a publish job's
+# retry window (10 s + 20 s) lets a run that found the lock held go out on a later try.
+DELETE_TIMEOUT = 15.0
 MAX_BYTES = 256 * 1024
 WIRE: dict[SocialPlatform, str] = {"instagram": "instagram", "facebook": "facebook", "gbp": "gmb"}
 FROM_WIRE = {wire: platform for platform, wire in WIRE.items()}
@@ -40,6 +43,7 @@ METRIC_FIELDS = {
     "clicks": "clicksCount",
 }
 MAX_METRIC = 2_147_483_647  # the int4 column
+Method = Literal["GET", "POST", "DELETE"]
 
 
 class AggregatorError(AppError):
@@ -121,26 +125,33 @@ class AggregatorClient:
         return f"AggregatorClient({self._base_url!r})"
 
     async def _send(
-        self, path: str, profile_key: str | None, body: dict[str, Any] | None
+        self,
+        method: Method,
+        path: str,
+        profile_key: str | None,
+        body: dict[str, Any] | None,
+        cap: float = TIMEOUT,
     ) -> FetchResponse:
-        """A POST of `body`, or a GET without one; never follows a redirect."""
+        """`method` with `body` as JSON (GET sends none); never follows a redirect."""
         headers = {"Authorization": f"Bearer {self._api_key}"}
         if profile_key is not None:
             headers["Profile-Key"] = profile_key
         url = self._base_url + path
         async with SafeHttpClient(
-            resolver=self._resolver, transport=self._transport, timeout=TIMEOUT, max_bytes=MAX_BYTES
+            resolver=self._resolver, transport=self._transport, timeout=cap, max_bytes=MAX_BYTES
         ) as http:
-            if body is None:
+            if method == "GET":
                 return await http.get(url, headers=headers, follow_redirects=False)
+            if method == "DELETE":
+                return await http.delete(url, json=body, headers=headers)
             return await http.post(url, json=body, headers=headers)
 
     async def _call(
-        self, path: str, profile_key: str | None, body: dict[str, Any] | None
+        self, method: Method, path: str, profile_key: str | None, body: dict[str, Any] | None
     ) -> dict[str, Any]:
         """Every call but post: any failure is unavailable, except auth and rate limits."""
         try:
-            response = await self._send(path, profile_key, body)
+            response = await self._send(method, path, profile_key, body)
         except FetchError:
             raise _unavailable() from None
         if response.status in (401, 403):
@@ -153,7 +164,7 @@ class AggregatorClient:
         return data
 
     async def create_profile(self, title: str) -> str:
-        data = await self._call("/api/profiles/profile", None, {"title": title})
+        data = await self._call("POST", "/api/profiles/profile", None, {"title": title})
         key = data.get("profileKey")
         if data.get("status") != "success" or not isinstance(key, str):
             raise _unavailable()
@@ -168,14 +179,14 @@ class AggregatorClient:
             "profileKey": profile_key,
             "redirect": redirect,
         }
-        data = await self._call("/api/profiles/generateJWT", None, body)
+        data = await self._call("POST", "/api/profiles/generateJWT", None, body)
         url = _url(data.get("url"))
         if data.get("status") != "success" or url is None:
             raise _unavailable()
         return url
 
     async def linked_accounts(self, profile_key: str) -> dict[Platform, str | None]:
-        data = await self._call("/api/user", profile_key, None)
+        data = await self._call("GET", "/api/user", profile_key, None)
         active, names = data.get("activeSocialAccounts"), data.get("displayNames")
         if not isinstance(active, list) or not isinstance(names, list):
             raise _unavailable()
@@ -213,7 +224,7 @@ class AggregatorClient:
         if platform == "gbp" and link:
             body["gmbOptions"] = {"callToAction": {"actionType": "learn_more", "url": link}}
         try:
-            response = await self._send("/api/post", profile_key, body)
+            response = await self._send("POST", "/api/post", profile_key, body)
         except FetchError as exc:
             if exc.code in NEVER_SENT:
                 raise _unavailable() from None
@@ -255,7 +266,7 @@ class AggregatorClient:
         wire = WIRE[cast(SocialPlatform, platform)]
         body = {"id": remote_id, "platforms": [wire]}
         try:
-            response = await self._send("/api/analytics/post", profile_key, body)
+            response = await self._send("POST", "/api/analytics/post", profile_key, body)
         except FetchError:
             raise _unavailable() from None
         status = response.status
@@ -280,3 +291,30 @@ class AggregatorClient:
         if not 200 <= status < 300 or not ok or not isinstance(analytics, dict):
             raise _unavailable()
         return {field: _metric(analytics.get(name)) for field, name in METRIC_FIELDS.items()}
+
+    async def delete(self, profile_key: str, *, platform: Platform, remote_id: str) -> None:
+        """Removes one live post from `platform` (FR-H6); a lost answer is unavailable, so the
+        caller keeps the post live and the user can try again."""
+        body = {"id": remote_id, "platforms": [WIRE[cast(SocialPlatform, platform)]]}
+        try:
+            response = await self._send("DELETE", "/api/post", profile_key, body, DELETE_TIMEOUT)
+        except FetchError:
+            raise _unavailable() from None
+        status = response.status
+        if status in (401, 403):
+            raise AggregatorError("aggregator_auth", True)
+        if status == 429:
+            raise AggregatorError("rate_limited", True)
+        if 300 <= status < 400 or status == 408 or status >= 500:
+            raise _unavailable()
+        data = _json(response)
+        if 400 <= status < 500:
+            errors = data.get("errors") if isinstance(data, dict) else None
+            first = errors[0] if isinstance(errors, list) and errors else None
+            code = first.get("code") if isinstance(first, dict) else None
+            disconnected = type(code) is int and code == 156
+            raise AggregatorError(
+                "account_disconnected" if disconnected else "delete_rejected", False
+            )
+        if not isinstance(data, dict) or data.get("status") != "success":
+            raise _unavailable()

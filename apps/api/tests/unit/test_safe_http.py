@@ -685,3 +685,49 @@ class TestFR_H8:
             res = await c.get("https://example.com/")
         assert (res.status, res.content) == (200, b"there")
         assert [r.headers["host"] for r in rec.requests] == ["example.com", "other.com"]
+
+
+class TestFR_H6:
+    # AC 10: delete()
+    async def test_fr_h6_10_delete_sends_a_json_body(self) -> None:
+        rec = Rec(lambda r: httpx.Response(200, json={"ok": True}))
+        async with client(rec) as c:
+            res = await c.delete(
+                "https://example.com/api/post",
+                json={"id": "x", "platforms": ["facebook"]},
+                headers={"Authorization": "Bearer test-api-key"},
+            )
+        [req] = rec.requests
+        assert req.method == "DELETE"
+        assert req.url.host == PUB
+        assert req.url.path == "/api/post"
+        assert req.headers["host"] == "example.com"
+        assert req.headers["authorization"] == "Bearer test-api-key"
+        assert req.headers["content-type"] == "application/json"
+        assert json.loads(req.content) == {"id": "x", "platforms": ["facebook"]}
+        assert (res.status, json.loads(res.content)) == (200, {"ok": True})
+
+    @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+    async def test_fr_h6_10_delete_returns_a_redirect_without_following_it(
+        self, status: int
+    ) -> None:
+        rec = Rec(lambda r: httpx.Response(status, headers={"Location": "https://other.com/x"}))
+        resolve = Resolve({"example.com": [PUB], "other.com": [PUB]})
+        async with client(rec, resolve) as c:
+            res = await c.delete("https://example.com/", json={"a": 1})
+        assert res.status == status
+        assert [r.headers["host"] for r in rec.requests] == ["example.com"]
+        assert "other.com" not in [h for h, _ in resolve.calls]
+
+    async def test_fr_h6_10_delete_refuses_a_private_address(self) -> None:
+        rec = Rec()
+        async with client(rec, Resolve({"example.com": ["10.0.0.1"]})) as c:
+            await expect_error(c.delete("https://example.com/", json={}), "blocked_address", 422)
+        assert rec.requests == []
+
+    async def test_fr_h6_10_delete_honours_max_bytes(self) -> None:
+        rec = Rec(lambda r: httpx.Response(200, content=b"x" * 11))
+        async with client(rec) as c:
+            await expect_error(
+                c.delete("https://example.com/", json={}, max_bytes=10), "too_large", 502
+            )

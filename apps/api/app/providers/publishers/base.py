@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.domain.strategy import Platform
+from app.domain.strategy import PLATFORM_NAMES, Platform
 
 
 @dataclass(frozen=True)
@@ -96,3 +96,20 @@ class Publisher(ABC):
     ) -> PostMetrics | None:
         """None when there are no metrics (never a PostMetrics of seven Nones); raises
         PublishError on failure."""
+
+    async def delete(
+        self,
+        remote_id: str,
+        *,
+        brand_id: uuid.UUID,
+        platform: Platform,
+        aggregator_profile_key: bytes | None,
+    ) -> None:
+        """Removes a live post (FR-H6); raises PublishError, `unpublish_unsupported` unless the
+        publisher can."""
+        name = PLATFORM_NAMES[platform]
+        raise PublishError(
+            "unpublish_unsupported",
+            f"We can't remove posts from {name}. Delete it in the {name} app.",
+            False,
+        )

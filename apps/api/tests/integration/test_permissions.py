@@ -380,3 +380,7 @@ class TestFR_E1_AutoWrite:
 class TestFR_H6:
     def test_fr_h6_20_attempts_route_takes_part_in_the_sweeps(self) -> None:
         assert ("GET", "/v1/posts/{post_id}/attempts") in SCOPED
+
+    def test_fr_h6_22_unpublish_route_takes_part_in_the_sweeps(self) -> None:
+        assert ("POST", "/v1/posts/{post_id}/unpublish") in WRITES
+        assert ("POST", "/v1/posts/{post_id}/unpublish") in SCOPED

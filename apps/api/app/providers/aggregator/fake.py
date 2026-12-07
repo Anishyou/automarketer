@@ -1,6 +1,6 @@
 """FakeAggregator (FR-H8): an in-process server for the aggregator contract, behind a
 MockTransport, so fake mode and tests never touch the network. Tests script it through
-`linked`, `analytics`, `fail_next` and `fail_after_record`."""
+`linked`, `analytics`, `fail_next` and `fail_after_record`, and read `deleted`."""
 
 import hashlib
 import json
@@ -11,6 +11,7 @@ from typing import Any
 
 from app.core.safe_http import MockTransport, Request, Response
 from app.domain.social_accounts import SOCIAL_PLATFORMS, SocialPlatform
+from app.domain.strategy import PLATFORM_NAMES
 from app.providers.aggregator.client import FROM_WIRE, WIRE
 
 FAKE_HOST = "aggregator.fake.invalid"
@@ -51,6 +52,7 @@ class FakeAggregator:
         self.linked: dict[str, dict[SocialPlatform, str]] = {}
         self.posts: dict[str, dict[str, Any]] = {}  # idempotencyKey -> the first response
         self.analytics: dict[str, dict[str, Any]] = {}  # post id -> analytics, else the default
+        self.deleted: list[str] = []  # post ids, in order; stateless like analytics
         self.requests: list[Request] = []
         # Each item answers one request: fail_next instead of handling it (nothing recorded),
         # fail_after_record after handling it (accepted, then the answer is lost).
@@ -96,7 +98,9 @@ class FakeAggregator:
             jwt = f"fake-jwt-{uuid.uuid4().hex[:12]}"
             return Response(200, json={"status": "success", "token": jwt, "url": body["redirect"]})
         key = request.headers.get("profile-key", "")
-        not_linked = f"{wire or 'The platform'} is not linked for this profile."
+        named = FROM_WIRE.get(wire)
+        name = PLATFORM_NAMES[named] if named is not None else wire or "The platform"
+        not_linked = f"{name} is not linked for this profile."
         if not FAKE_KEY_RE.fullmatch(key):
             return _error(400, wire, NOT_LINKED, not_linked)
         linked = self._linked(key)
@@ -145,4 +149,13 @@ class FakeAggregator:
                     wire: {"id": post_id, "analytics": analytics},
                 },
             )
+        if (request.method, path) == ("DELETE", "/api/post"):
+            platform = FROM_WIRE.get(wire)
+            if platform is None or platform not in linked:
+                return _error(400, wire, NOT_LINKED, not_linked)
+            post_id = body.get("id")
+            if not isinstance(post_id, str) or not FAKE_POST_RE.fullmatch(post_id):
+                return _error(404, wire, 404, "Post not found.")
+            self.deleted.append(post_id)
+            return Response(200, json={"status": "success", "id": post_id})
         return _error(404, wire, 404, "Unknown endpoint.")

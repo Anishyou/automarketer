@@ -1,4 +1,4 @@
-"""Publish attempt history and publish now (FR-H6) under /v1/posts/{post_id}/…"""
+"""Publish attempt history, publish now and unpublish (FR-H6) under /v1/posts/{post_id}/…"""
 
 import uuid
 from datetime import datetime
@@ -9,12 +9,14 @@ from pydantic import BaseModel, ConfigDict
 
 from app.api.assets import Store
 from app.api.deps import Db, authorize
+from app.api.social_accounts import Aggregator, AppSettings
 from app.core.permissions import Permission
 from app.domain.accounts import Membership
 from app.domain.posts import Post, PostStatus
 from app.domain.publishing import AttemptStatus
 from app.domain.strategy import Platform
-from app.services import publish_now, publishing
+from app.providers.publishers import build_publishers
+from app.services import publish_now, publishing, unpublish
 
 access = authorize(read=Permission.view, write=Permission.edit, resource=Post)
 # The same callable as the router dependency, so FastAPI runs it once.
@@ -41,6 +43,8 @@ class AttemptOut(BaseModel):
     error: AttemptError | None
     started_at: datetime
     finished_at: datetime | None
+    unpublished_at: datetime | None  # removed from the platform (the attempt stays succeeded)
+    unpublishable: bool  # live, and the partner can remove it now
 
 
 class AttemptsOut(BaseModel):
@@ -63,6 +67,7 @@ COLUMNS = (
     "remote_id",
     "url",
     "finished_at",
+    "unpublished_at",
 )
 
 
@@ -77,6 +82,7 @@ async def list_attempts(post_id: uuid.UUID, db: Db, member: Access, storage: Sto
             "export_url": await storage.signed_url(a.export_key) if a.export_key else None,
             "error": {"code": a.error_code, "message": a.error_message} if a.error_code else None,
             "started_at": a.created_at,
+            "unpublishable": unpublish.unpublishable(a),
         }
         for a in attempts
     ]
@@ -112,3 +118,34 @@ async def publish_post_now(
     confirm = body.confirm_unknown if body is not None else False
     post = await publish_now.publish_now(db, member.workspace_id, post_id, confirm)
     return PublishNowOut.model_validate(post, from_attributes=True)
+
+
+class UnpublishIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    platform: Platform
+
+
+class UnpublishOut(BaseModel):
+    platform: Platform
+    unpublished_at: datetime
+
+
+@router.post("/{post_id}/unpublish")
+async def unpublish_post(
+    post_id: uuid.UUID,
+    body: UnpublishIn,
+    db: Db,
+    member: Access,
+    storage: Store,
+    settings: AppSettings,
+    aggregator: Aggregator,
+) -> UnpublishOut:
+    at = await unpublish.unpublish(
+        db,
+        build_publishers(settings, storage, aggregator),
+        workspace_id=member.workspace_id,
+        post_id=post_id,
+        platform=body.platform,
+        user_id=member.user_id,
+    )
+    return UnpublishOut(platform=body.platform, unpublished_at=at)
