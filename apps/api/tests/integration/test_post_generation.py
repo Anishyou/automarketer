@@ -557,6 +557,8 @@ class TestFR_E1:
             "ai_generated",
             "visual_reason",
             "review_flags",
+            "video",
+            "poster_asset_id",
         }
         assert v["caption"] == pg().compose(v["platform"], v["text"], v["hashtags"])
         assert v["ai_generated"] is True

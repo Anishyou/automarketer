@@ -44,6 +44,7 @@ class ApprovalPostOut(BaseModel):
     platforms: list[Platform]
     photo_url: str | None
     photo_alt: str | None
+    video_note: str | None  # "Slideshow video of {n} photos" or "Video" in the photo's place
 
 
 class ApprovalChangeOut(BaseModel):

@@ -1056,6 +1056,8 @@ export interface components {
             photo_url: string | null;
             /** Photo Alt */
             photo_alt: string | null;
+            /** Video Note */
+            video_note: string | null;
         };
         /**
          * ApprovalTapIn
@@ -2515,6 +2517,10 @@ export interface components {
             visual_reason: string;
             /** Review Flags */
             review_flags: components["schemas"]["ReviewFlag"][];
+            /** Video */
+            video: boolean;
+            /** Poster Asset Id */
+            poster_asset_id: string | null;
         };
         /** VersionSummaryOut */
         VersionSummaryOut: {

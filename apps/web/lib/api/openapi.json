@@ -3564,6 +3564,17 @@
               }
             ],
             "title": "Photo Alt"
+          },
+          "video_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Note"
           }
         },
         "type": "object",
@@ -3573,7 +3584,8 @@
           "starts_at",
           "platforms",
           "photo_url",
-          "photo_alt"
+          "photo_alt",
+          "video_note"
         ],
         "title": "ApprovalPostOut"
       },
@@ -7625,6 +7637,22 @@
             },
             "type": "array",
             "title": "Review Flags"
+          },
+          "video": {
+            "type": "boolean",
+            "title": "Video"
+          },
+          "poster_asset_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Asset Id"
           }
         },
         "type": "object",
@@ -7642,7 +7670,9 @@
           "asset_id",
           "ai_generated",
           "visual_reason",
-          "review_flags"
+          "review_flags",
+          "video",
+          "poster_asset_id"
         ],
         "title": "VariantOut"
       },

@@ -547,6 +547,7 @@ class TestFR_G7_TapTable:
             "platforms",
             "photo_url",
             "photo_alt",
+            "video_note",
         }
         (event,) = await rig.events(post.post_id)
         assert (event["kind"], event["channel"], event["actor_id"]) == (

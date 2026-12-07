@@ -19,12 +19,14 @@ from app.core.permissions import MATRIX, Permission
 from app.core.settings import get_settings
 from app.domain.accounts import Membership, Role, User
 from app.domain.approvals import ApprovalLink
+from app.domain.assets import Asset
 from app.domain.brands import Brand, BrandProfileVersion
 from app.domain.posts import Post, PostVariant
 from app.domain.reviews import ReviewEvent
 from app.domain.strategy import Platform
+from app.providers.publishers.base import Media
 from app.providers.storage.base import Storage
-from app.services import brand_profile, publishing, review
+from app.services import assets, brand_profile, publishing, review
 from app.services.post_generation import compose
 from app.services.review import UNDO_WINDOW
 
@@ -40,6 +42,7 @@ HEX_ID = re.compile(r"[0-9a-f]{32}")
 APPROVED = ("approved", "scheduled", "publishing", "published", "exported")
 REWRITING = ("rejected", "draft", "generating")
 DEFAULT_BRAND_NAME = "Your brand"
+VIDEO_NOTE = "Slideshow video of {n} photos"
 
 
 def now() -> datetime:
@@ -67,6 +70,17 @@ def url(link: ApprovalLink, action: str) -> str:
 
 def brand_name(profile: BrandProfileVersion | None) -> str:
     return str(profile.fields["name"]["value"]) if profile is not None else DEFAULT_BRAND_NAME
+
+
+def video_note(asset: Asset | None, media: Media | None) -> str | None:
+    """What the digest card and the landing page show in a video's place (FR-G6): None unless
+    the live asset's media is not an image."""
+    if asset is None or asset.deleted_at is not None or media is None:
+        return None
+    if media.content_type.startswith("image/"):
+        return None
+    n = len(assets.scene_ids(asset))
+    return VIDEO_NOTE.format(n=n) if n else "Video"
 
 
 def slot_variant(post: Post) -> PostVariant:
@@ -270,6 +284,11 @@ async def _view(db: AsyncSession, storage: Storage, post: Post) -> dict[str, Any
     profile = await brand_profile._current(db, post.workspace_id, post.brand_id)
     v = slot_variant(post)
     media = await publishing._media(db, v)
+    asset = (
+        await db.scalar(select(Asset).where(Asset.id == v.asset_id, Asset.deleted_at.is_(None)))
+        if v.asset_id is not None
+        else None
+    )
     return {
         "brand": {"id": brand.id, "name": brand_name(profile)},
         "timezone": brand.timezone,
@@ -278,11 +297,12 @@ async def _view(db: AsyncSession, storage: Storage, post: Post) -> dict[str, Any
             "hashtags": v.hashtags,
             "starts_at": post.slot.starts_at,
             "platforms": platforms(post),
-            # A video is no <img>; the landing page shows no media for it.
+            # A video is no <img>; the landing page shows its note instead.
             "photo_url": await storage.signed_url(media.key)
             if media is not None and media.content_type.startswith("image/")
             else None,
             "photo_alt": v.alt_text,
+            "video_note": video_note(asset, media),
         },
     }
 

@@ -16,7 +16,7 @@ from pydantic import (
 )
 
 from app.api.deps import Db, authorize
-from app.api.posts import Access, PostOut, access
+from app.api.posts import Access, PostOut, access, post_outs
 from app.api.validation import CONTROL, TEXT_CONTROL, refuse
 from app.core.permissions import Permission
 from app.domain.accounts import Membership
@@ -182,7 +182,7 @@ async def review_queue(
 ) -> ReviewQueueOut:
     posts, next_cursor, waiting = await review.queue(db, workspace_id, brand_id, cursor, limit)
     return ReviewQueueOut(
-        items=[PostOut.of(p) for p in posts],
+        items=await post_outs(db, posts),
         next_cursor=next_cursor,
         waiting=[WaitingOut(brand_id=b, count=n, timezone=tz) for b, n, tz in waiting],
     )
@@ -202,7 +202,8 @@ async def bulk_approve(
 @router.post("/{post_id}/approve")
 async def approve_post(post_id: uuid.UUID, body: ApproveIn, db: Db, member: Access) -> PostOut:
     post = await review.approve(db, member.workspace_id, member.user_id, post_id, body.base_version)
-    return PostOut.of(post)
+    (out,) = await post_outs(db, [post])
+    return out
 
 
 @router.post("/{post_id}/reject")
@@ -216,7 +217,8 @@ async def reject_post(post_id: uuid.UUID, body: RejectIn, db: Db, member: Access
         list(body.reasons),
         body.note,
     )
-    return PostOut.of(post)
+    (out,) = await post_outs(db, [post])
+    return out
 
 
 @router.patch("/{post_id}")
@@ -230,16 +232,16 @@ async def edit_post(post_id: uuid.UUID, body: PostEditIn, db: Db, member: Access
         body.starts_at,
         [VariantChange(**v.model_dump()) for v in body.variants],
     )
-    return PostReviewOut(post=PostOut.of(post), job_id=job.id if job else None)
+    return PostReviewOut(post=(await post_outs(db, [post]))[0], job_id=job.id if job else None)
 
 
 @router.post("/{post_id}/undo")
 async def undo_post(post_id: uuid.UUID, db: Db, member: Access) -> PostReviewOut:
     post, job = await review.undo(db, member.workspace_id, member.user_id, post_id)
-    return PostReviewOut(post=PostOut.of(post), job_id=job.id if job else None)
+    return PostReviewOut(post=(await post_outs(db, [post]))[0], job_id=job.id if job else None)
 
 
 @router.post("/{post_id}/retry")
 async def retry_post(post_id: uuid.UUID, db: Db, member: Access) -> PostReviewOut:
     post, job = await review.retry(db, member.workspace_id, post_id)
-    return PostReviewOut(post=PostOut.of(post), job_id=job.id)
+    return PostReviewOut(post=(await post_outs(db, [post]))[0], job_id=job.id)
