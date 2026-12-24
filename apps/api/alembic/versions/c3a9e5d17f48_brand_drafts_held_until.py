@@ -1,7 +1,7 @@
 """brand drafts held until
 
 Revision ID: c3a9e5d17f48
-Revises: 45f70647ffba
+Revises: c88d322dfc16
 Create Date: 2026-12-24 12:00:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "c3a9e5d17f48"
-down_revision: Union[str, Sequence[str], None] = "45f70647ffba"
+down_revision: Union[str, Sequence[str], None] = "c88d322dfc16"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
