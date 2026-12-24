@@ -23,7 +23,7 @@ const maxTags = (p: Platform) => (p === "instagram" ? 5 : 15);
 const MAX_TAG = 30;
 const MAX_ALT = 250;
 const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
-const FUTURE = "Pick a time in the future, at most 366 days ahead.";
+export const FUTURE = "Pick a time in the future, at most 366 days ahead.";
 
 export type EditField = "caption" | "hashtags" | "photo" | "alt" | "when";
 

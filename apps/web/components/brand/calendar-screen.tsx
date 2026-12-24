@@ -3,8 +3,19 @@
 import * as React from "react";
 import Link from "next/link";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
-import { ChevronLeft, ChevronRight, CircleAlert } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleAlert, Plus } from "lucide-react";
 import { statusLabel, statusVariant, type Post } from "@/components/post/types";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
@@ -19,6 +30,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { DisabledReason } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import {
+  AddPostSheet,
+  AHEAD,
+  needsStrategy,
+  refusalCopy,
+  type NewSlot,
+  type Refusal,
+  type SlotEditing,
+} from "./add-post-sheet";
 import { problemLink } from "./brand-card";
 import { BrandHeader, BrandTitle, type HeaderBrand } from "./brand-header";
 import { zoneName } from "./calendar-preview";
@@ -70,7 +90,6 @@ function shift(view: CalendarView, anchor: string, by: number) {
 
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const chip = "rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-semibold";
-const AHEAD = 366 * DAY; // the latest a post may move to, as the API allows
 // The workspace's automatic post writing (FR-E1): the Switch row's value and its change.
 export type CalendarAutoWrite = {
   on: boolean;
@@ -85,7 +104,8 @@ const platformsOf = (item: CalendarItem) =>
 // it resolves true (its own toasts tell a failure). `canMove` false keeps everything in place.
 // `onRange` hears the grid's days as [from, to) on every change.
 // `onWritePosts` and `autoWrite` are the real app's Write posts button and Switch row (the
-// prototype passes neither). `children` is the prototype's Prototype states pill.
+// prototype passes neither). `slotEditing` adds Add post, and New idea and Remove post on a slot
+// that can still change (FR-D4). `children` is the prototype's Prototype states pill.
 export function CalendarScreen({
   brand,
   basePath,
@@ -105,6 +125,7 @@ export function CalendarScreen({
   autoWrite,
   onMove,
   canMove = true,
+  slotEditing,
   failedId = null,
   retrying = false,
   onRetryPost,
@@ -127,7 +148,8 @@ export function CalendarScreen({
   writing?: boolean; // a Write posts request is running
   autoWrite?: CalendarAutoWrite;
   onMove?: (id: string, at: string) => void | Promise<boolean>;
-  canMove?: boolean; // false: the viewer may not move anything
+  canMove?: boolean; // false: the viewer may not move, add or change anything
+  slotEditing?: SlotEditing;
   failedId?: string | null; // a post that couldn't be written
   retrying?: boolean;
   onRetryPost?: (item: CalendarItem) => void;
@@ -146,6 +168,13 @@ export function CalendarScreen({
   const [moveDay, setMoveDay] = React.useState("");
   const [dragId, setDragId] = React.useState<string | null>(null);
   const [over, setOver] = React.useState<string | null>(null);
+  const [addOpen, setAddOpen] = React.useState(false);
+  const [addDay, setAddDay] = React.useState(today); // set as it opens, so a refetch can't move it
+  const [removing, setRemoving] = React.useState<CalendarItem | null>(null);
+  const [ideasFor, setIdeasFor] = React.useState<string[]>([]); // slots whose new idea is written
+  // How the open slot's New idea ended: its refusal, or null for a new idea.
+  const [ideaResult, setIdeaResult] = React.useState<{ id: string; refusal: Refusal | null }>();
+  const [changing, setChanging] = React.useState<CalendarItem | null>(null);
   // A post that couldn't be written is brought into view.
   const [shownFailed, setShownFailed] = React.useState(failedId);
   if (failedId !== shownFailed) {
@@ -195,12 +224,12 @@ export function CalendarScreen({
   const movable = (p: CalendarItem) =>
     Boolean(onMove) &&
     (p.kind === "post" ? p.status !== "published" && p.id !== failedId : !locked(p));
-  const blocked = (p: CalendarItem) =>
-    !canMove
-      ? "Ask someone who can edit it."
-      : p.kind === "slot" && generating
-        ? "Wait until the calendar is planned"
-        : undefined;
+  const slotsBlocked = !canMove
+    ? "Ask someone who can edit it."
+    : generating
+      ? "Wait until the calendar is planned"
+      : undefined;
+  const blocked = (p: CalendarItem) => (p.kind === "slot" || !canMove ? slotsBlocked : undefined);
   const draggable = (p: CalendarItem) => movable(p) && !blocked(p);
   // The instant on `day` at the item's brand-zone time, while it is from now to a year ahead.
   const targetAt = (p: CalendarItem, day: string) => {
@@ -286,15 +315,113 @@ export function CalendarScreen({
     returnFocus.remember();
     setSheetId(p.id);
     setMoveDay(dayOf(p.at));
+    setIdeaResult(undefined);
     setSheetOpen(true);
   };
-  const sheetItem = items.find((p) => p.id === sheetId);
+  const listed = items.find((p) => p.id === sheetId);
+  // A slot that went while it was changing stays in the Sheet while it closes.
+  const sheetItem = listed ?? (changing?.id === sheetId ? changing : undefined);
+
+  // What is open and listed when an answer arrives, which may be long after the press.
+  const live = React.useRef({ items, addOpen, sheet: null as string | null });
+  React.useEffect(() => {
+    live.current = { items, addOpen, sheet: sheetOpen ? sheetId : null };
+  });
+  const addFocus = useReturnFocus();
+  const add = async (slot: NewSlot) => {
+    const answer = await slotEditing!.onAdd(slot);
+    const wasOpen = live.current.addOpen;
+    if (answer.ok) {
+      const id = answer.value;
+      if (wasOpen) {
+        setAddOpen(false);
+        setAnchor(dayOf(slot.at));
+        sent(id, undefined);
+      }
+      toast({
+        variant: "success",
+        title: "Post added",
+        description: `It's planned for ${when(slot.at)}.`,
+        action: { label: "Undo", altText: "Undo", onClick: () => sent(id, takeOut(id)) },
+      });
+    } else if (!wasOpen) toast({ variant: "error", ...refusalCopy("add", answer) });
+    return answer;
+  };
+
+  const gone = React.useRef(new Set<string>()); // removed here: a late new idea says nothing
+  const takeOut = async (id: string) => {
+    const answer = await slotEditing!.onRemove(id);
+    if (answer.ok) gone.current.add(id);
+    else toast({ variant: "error", ...refusalCopy("remove", answer) });
+    return answer.ok;
+  };
+  const remove = (p: CalendarItem) => {
+    setRemoving(p);
+    setChanging(p);
+    const done = takeOut(p.id).then((ok) => {
+      setRemoving((cur) => (cur === p ? null : cur));
+      // Close first, as a move does: the modal sheet would cover the toast.
+      if (live.current.sheet === p.id) setSheetOpen(false);
+      return ok;
+    });
+    sent(p.id, done, () =>
+      toast({
+        title: "Post removed",
+        description: `Nothing goes out on ${platformsOf(p)
+          .map((id) => platform(id).short)
+          .join(" and ")} ${when(p.at)}.`,
+      }),
+    );
+  };
+
+  const newIdea = async (p: CalendarItem) => {
+    setChanging(p);
+    setIdeaResult(undefined);
+    setIdeasFor((cur) => [...cur, p.id]);
+    const answer = await slotEditing!.onNewIdea(p.id);
+    setIdeasFor((cur) => cur.filter((id) => id !== p.id));
+    if (gone.current.has(p.id)) return;
+    const refusal = answer.ok ? null : answer;
+    // The Sheet tells it, unless it closed meanwhile or its slot has gone.
+    if (live.current.sheet === p.id) {
+      if (refusal?.code !== "calendar_slot_not_found") return setIdeaResult({ id: p.id, refusal });
+      setSheetOpen(false);
+      sent(p.id, undefined);
+    }
+    if (refusal) return toast({ variant: "error", ...refusalCopy("idea", refusal) });
+    const at = live.current.items.find((x) => x.id === p.id)?.at ?? p.at;
+    toast({ variant: "success", title: "New idea ready", description: `For ${when(at)}.` });
+  };
+  // New idea is disabled while it runs, so the Sheet holds focus; it goes back to the button if
+  // that is still there.
+  const sheetRef = React.useRef<HTMLDivElement>(null);
+  const ideaRef = React.useRef<HTMLButtonElement>(null);
+  const removeRef = React.useRef<HTMLButtonElement>(null);
+  const ideaBusy = sheetOpen && ideasFor.includes(sheetId ?? "");
+  const wasIdeaBusy = React.useRef(false);
+  React.useEffect(() => {
+    const active = document.activeElement;
+    if (
+      wasIdeaBusy.current &&
+      !ideaBusy &&
+      (!active ||
+        [document.body, ideaRef.current, sheetRef.current].includes(active as HTMLElement))
+    )
+      (ideaRef.current ?? sheetRef.current)?.focus();
+    wasIdeaBusy.current = ideaBusy;
+  }, [ideaBusy]);
 
   const period =
     view === "month"
       ? dayLabel(anchor, "MMMM yyyy")
       : `${dayLabel(days[0], "d MMM")} to ${dayLabel(days[6], "d MMM yyyy")}`;
   const unit = view === "month" ? "month" : "week";
+  // Add post opens on the shown period's first empty day from tomorrow on, or else its first day.
+  const shownFrom = view === "month" ? `${anchor.slice(0, 7)}-01` : from;
+  const tomorrow = addDays(today, 1);
+  const firstDay = shownFrom < tomorrow ? tomorrow : shownFrom > lastDay ? lastDay : shownFrom;
+  const taken = new Set(items.map((p) => dayOf(p.at)));
+  const emptyDay = days.find((k) => k >= firstDay && k <= lastDay && !taken.has(k)) ?? firstDay;
 
   const drop = (k: string) => ({
     onDragOver: (e: React.DragEvent) => {
@@ -328,6 +455,7 @@ export function CalendarScreen({
     const status =
       p.kind === "slot" ? null : failed ? "Couldn't write this post" : statusLabel[p.status];
     const lock = locked(p);
+    const ideaComing = ideasFor.includes(p.id);
     const time = (
       <span
         className={cn(
@@ -379,6 +507,7 @@ export function CalendarScreen({
           status,
           p.pillar,
           lock && (lock === "written" ? "post written" : "time passed"),
+          ideaComing && "writing a new idea",
         ]
           .filter(Boolean)
           .join(", ")}
@@ -396,7 +525,14 @@ export function CalendarScreen({
                 {time}
                 {icons}
               </span>
-              <span className="line-clamp-4 text-caption text-pretty break-words">{p.idea}</span>
+              <span
+                className={cn(
+                  "line-clamp-4 text-caption text-pretty break-words",
+                  ideaComing && "text-muted-foreground",
+                )}
+              >
+                {ideaComing ? "Writing a new idea" : p.idea}
+              </span>
             </span>
           ) : (
             <>
@@ -476,6 +612,13 @@ export function CalendarScreen({
         </Button>
       }
     />
+  );
+
+  const views = (
+    <TabsList aria-label="View">
+      <TabsTrigger value="month">Month</TabsTrigger>
+      <TabsTrigger value="week">Week</TabsTrigger>
+    </TabsList>
   );
 
   return (
@@ -620,10 +763,27 @@ export function CalendarScreen({
                 Today
               </Button>
             </div>
-            <TabsList aria-label="View">
-              <TabsTrigger value="month">Month</TabsTrigger>
-              <TabsTrigger value="week">Week</TabsTrigger>
-            </TabsList>
+            {slotEditing ? (
+              <div className="flex items-center justify-between gap-3 max-sm:w-full">
+                {views}
+                <DisabledReason reason={slotsBlocked}>
+                  <Button
+                    variant="secondary"
+                    disabled={Boolean(slotsBlocked)}
+                    onClick={() => {
+                      addFocus.remember();
+                      setAddDay(emptyDay);
+                      setAddOpen(true);
+                    }}
+                  >
+                    <Plus aria-hidden />
+                    Add post
+                  </Button>
+                </DisabledReason>
+              </div>
+            ) : (
+              views
+            )}
           </div>
           <p className="-mt-1 text-caption text-muted-foreground">
             {onMove ? (
@@ -714,8 +874,31 @@ export function CalendarScreen({
         </Tabs>
       )}
 
-      <Sheet open={sheetOpen && Boolean(sheetItem)} onOpenChange={setSheetOpen}>
-        <SheetContent aria-describedby={undefined} onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
+      {slotEditing && (
+        <AddPostSheet
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          // After an add, focus is on its way to the new card.
+          onCloseAutoFocus={(e) =>
+            focusAfter.current ? e.preventDefault() : addFocus.onCloseAutoFocus(e)
+          }
+          strategy={slotEditing.strategy}
+          strategyHref={`${basePath}/brands/${brand.id}/strategy`}
+          onAdd={add}
+          day={addDay}
+          today={today}
+          lastDay={lastDay}
+          now={nowMs}
+          tz={tz}
+        />
+      )}
+
+      <Sheet open={sheetOpen && Boolean(listed)} onOpenChange={setSheetOpen}>
+        <SheetContent
+          ref={sheetRef}
+          aria-describedby={undefined}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+        >
           {sheetItem && (
             <>
               <SheetHeader>
@@ -767,6 +950,44 @@ export function CalendarScreen({
                       </span>
                       {sheetItem.whyNow && (
                         <p className="text-body text-pretty break-words">{`Why now: ${sheetItem.whyNow}`}</p>
+                      )}
+                      {slotEditing && !locked(sheetItem) && (
+                        <div className="flex flex-col items-start gap-2">
+                          <DisabledReason reason={slotsBlocked}>
+                            <Button
+                              ref={ideaRef}
+                              variant="secondary"
+                              loading={ideaBusy}
+                              disabled={Boolean(slotsBlocked) || removing?.id === sheetItem.id}
+                              aria-describedby="new-idea-help"
+                              onClick={() => void newIdea(sheetItem)}
+                            >
+                              New idea
+                            </Button>
+                          </DisabledReason>
+                          <FieldDescription id="new-idea-help" role="status">
+                            {ideaBusy
+                              ? "Writing a new idea. You can close this while we do."
+                              : ideaResult?.id === sheetItem.id && !ideaResult.refusal
+                                ? "New idea ready."
+                                : "Replaces the idea above with a new one."}
+                          </FieldDescription>
+                        </div>
+                      )}
+                      {ideaResult?.id === sheetItem.id && ideaResult.refusal && (
+                        <Banner
+                          variant="danger"
+                          {...refusalCopy("idea", ideaResult.refusal)}
+                          action={
+                            needsStrategy(ideaResult.refusal) && (
+                              <Button variant="secondary" size="sm" asChild>
+                                <Link href={`${basePath}/brands/${brand.id}/strategy`}>
+                                  Go to strategy
+                                </Link>
+                              </Button>
+                            )
+                          }
+                        />
                       )}
                     </>
                   )}
@@ -848,6 +1069,48 @@ export function CalendarScreen({
                         </div>
                       </form>
                     )
+                  )}
+                  {slotEditing && sheetItem.kind === "slot" && !locked(sheetItem) && (
+                    <AlertDialog>
+                      <DisabledReason reason={slotsBlocked}>
+                        <AlertDialogTrigger asChild>
+                          <Button
+                            ref={removeRef}
+                            variant="destructive"
+                            className="w-fit"
+                            loading={removing?.id === sheetItem.id}
+                            disabled={Boolean(slotsBlocked)}
+                          >
+                            Remove post
+                          </Button>
+                        </AlertDialogTrigger>
+                      </DisabledReason>
+                      <AlertDialogContent
+                        // The trigger is disabled while the removal runs: the Sheet holds focus.
+                        onCloseAutoFocus={(e) => {
+                          e.preventDefault();
+                          if (live.current.sheet !== sheetItem.id) return;
+                          const button = removeRef.current;
+                          (button && !button.disabled ? button : sheetRef.current)?.focus();
+                        }}
+                      >
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Remove this post?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            Its idea leaves the calendar. You can&apos;t undo this.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <AlertDialogAction
+                            variant="destructive"
+                            onClick={() => remove(sheetItem)}
+                          >
+                            Remove post
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
                   )}
                   {sheetItem.kind === "post" && (
                     <div className="flex flex-wrap gap-2">
