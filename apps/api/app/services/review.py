@@ -1,6 +1,7 @@
 """The review queue (FR-G1..G4): the queue, approve, reject with regeneration, edits as
-ReviewEvents, undo, retry and bulk approve, and the review_check and post_regeneration jobs. Every
-ReviewEvent adds 1 to posts.version. This module owns the moves into and out of `needs_review`;
+ReviewEvents, undo, retry and bulk approve, and the review_check, post_regeneration and
+photo_repick jobs. Every ReviewEvent adds 1 to posts.version. This module owns the moves into and
+out of `needs_review`;
 job 029 (the publisher) owns approved -> scheduled -> publishing -> published/failed."""
 
 import contextlib
@@ -53,6 +54,7 @@ UNDOABLE = {"approved": "approve", "scheduled": "approve", "rejected": "reject",
 EDIT_FIELDS = ("text", "hashtags", "first_comment", "alt_text", "asset_id")
 RECHECK = ReviewFlag(level="block", code=gate.RECHECK_PENDING, message=gate.RECHECK_MESSAGE)
 SKIPPED = {"outcome": "skipped"}
+CHOSEN_BY_REVIEWER = "Chosen by a reviewer."
 
 
 def now() -> datetime:
@@ -260,16 +262,7 @@ async def edit(
         )
         post.slot.starts_at = moved.astimezone(UTC)
     for variant, values in planned:
-        replaced = (
-            await db.get(Asset, variant.asset_id)
-            if "asset_id" in values and variant.asset_id is not None
-            else None
-        )
-        for name, value in values.items():
-            setattr(variant, name, value)
-        variant.review_flags = [RECHECK.model_dump(mode="json")]
-        if replaced is not None and replaced.variant == assets.OVERLAY:
-            await post_generation.discard_video(db, replaced.id)
+        await _change(db, variant, values)
     _event(db, post, "edit", user_id, diff=diff)
     job = await _settle(db, post)
     await db.commit()
@@ -503,6 +496,78 @@ async def regenerate(
     return {"outcome": "regenerated", "post_id": str(post_id)}
 
 
+async def repick(
+    engine: AsyncEngine, workspace_id: uuid.UUID, brand_id: uuid.UUID, ctx: JobContext
+) -> dict[str, Any]:
+    """FR-N2: the owner's photos into the brand's drafts in review that show a crawled photo, or an
+    AI image or nothing for lack of a real one. The swap is a system `edit`, so the reviewer sees
+    the new photo before approving; the copy, with its alt text, stays."""
+    async with AsyncSession(engine) as db:
+        post_ids = await _repick_candidates(db, workspace_id, brand_id)
+    swapped = 0
+    for post_id in post_ids:
+        await ctx.raise_if_cancelled()
+        async with AsyncSession(engine) as db:
+            post = await _read(db, workspace_id, post_id, lock=True)
+            if post is None or post.status != "needs_review":
+                continue
+            variants = [v for v in post.variants if await _repickable(db, v)]
+            if not variants:
+                continue
+            photos = await post_generation._real_photos(db, workspace_id, brand_id, (), 1)
+            if not photos or photos[0].source != "owner":
+                continue
+            photo = photos[0]
+            diff = [_entry("asset_id", v.platform, v.asset_id, photo.id) for v in variants]
+            for v in variants:
+                await _change(
+                    db,
+                    v,
+                    {
+                        "asset_id": photo.id,
+                        "visual_source": "owner",
+                        "ai_generated": False,
+                        "visual_reason": post_generation.OWNER_PHOTO_ARRIVED,
+                    },
+                )
+            _event(db, post, "edit", None, diff=diff)
+            await _settle(db, post)
+            await db.commit()
+        swapped += 1
+    log.info("visuals_repicked", brand_id=str(brand_id), posts=swapped)
+    return {"outcome": "repicked", "posts": swapped}
+
+
+async def _repick_candidates(
+    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID
+) -> list[uuid.UUID]:
+    return list(
+        await db.scalars(
+            select(Post.id)
+            .where(
+                Post.workspace_id == workspace_id,
+                Post.brand_id == brand_id,
+                Post.status == "needs_review",
+            )
+            .order_by(Post.id)
+        )
+    )
+
+
+async def _repickable(db: AsyncSession, variant: PostVariant) -> bool:
+    if variant.visual_reason == CHOSEN_BY_REVIEWER:
+        return False
+    asset = await db.get(Asset, variant.asset_id) if variant.asset_id is not None else None
+    if asset is not None and assets.is_rendered(asset):
+        return False
+    return variant.visual_source == "crawled" or (
+        variant.visual_source in ("generated", "none")
+        and variant.visual_reason.startswith(
+            (post_generation.NO_PHOTO_GENERATED, post_generation.NO_PHOTO_NONE)
+        )
+    )
+
+
 def _not_found() -> AppError:
     return AppError("post_not_found", 404, "Post not found")
 
@@ -619,6 +684,21 @@ async def _settle(db: AsyncSession, post: Post) -> Job | None:
     return None
 
 
+async def _change(db: AsyncSession, variant: PostVariant, values: dict[str, Any]) -> None:
+    """Writes `values`; the variant then waits for the gate, and an overlay composite it no longer
+    shows is soft-deleted."""
+    replaced = (
+        await db.get(Asset, variant.asset_id)
+        if "asset_id" in values and variant.asset_id is not None
+        else None
+    )
+    for name, value in values.items():
+        setattr(variant, name, value)
+    variant.review_flags = [RECHECK.model_dump(mode="json")]
+    if replaced is not None and replaced.variant == assets.OVERLAY:
+        await post_generation.discard_video(db, replaced.id)
+
+
 async def _variant_values(
     db: AsyncSession, post: Post, variant: PostVariant, change: VariantChange
 ) -> dict[str, Any]:
@@ -656,7 +736,7 @@ async def _variant_values(
             asset_id=asset.id,
             visual_source=asset.source,
             ai_generated=asset.source == "generated",
-            visual_reason="Chosen by a reviewer.",
+            visual_reason=CHOSEN_BY_REVIEWER,
         )
     elif "text" in values and values["text"] != variant.text and variant.asset_id is not None:
         current = await db.get(Asset, variant.asset_id)

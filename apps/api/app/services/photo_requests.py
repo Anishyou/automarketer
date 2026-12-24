@@ -10,22 +10,27 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.dml import Update
 
 from app.core.errors import AppError
 from app.core.security import hash_token, new_session_token
 from app.core.settings import get_settings
 from app.domain.accounts import User, Workspace
+from app.domain.brands import Brand
+from app.domain.jobs import Job, JobStatus
 from app.domain.photo_requests import PhotoRequest
 from app.providers.email.base import Email, EmailError, EmailProvider
 from app.providers.storage.base import Storage
 from app.services import assets
 from app.services.assets import AssetView
+from app.workers.queue import JobQueue
 
 log = structlog.get_logger()
 
 LIFETIME = timedelta(days=7)
+SETTLE = timedelta(minutes=10)  # the upload is over when no file came for this long
 MAX_FILES = 30
 MAX_PIN_FAILURES = 10
 MAX_TOKEN_LENGTH = 128
@@ -107,10 +112,29 @@ async def create(
         )
     except EmailError:
         raise AppError("email_failed", 502, "We couldn't send the email. Try again.") from None
+    # A held brand now waits for this request, unless the owner has already answered one.
+    answered = exists().where(PhotoRequest.brand_id == brand_id, PhotoRequest.files_received > 0)
+    await db.execute(
+        _held(workspace_id, brand_id).where(~answered).values(drafts_held_until=request.expires_at)
+    )
     db.add(request)
     await db.commit()
     log.info("photo_request_created", photo_request_id=str(request.id))
     return request, url
+
+
+async def skip(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> None:
+    """The owner won't be asked: the brand's drafts no longer wait."""
+    found = await db.scalar(
+        update(Brand)
+        .where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
+        .values(drafts_held_until=None)
+        .returning(Brand.id)
+    )
+    if found is None:  # deleted after authorize
+        raise AppError("brand_not_found", 404, "Brand not found")
+    await db.commit()
+    log.info("photo_request_skipped", brand_id=str(brand_id))
 
 
 async def read(db: AsyncSession, token: str) -> PhotoRequest:
@@ -126,6 +150,11 @@ async def receive_file(
 ) -> AssetView:
     request = await _open(db, token, lock=True)
     await _check_pin(db, request, pin)
+    # Both are committed, or rolled back, with the asset.
+    await db.execute(
+        _held(request.workspace_id, request.brand_id).values(drafts_held_until=func.now() + SETTLE)
+    )
+    await _enqueue_repick(db, request.workspace_id, request.brand_id)
     request.files_received += 1  # committed by the asset's own commit, under the same lock
     try:
         view = await assets.upload_from_owner(
@@ -140,6 +169,41 @@ async def receive_file(
         asset_id=str(view.asset.id),
     )
     return view
+
+
+def _held(workspace_id: uuid.UUID, brand_id: uuid.UUID) -> Update:
+    """An UPDATE of the brand that only a brand still held takes: a lapsed or skipped hold never
+    comes back."""
+    return update(Brand).where(
+        Brand.id == brand_id,
+        Brand.workspace_id == workspace_id,
+        Brand.drafts_held_until > func.now(),
+    )
+
+
+async def _enqueue_repick(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> None:
+    """One waiting photo_repick job per brand, SETTLE after the file that queued it."""
+    pending = await db.scalar(
+        select(Job.id)
+        .where(
+            Job.workspace_id == workspace_id,
+            Job.type == "photo_repick",
+            Job.status == JobStatus.queued,
+            Job.cancel_requested.is_(False),
+            Job.payload["brand_id"].astext == str(brand_id),
+        )
+        .limit(1)
+        .with_for_update()  # no worker claims it before this file's commit
+    )
+    if pending is None:
+        await JobQueue.enqueue(
+            db,
+            workspace_id=workspace_id,
+            type="photo_repick",
+            payload={"brand_id": str(brand_id)},
+            run_after=datetime.now(UTC) + SETTLE,
+            max_attempts=3,
+        )
 
 
 async def _open(db: AsyncSession, token: str, *, lock: bool) -> PhotoRequest:

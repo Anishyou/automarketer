@@ -2615,6 +2615,44 @@
         }
       }
     },
+    "/v1/brands/{brand_id}/photo-requests/skip": {
+      "post": {
+        "summary": "Skip Photo Request",
+        "operationId": "skip_photo_request_v1_brands__brand_id__photo_requests_skip_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/photo-requests/{token}": {
       "get": {
         "summary": "Read Photo Request",

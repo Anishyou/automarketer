@@ -51,6 +51,9 @@ class Brand(WorkspaceScoped, Base):
     digest_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     # FR-E4: post generation draws the profile's first colour as a band on image posts.
     brand_bar: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    # FR-E1: the tick writes no drafts while this is in the future, so owner photos can arrive
+    # first (app/services/photo_requests.py moves it); NULL = not held.
+    drafts_held_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CrawlPage(WorkspaceScoped, Base):

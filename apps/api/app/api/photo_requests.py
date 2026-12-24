@@ -107,6 +107,11 @@ async def create_photo_request(
     )
 
 
+@brand_router.post("/{brand_id}/photo-requests/skip", status_code=204, response_class=Response)
+async def skip_photo_request(brand_id: uuid.UUID, db: Db, member: BrandAccess) -> None:
+    await photo_requests.skip(db, member.workspace_id, brand_id)
+
+
 @router.get("/{token}")
 async def read_photo_request(token: str, db: Db) -> PhotoRequestView:
     request = await photo_requests.read(db, token)
