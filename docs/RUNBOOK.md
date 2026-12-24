@@ -170,8 +170,15 @@ The off switch is `Workspace.auto_write`, on by default for every workspace:
 - "Write posts" still works when the switch is off, and still spends;
 - under `PROVIDERS=real`, switch it off before a brand's calendar is planned if no drafts should
   be written: with `PATCH /v1/workspaces/{workspace_id}` `{"auto_write": false}`, or from the
-  calendar of a brand that already has slots (the switch is not shown on an empty calendar, and
-  the onboarding wizard plans the first calendar without it).
+  calendar of a brand that already has slots (the switch is not shown on an empty calendar). A
+  brand created through the onboarding wizard is held until its photos arrive (below).
+
+A new brand's drafts are held (`Brand.drafts_held_until`) until its photo request is answered (10
+minutes after the last file), expires or is skipped, and at most 7 days from creation when no photo
+request is sent. The tick writes nothing for a held brand; Write posts still writes during the hold.
+Owner photos re-pick the visuals of unapproved drafts 10 minutes after they arrive (the
+`photo_repick` job): those drafts go back through the check and still need an approval. The
+calendar's "Write posts automatically" caption does not mention the hold yet.
 
 Retention (NFR-S8), enforced by the worker:
 
