@@ -306,6 +306,7 @@ over `SettingsHeader` and `Rows` in `components/settings/section.tsx`.
 | `PhotoRequestForm` | `brand/photo-request-form.tsx` | Who to send the photo link to, optional PIN, the shot list |
 | `PhotoRequestScreen` | `brand/photo-request-screen.tsx` | The public photo request page (see Photo request page): request, gone flag, sender, already-received count, an uploads controller and an async PIN check in as props; used by `/prototype/p/[token]` and `/p/[token]` |
 | `CalendarPreview` | `brand/calendar-preview.tsx` | The first four weeks as an agenda with a date block |
+| `AddPostSheet` | `brand/add-post-sheet.tsx` | The calendar's "Add a post" form, with the `SlotEditing` callbacks and `refusalCopy` (see [Calendar](#calendar-prototypebrandsidcalendar)) |
 | `UploadQueue` | `assets/upload-queue.tsx` | Per-file progress; `layout="list"` (asset library) or `"grid"` (photo request page) |
 | `AssetTile`, `AssetSheet` | `assets/asset-tile.tsx`, `asset-sheet.tsx` | The library tile and the detail sheet |
 
@@ -319,7 +320,7 @@ brand logos. Shot icons come from an `icon` key on each shot (`Utensils`, `Armch
 (`FlaskConical`, secondary sm capsule, `shadow-popover`), rendered last in `main` (or last on a
 public page) so it is the last Tab stop. It opens a Popover on desktop (aligned end, 320 px) or a
 bottom Sheet below `lg`, titled "Prototype states", whose first line is the screen's hint, then
-the controls: `PrototypeShow` (Select "Show"), `PrototypeSwitch` rows and `PrototypeAction`
+the controls: `PrototypeShow` (Select "Show", or its own `label`), `PrototypeSwitch` rows and `PrototypeAction`
 buttons.
 
 - Choosing a Show option or pressing an action closes the layer and focuses the page `h1` (or the
@@ -1170,6 +1171,56 @@ do the same. The Sheet shows photo, caption, When and Where, Open post and, when
 Review. "Generate the next 4 weeks" shows progress and skeleton cards. States: posts planned,
 nothing planned (one call to action), generating, a post that couldn't be written (Try again,
 Choose a photo). On a phone the month shows thumbnails only; Week is the full-size view.
+
+**Add, remove, new idea** (FR-D4, job 056; prototype only, through the optional `slotEditing` prop:
+without it none of this renders). To people a slot is a "post". New idea and Remove post show only on
+a slot that can still change; a written or past one keeps its line ("This post is written.").
+
+- **Add post:** a secondary Button with `Plus` at the end of the Month / Week row (its own row below
+  `sm`), not in the empty state. It opens a Sheet "Add a post" / "We write it from your idea. Until
+  it's written, generating the next 4 weeks again replaces it.": Idea (Textarea, 120 characters, line
+  breaks become spaces), Platform and Pillar (Selects of the saved strategy's), Format (ToggleGroup;
+  for Google Business only Image, with "Google Business Profile posts are images."), Date and Time
+  with the zone under them. Focus starts in Idea. The date is the first empty day shown from tomorrow
+  on, the time the platform's in the strategy. Closing keeps the idea until it is added.
+  "Add post" shows `loading`, then the Sheet closes, the calendar goes to that day, focus goes to
+  the new card, and a success toast says "Post added" / "It's planned for {EEE d MMM, HH:mm}." with
+  Undo (removes it; focus to the period heading).
+- **New idea:** a secondary Button under the idea with a status line: "Replaces the idea above with a
+  new one."; while it runs (`loading`) "Writing a new idea. You can close this while we do."; then
+  "New idea ready." with the idea swapped and focus back on the button. Meanwhile the card reads
+  "Writing a new idea" and its name ends ", writing a new idea". With the Sheet closed a toast tells
+  it: "New idea ready" / "For {EEE d MMM, HH:mm}.". There is no Undo: the old idea is gone.
+- **Remove post:** a destructive Button last in the Sheet, then an AlertDialog "Remove this post?" /
+  "Its idea leaves the calendar. You can't undo this." (Cancel, Remove post). The Sheet's button shows
+  `loading`, then the Sheet closes: toast "Post removed" / "Nothing goes out on {platform} {EEE d
+  MMM, HH:mm}.", focus to the period heading.
+- **Refusals.** Adding: under the fields, focus on the field: "Write an idea in a few words.",
+  "Pick a time in the future, at most 366 days ahead." (also 422 `invalid_slot_time`), "Another
+  {platform} post is less than 2 hours away. Pick another time." (409 `slot_too_close`); others in a
+  Banner danger above the button, values kept, focus on the button. New idea: a Banner danger under
+  the button (a toast when the Sheet is closed). Removing: the Sheet closes and an error toast says
+  it, as for a move, with focus on the card.
+
+  | Answer | Says |
+  |---|---|
+  | 409 `slot_has_post` | "This post is written or being written" / "Change it in Review." |
+  | 409 `slot_started` | "This post's time has passed" / "Only upcoming posts can change." |
+  | 404 `calendar_slot_not_found` | "This post isn't on the calendar any more" / "We loaded the calendar again." (always a toast; the card goes, focus to the period heading) |
+  | 409 `strategy_not_saved` | "Save your strategy first" / "We plan the calendar from your saved strategy." with "Go to strategy" in a Banner |
+  | 422 `unknown_platform`, `unknown_pillar` | "Your strategy changed" / "Choose the platform and pillar again." |
+  | 403 | "You can't add posts for this brand" ("change" for the others) / "Ask someone who can edit it." |
+  | other 422 | "Couldn't add the post" / "Check what you entered and try again." |
+  | idea job skipped | "Couldn't write a new idea" / "The post or your strategy changed while we wrote it. Try again." |
+  | idea job failed | "Couldn't write a new idea" / "This idea stays as it is. Try again, or come back later." |
+  | anything else | "Couldn't add the post" ("remove the post", "write a new idea") / "Check your connection and try again." |
+
+- **View only, or while the calendar is planned:** all three are disabled with the move form's
+  Tooltips.
+- **Prototype states:** Show "Ideas, not written yet" (Nori Kitchen) has slots to open; "Changes"
+  picks how the three end (work, take 10 seconds, or a refusal); "View only" is the viewer's
+  calendar. The 2-hour rule is real there. Reference screenshots:
+  `docs/design-screens/calendar-*-{desktop,phone}.png`.
 
 ### Post detail (`/prototype/posts/[id]`)
 
