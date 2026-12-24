@@ -118,10 +118,12 @@ export function PrototypeStates({ hint, children }: { hint: string; children: Re
 }
 
 export function PrototypeShow<T extends string>({
+  label = "Show",
   value,
   options,
   onChange,
 }: {
+  label?: string;
   value: T;
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
@@ -130,7 +132,7 @@ export function PrototypeShow<T extends string>({
   const done = React.useContext(Done);
   return (
     <div className="flex items-center gap-2">
-      <Label htmlFor={id}>Show</Label>
+      <Label htmlFor={id}>{label}</Label>
       <Select
         value={value}
         onValueChange={(v) => {

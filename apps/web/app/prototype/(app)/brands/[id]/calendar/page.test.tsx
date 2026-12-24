@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as PageModule from "./page";
@@ -52,10 +52,10 @@ const main = () => within(screen.getByRole("main"));
 const card = (name: RegExp) => main().getByRole("button", { name });
 const cell = (day: string) => document.querySelector(`time[datetime="${day}"]`)!.closest("li")!;
 
-function show(option: string) {
-  if (!screen.queryByRole("combobox", { name: /Show/ }))
+function show(option: string, select = "Show") {
+  if (!screen.queryByRole("combobox", { name: select }))
     fireEvent.click(screen.getByRole("button", { name: "Prototype states" }));
-  fireEvent.click(screen.getByRole("combobox", { name: /Show/ }));
+  fireEvent.click(screen.getByRole("combobox", { name: select }));
   fireEvent.click(screen.getByRole("option", { name: option }));
 }
 
@@ -171,5 +171,113 @@ describe("calendar", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     show("Posts planned");
     expect(card(/^Tue 27 Oct, 18:00, .*Scheduled/)).toBeInTheDocument();
+  });
+});
+
+describe("FR-D4 adding, removing and a new idea", () => {
+  const SLOW = { timeout: 5000 };
+  const IDEA = /^Sat 24 Oct, 12:00, Facebook, Behind the scenes/;
+  const toast = () => document.querySelector('[data-slot="toast"]');
+  const openIdea = () => {
+    fireEvent.click(card(IDEA));
+    return within(screen.getByRole("dialog"));
+  };
+
+  test("fr_d4_add_a_post_refused_for_its_time_then_added_with_undo", async () => {
+    await mount("nori-kitchen");
+    const button = main().getByRole("button", { name: "Add post" });
+    button.focus();
+    fireEvent.click(button);
+    const sheet = within(screen.getByRole("dialog", { name: "Add a post" }));
+    const add = sheet.getByRole("button", { name: "Add post" });
+    expect(sheet.getByLabelText("Date")).toHaveValue("2026-10-25"); // the first empty day
+    fireEvent.click(add);
+    expect(sheet.getByLabelText("Idea")).toHaveAccessibleDescription(/Write an idea/);
+
+    fireEvent.change(sheet.getByLabelText("Idea"), { target: { value: "Meet the\ngyoza chef" } });
+    fireEvent.change(sheet.getByLabelText("Date"), { target: { value: "2026-10-24" } });
+    fireEvent.click(add);
+    expect(
+      await sheet.findByText(
+        "Another Instagram post is less than 2 hours away. Pick another time.",
+      ),
+    ).toBeInTheDocument();
+    expect(sheet.getByLabelText("Time")).toHaveFocus();
+
+    fireEvent.change(sheet.getByLabelText("Time"), { target: { value: "12:00" } });
+    fireEvent.click(add);
+    const added = await main().findByRole("button", { name: /^Sat 24 Oct, 12:00, Instagram/ });
+    expect(added).toHaveTextContent("Meet the gyoza chef");
+    await waitFor(() => expect(added).toHaveFocus());
+    expect(toast()).toHaveTextContent("Post addedIt's planned for Sat 24 Oct, 12:00.");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(added).not.toBeInTheDocument());
+    expect(main().getByRole("heading", { name: "19 Oct to 25 Oct 2026" })).toHaveFocus();
+  });
+
+  test("fr_d4_google_business_posts_are_images", async () => {
+    await mount("nori-kitchen");
+    fireEvent.click(main().getByRole("button", { name: "Add post" }));
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.click(sheet.getByRole("radio", { name: "Video" }));
+    fireEvent.click(sheet.getByRole("combobox", { name: "Platform" }));
+    fireEvent.click(screen.getByRole("option", { name: "Google Business Profile" }));
+    expect(sheet.getByRole("radio", { name: "Image" })).toBeChecked();
+    expect(sheet.getByRole("radio", { name: "Video" })).toBeDisabled();
+  });
+
+  test("fr_d4_remove_asks_first_then_removes", async () => {
+    await mount("nori-kitchen");
+    show("Ideas, not written yet");
+    fireEvent.click(openIdea().getByRole("button", { name: "Remove post" }));
+    const confirm = within(screen.getByRole("alertdialog", { name: "Remove this post?" }));
+    expect(confirm.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.click(confirm.getByRole("button", { name: "Remove post" }));
+    await waitFor(() => expect(toast()).toHaveTextContent("Post removed"));
+    expect(main().queryByRole("button", { name: IDEA })).toBeNull();
+    expect(main().getByRole("heading", { name: "19 Oct to 25 Oct 2026" })).toHaveFocus();
+  });
+
+  test("fr_d4_new_idea_is_written_while_the_card_says_so", async () => {
+    await mount("nori-kitchen");
+    show("Ideas, not written yet");
+    // The pill hands focus to the h1 a moment later.
+    await waitFor(() => expect(main().getByRole("heading", { level: 1 })).toHaveFocus());
+    const sheet = openIdea();
+    const button = sheet.getByRole("button", { name: "New idea" });
+    button.focus();
+    fireEvent.click(button);
+    expect(sheet.getByRole("status")).toHaveTextContent(/^Writing a new idea/);
+    expect(document.querySelector('[aria-label$="writing a new idea"]')).toHaveTextContent(
+      "Writing a new idea",
+    );
+    await waitFor(
+      () => expect(sheet.getByRole("status")).toHaveTextContent("New idea ready"),
+      SLOW,
+    );
+    expect(sheet.getByText("Prep before the doors open")).toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  test("fr_d4_a_failed_new_idea_keeps_the_idea_and_a_written_post_locks", async () => {
+    await mount("nori-kitchen");
+    show("Ideas, not written yet");
+    show("New idea fails", "Changes");
+    let sheet = openIdea();
+    fireEvent.click(sheet.getByRole("button", { name: "New idea" }));
+    expect(await sheet.findByRole("alert", {}, SLOW)).toHaveTextContent(
+      "Couldn't write a new idea",
+    );
+    expect(sheet.getByText("The first pot of broth on a Saturday morning")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    show("Post already written", "Changes");
+    sheet = openIdea();
+    fireEvent.click(sheet.getByRole("button", { name: "New idea" }));
+    expect(await sheet.findByRole("alert", {}, SLOW)).toHaveTextContent(
+      "This post is written or being written",
+    );
+    expect(sheet.getByRole("link", { name: "Change its time in Review" })).toBeInTheDocument();
+    expect(sheet.queryByRole("button", { name: /New idea|Remove post/ })).toBeNull();
   });
 });

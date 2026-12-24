@@ -784,6 +784,17 @@ describe("FR-D4 moving slots", () => {
     expect(count("PATCH /v1/calendar-slots/a")).toBe(2);
   });
 
+  // Adding, removing and new ideas are a prototype until a later job passes `slotEditing`.
+  test("fr_d4_the_real_calendar_has_no_add_remove_or_new_idea_yet", async () => {
+    setup([apiSlot("a", "2026-10-24T17:00:00Z")]);
+    await mount();
+    fireEvent.click(await ready(SAT24));
+    const sheet = within(screen.getByRole("dialog"));
+    expect(sheet.getAllByRole("button").map((b) => b.textContent)).toEqual(["", "Move post"]);
+    await closeSheet();
+    expect(screen.queryByRole("button", { name: "Add post" })).toBeNull();
+  });
+
   test("ac14_a_day_whose_time_has_passed_is_not_a_target_and_a_drop_there_sends_nothing", async () => {
     // 18:30 UTC is 19:30 in London: today's 18:00 has gone, tomorrow's has not.
     setup([apiSlot("a", "2026-10-24T17:00:00Z")], "2026-10-20T18:30:00Z");
