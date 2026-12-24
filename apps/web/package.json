@@ -48,13 +48,15 @@
     "shadcn": "^4.22.1",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "vite": "^8.3.7",
     "vitest": "^5.0.5"
   },
   "packageManager": "pnpm@9.15.4",
   "pnpm": {
     "overrides": {
       "postcss": "^8.5.23",
-      "cross-spawn": "^7.1.0"
+      "cross-spawn": "^7.1.0",
+      "parse5": "^8.1.1"
     },
     "auditConfig": {
       "ignoreGhsas": [
