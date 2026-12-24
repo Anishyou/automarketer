@@ -35,14 +35,13 @@ http://localhost:5111/prototype.
 
 ```bash
 docker compose up -d
-docker compose exec api alembic upgrade head
-docker compose exec api python -m app.seed
+docker compose logs setup               # the sign-in URL and the demo login
 ```
 
-Run the seed in the `api` container, so the seeded images land in the storage the API serves
-them from. With `STORAGE_BACKEND=local` the api and worker containers have separate temp dirs:
-images the worker makes are not visible to the api. Use `STORAGE_BACKEND=s3` against `minio` (with
-a bucket) or a shared volume for `STORAGE_LOCAL_ROOT` when you need both.
+The `setup` service runs once before the api and the worker start: `alembic upgrade head`, then the
+demo seed unless `PROVIDERS=real`. Both are safe to repeat, so every `up` runs them. When it fails,
+the api and the worker do not start; its log says why. With `STORAGE_BACKEND=local` all three share
+the `apphome` volume, so images the worker makes are visible to the api.
 
 ## Deploy
 

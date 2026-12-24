@@ -1,3 +1,4 @@
+# Whole stack with demo data: `docker compose up` → http://localhost:5111.
 # Dev stack: `docker compose up -d postgres minio`; design sign-off: `docker compose up web`
 # → http://localhost:5111/prototype (hot reload from apps/web).
 services:
@@ -21,6 +22,22 @@ services:
     ports: ["9000:9000"]
     volumes: [s3data:/data]
 
+  # Runs once before the api and the worker: migrations, then the demo seed (not with real
+  # providers). Both are safe to repeat. `apphome` is the app user's home, so it is writable; it
+  # holds the local storage all three share.
+  setup:
+    build: { context: ., dockerfile: infra/docker/api.Dockerfile }
+    command: ["sh", "-c", "alembic upgrade head && { [ \"$$PROVIDERS\" = real ] || python -m app.seed; }"]
+    env_file: [{ path: .env, required: false }]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://automarketer:automarketer@postgres:5432/automarketer
+      S3_ENDPOINT_URL: http://minio:9000
+      STORAGE_LOCAL_ROOT: /home/app/storage
+    volumes: ["./apps/api/app:/app/app", "apphome:/home/app"]
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+
   api:
     build: { context: ., dockerfile: infra/docker/api.Dockerfile }
     command: uvicorn app.main:app --host 0.0.0.0 --port 5110 --reload --reload-dir app
@@ -28,10 +45,11 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://automarketer:automarketer@postgres:5432/automarketer
       S3_ENDPOINT_URL: http://minio:9000
+      STORAGE_LOCAL_ROOT: /home/app/storage
     ports: ["5110:5110"]
-    volumes: ["./apps/api/app:/app/app"]
+    volumes: ["./apps/api/app:/app/app", "apphome:/home/app"]
     depends_on:
-      postgres: { condition: service_healthy }
+      setup: { condition: service_completed_successfully }
 
   worker:
     build: { context: ., dockerfile: infra/docker/api.Dockerfile }
@@ -40,10 +58,11 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://automarketer:automarketer@postgres:5432/automarketer
       S3_ENDPOINT_URL: http://minio:9000
-    volumes: ["./apps/api/app:/app/app"]
+      STORAGE_LOCAL_ROOT: /home/app/storage
+    volumes: ["./apps/api/app:/app/app", "apphome:/home/app"]
     healthcheck: { disable: true }
     depends_on:
-      postgres: { condition: service_healthy }
+      setup: { condition: service_completed_successfully }
 
   web:
     build: { context: ., dockerfile: infra/docker/web.Dockerfile, target: dev }
@@ -59,3 +78,4 @@ services:
 volumes:
   pgdata:
   s3data:
+  apphome:
