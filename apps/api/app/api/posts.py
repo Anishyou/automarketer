@@ -8,15 +8,18 @@ from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, BeforeValidator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.brand_profile import BrandAccess, brand_access
 from app.api.deps import Db, authorize
 from app.core.permissions import Permission
 from app.domain.accounts import Membership
+from app.domain.assets import Asset
 from app.domain.calendar import CalendarSlot
 from app.domain.posts import Post, PostStatus, VisualSource
 from app.domain.strategy import Platform
-from app.services import post_generation
+from app.services import assets, post_generation
 from app.services.compliance.gate import ReviewFlag
 
 slot_access = authorize(read=Permission.view, write=Permission.edit, resource=CalendarSlot)
@@ -56,6 +59,11 @@ class VariantOut(BaseModel):
     ai_generated: bool  # the "AI image" badge (FR-N2)
     visual_reason: str
     review_flags: list[ReviewFlag]
+    video: bool  # the asset (deleted or not) is a video (FR-F1)
+    poster_asset_id: uuid.UUID | None  # a rendered video's first scene photo
+
+
+COMPUTED = {"caption", "video", "poster_asset_id"}
 
 
 class PostOut(BaseModel):
@@ -74,7 +82,8 @@ class PostOut(BaseModel):
     variants: list[VariantOut]
 
     @classmethod
-    def of(cls, post: Post) -> "PostOut":
+    def of(cls, post: Post, found: dict[uuid.UUID, Asset]) -> "PostOut":
+        """`found` holds the variants' assets by id, from `post_outs`."""
         return cls.model_validate(
             {
                 "id": post.id,
@@ -91,15 +100,41 @@ class PostOut(BaseModel):
                 "created_at": post.created_at,
                 "variants": [
                     {
-                        **{c: getattr(v, c) for c in VariantOut.model_fields if c != "caption"},
+                        **{c: getattr(v, c) for c in VariantOut.model_fields if c not in COMPUTED},
                         "caption": post_generation.compose(
                             cast(Platform, v.platform), v.text, v.hashtags
                         ),
+                        **_video(found.get(v.asset_id) if v.asset_id is not None else None),
                     }
                     for v in post.variants
                 ],
             }
         )
+
+
+def _video(asset: Asset | None) -> dict[str, object]:
+    scenes = assets.scene_ids(asset) if asset is not None else []
+    return {
+        "video": asset is not None and asset.type == "video",
+        "poster_asset_id": scenes[0] if scenes else None,
+    }
+
+
+async def post_outs(db: AsyncSession, posts: list[Post]) -> list[PostOut]:
+    """The posts with their variants' assets read in one statement after any write, so `video`
+    and `poster_asset_id` follow the current `asset_id`."""
+    ids = {v.asset_id for p in posts for v in p.variants if v.asset_id is not None}
+    found = (
+        {
+            a.id: a
+            for a in await db.scalars(
+                select(Asset).where(Asset.id.in_(ids)).execution_options(populate_existing=True)
+            )
+        }
+        if ids
+        else {}
+    )
+    return [PostOut.of(p, found) for p in posts]
 
 
 class PostPage(BaseModel):
@@ -121,7 +156,8 @@ async def write_posts(brand_id: uuid.UUID, db: Db, member: BrandAccess) -> Write
 
 @router.get("/{post_id}")
 async def get_post(post_id: uuid.UUID, db: Db, member: Access) -> PostOut:
-    return PostOut.of(await post_generation.get(db, member.workspace_id, post_id))
+    (out,) = await post_outs(db, [await post_generation.get(db, member.workspace_id, post_id)])
+    return out
 
 
 @brand_router.get("/{brand_id}/posts")
@@ -137,4 +173,4 @@ async def list_posts(
     posts, next_cursor = await post_generation.list_for_brand(
         db, member.workspace_id, brand_id, status, cursor, limit
     )
-    return PostPage(items=[PostOut.of(p) for p in posts], next_cursor=next_cursor)
+    return PostPage(items=await post_outs(db, posts), next_cursor=next_cursor)

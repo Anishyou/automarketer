@@ -213,10 +213,15 @@ function Loaded({
     retry,
     queryFn: () => getClicks(post.id),
   });
-  // The original of each photo, signed once per visit; a deleted asset answers 404.
+  // The original of each photo (a video's MP4 and its poster), signed once per visit; a deleted
+  // asset answers 404.
   // shortcut: signed URLs are not refreshed when they expire on a long visit.
   const assetIds = [
-    ...new Set(post.variants.map((v) => v.asset_id).filter((id): id is string => !!id)),
+    ...new Set(
+      post.variants
+        .flatMap((v) => [v.asset_id, v.video ? v.poster_asset_id : null])
+        .filter((id): id is string => !!id),
+    ),
   ];
   const urls = useQueries({
     queries: assetIds.map((id) => ({

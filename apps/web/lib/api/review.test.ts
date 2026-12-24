@@ -168,3 +168,24 @@ describe("FR-G1 review mapping", () => {
     expect(body.variants).toEqual([{ platform: "gbp", text: "Open late." }]);
   });
 });
+
+describe("FR-G1 video posts in the review queue", () => {
+  const variantOf = (extra: Record<string, unknown>) =>
+    (
+      toReviewPost({ ...POST, variants: [{ ...POST.variants[0], ...extra }] }, BRAND) as {
+        variants: Record<string, unknown>[];
+      }
+    ).variants[0]!;
+
+  test("ac14_toReviewPost_maps_video_and_the_poster_asset_id", () => {
+    const v = variantOf({ video: true, poster_asset_id: "pp1" });
+    expect(v.video).toBe(true);
+    expect(v.posterAssetId).toBe("pp1");
+  });
+
+  test("ac14_an_image_variant_is_not_a_video_and_has_no_poster", () => {
+    const v = variantOf({ video: false, poster_asset_id: null });
+    expect(v.video).toBe(false);
+    expect(v.posterAssetId).toBeNull();
+  });
+});

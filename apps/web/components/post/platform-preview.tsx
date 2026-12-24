@@ -4,6 +4,7 @@ import * as React from "react";
 import { formatInTimeZone } from "date-fns-tz";
 import {
   Bookmark,
+  Film,
   Globe,
   Heart,
   ImageOff,
@@ -77,9 +78,56 @@ const linkedinActions = [
 ];
 const actions = "flex items-center gap-4 text-muted-foreground [&_svg]:size-5";
 
+// The shape the API renders a video in: mirror VIDEO_ASPECT in apps/api/app/services/video_render.py.
+const videoAspect: Record<Platform, string> = {
+  instagram: "aspect-[9/16]",
+  facebook: "aspect-square",
+  linkedin: "aspect-square",
+  google_business: "aspect-video",
+};
+
+function Video({
+  src,
+  poster,
+  alt,
+  aspect,
+}: {
+  src: string;
+  poster?: string;
+  alt: string;
+  aspect: string;
+}) {
+  // The src that failed, so a new src (a fresh signed URL) tries again.
+  const [failed, setFailed] = React.useState<string | null>(null);
+  if (failed === src)
+    return (
+      <div
+        className={`flex ${aspect} w-full flex-col items-center justify-center gap-2 bg-muted text-muted-foreground`}
+      >
+        <Film className="size-8" aria-hidden />
+        <span className="text-caption">Couldn&apos;t load the video</span>
+      </div>
+    );
+  return (
+    <video
+      src={src}
+      poster={poster}
+      muted
+      controls
+      playsInline
+      preload="metadata"
+      aria-label={alt || "Video"}
+      onError={() => setFailed(src)}
+      className={`${aspect} max-h-[60svh] w-full bg-muted object-contain`}
+    />
+  );
+}
+
 // A post as the app will show it: same order, same truncation, the photo at that app's crop.
 // `photo` null shows a "No photo" block (no `src` yet: an empty one); `ai` badges an AI image as
-// the asset tile does. Key it per post and platform so a new post's caption starts cut again.
+// the asset tile does. `video` (with a non-null `photo`) plays the post's MP4 instead of the photo,
+// at the rendered aspect; no `src` yet: an empty box. Key it per post and platform so a new post's
+// caption starts cut again.
 export function PlatformPreview({
   id,
   brand,
@@ -88,6 +136,7 @@ export function PlatformPreview({
   photo,
   text,
   ai = false,
+  video,
 }: {
   id: Platform;
   brand: Brand;
@@ -96,6 +145,7 @@ export function PlatformPreview({
   photo: { src?: string; alt: string } | null;
   text: string;
   ai?: boolean;
+  video?: { src?: string; poster?: string };
 }) {
   const mark = (size: 32 | 40) => (
     <BrandMark
@@ -108,9 +158,16 @@ export function PlatformPreview({
   );
   // The crop the API posts: 4:5 on Instagram, square elsewhere (PLATFORM_RULES aspect).
   const crop = id === "instagram" ? "aspect-[4/5]" : "aspect-square";
+  const aspect = videoAspect[id];
   const image = photo ? (
     <div className="relative">
-      {photo.src ? (
+      {video ? (
+        video.src ? (
+          <Video src={video.src} poster={video.poster} alt={photo.alt} aspect={aspect} />
+        ) : (
+          <div className={`${aspect} w-full bg-muted`} />
+        )
+      ) : photo.src ? (
         // eslint-disable-next-line @next/next/no-img-element -- a fixture or signed URL
         <img src={photo.src} alt={photo.alt} className={`${crop} w-full bg-muted object-cover`} />
       ) : (

@@ -9,6 +9,12 @@ const generated = (at: string) => ({ what: "Generated" as const, by: "AutoMarket
 const approved = (at: string, by = "Maya Sato") => ({ what: "Approved" as const, by, at });
 const edited = (at: string, by = "Ken Ito") => ({ what: "Edited" as const, by, at });
 
+// The rendered slideshow video the prototype plays, and its poster (the first scene photo).
+export const slideshowClip = {
+  src: "/mock/assets/ramen-slideshow.mp4",
+  poster: "/mock/assets/tonkotsu-ramen.jpg",
+};
+
 const waiting: Post[] = reviewPosts.map((p) => ({
   ...p,
   format: "Image",
@@ -139,6 +145,7 @@ export const posts: Post[] = [
     attempts: [],
     liveUrl: null,
     metrics: null,
+    clip: slideshowClip,
     video: {
       template: "caption-bar",
       voice: true,

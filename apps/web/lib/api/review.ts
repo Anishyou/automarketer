@@ -34,6 +34,8 @@ export function toReviewPost(post: PostOut, brand: ReviewBrand): ReviewPost {
       altText: v.alt_text,
       firstComment: v.first_comment,
       assetId: v.asset_id,
+      video: v.video,
+      posterAssetId: v.poster_asset_id,
       visualSource: v.visual_source,
       aiGenerated: v.ai_generated,
       visualReason: v.visual_reason,

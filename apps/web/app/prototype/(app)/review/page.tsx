@@ -15,9 +15,10 @@ import { PrototypeShow, PrototypeStates } from "@/components/prototype/prototype
 import { assets } from "@/mocks/assets";
 import { brands } from "@/mocks/brands";
 import { NOW } from "@/mocks/now";
+import { slideshowClip } from "@/mocks/posts";
 import { reviewPosts } from "@/mocks/review";
 
-type Show = "queue" | "done" | "loading" | "error" | "blocked";
+type Show = "queue" | "done" | "loading" | "error" | "blocked" | "video";
 
 const reviewBrands: ReviewBrand[] = brands.map((b) => ({
   id: b.id,
@@ -30,6 +31,7 @@ const reviewBrands: ReviewBrand[] = brands.map((b) => ({
 const photos: Record<string, string> = Object.fromEntries([
   ...assets.flatMap((a) => (a.src ? [[a.id, a.src]] : [])),
   ...reviewPosts.map((p) => [p.photo.src, p.photo.src]),
+  [slideshowClip.src, slideshowClip.src],
 ]);
 const assetOf = (src: string) => assets.find((a) => a.src === src)?.id ?? src;
 const RECHECK: ReviewFlag = {
@@ -55,19 +57,28 @@ const fixtures = (show: Show): ReviewPost[] =>
     startsAt: p.at,
     pillar: p.pillar,
     whyNow: p.why,
-    variants: p.platforms.map((platform) => ({
-      platform,
-      text: p.caption,
-      hashtags: p.hashtags,
-      caption: compose(p.caption, p.hashtags),
-      altText: p.altText ?? p.photo.alt,
-      firstComment: platform === "instagram" ? (p.firstComment ?? null) : null,
-      assetId: assetOf(p.photo.src),
-      visualSource: p.visualSource ?? "owner",
-      aiGenerated: p.aiGenerated ?? false,
-      visualReason: p.visualReason ?? "",
-      flags: [...(p.flags ?? []), ...(show === "blocked" && i === 0 ? [BANNED] : [])],
-    })),
+    // "A video post": the first post as a rendered video, which goes out on one platform.
+    variants: (show === "video" && i === 0 ? p.platforms.slice(0, 1) : p.platforms).map(
+      (platform) => ({
+        platform,
+        text: p.caption,
+        hashtags: p.hashtags,
+        caption: compose(p.caption, p.hashtags),
+        altText: p.altText ?? p.photo.alt,
+        firstComment: platform === "instagram" ? (p.firstComment ?? null) : null,
+        ...(show === "video" && i === 0
+          ? {
+              assetId: slideshowClip.src,
+              video: true,
+              posterAssetId: assetOf(slideshowClip.poster),
+            }
+          : { assetId: assetOf(p.photo.src), video: false, posterAssetId: null }),
+        visualSource: p.visualSource ?? "owner",
+        aiGenerated: p.aiGenerated ?? false,
+        visualReason: p.visualReason ?? "",
+        flags: [...(p.flags ?? []), ...(show === "blocked" && i === 0 ? [BANNED] : [])],
+      }),
+    ),
   }));
 
 // A check finishes 1.5 s after it starts.
@@ -174,6 +185,8 @@ export default function ReviewPage() {
               firstComment: draft.firstComment?.trim() || null,
               assetId: draft.assetId,
               altText: draft.altText,
+              // A picked photo replaces the video, as the real PATCH answers.
+              ...(draft.assetId !== v.assetId && { video: false, posterAssetId: null }),
             };
           }),
         }))
@@ -201,7 +214,7 @@ export default function ReviewPage() {
       basePath="/prototype"
       brandsHref="/prototype/brands"
     >
-      <PrototypeStates hint="See the queue with posts waiting, every post decided, loading, a load error, or a post the brand-safety check blocked.">
+      <PrototypeStates hint="See the queue with posts waiting, every post decided, loading, a load error, a post the brand-safety check blocked, or a video post.">
         <PrototypeShow
           value={show}
           options={[
@@ -210,6 +223,7 @@ export default function ReviewPage() {
             { value: "loading", label: "Loading" },
             { value: "error", label: "Load error" },
             { value: "blocked", label: "A blocked post" },
+            { value: "video", label: "A video post" },
           ]}
           onChange={(v) => {
             setShow(v);

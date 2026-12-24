@@ -283,7 +283,9 @@ labels, the platform-accurate `PlatformPreview`), `components/insights/` (view t
 `components/approval/` (`PostPreview`, shared by the email and its landing pages); data in as
 props, never from `mocks/`. `PlatformPreview` crops the photo as the API posts it (4:5 on
 Instagram, square on Facebook, LinkedIn and Google Business), takes `photo: null` (the "No photo"
-block at that crop) and `ai` (the "AI image" Badge); `components/post/review-queue.tsx` is the
+block at that crop), `ai` (the "AI image" Badge) and `video` (`{src, poster}`: plays a video post at its
+rendered aspect, see [Video posts](#video-posts-job-053)); `PostPreview` takes `videoNote` (the note in a
+video's place); `components/post/review-queue.tsx` is the
 shared `ReviewQueue`,
 `components/post/post-detail.tsx` the shared `PostDetail` (with `BackLink` and `TryAgainBanner`, the danger
 (or warning) Banner whose Try again stays mounted with `loading`), `components/insights/analytics-screen.tsx` the shared
@@ -1335,6 +1337,41 @@ export ready: its media and caption, to post by hand.", then "Download it from t
 part: "Download it from the post: `{url}`"). The footer is "You get this email because you approve
 posts for `{brand}`." and "Sent by AutoMarketer to `{to}`"; the preheader is the first line. No "try
 again": a failed post can be partly live or in doubt.
+
+### Video posts (job 053)
+
+A post whose visual is a rendered slideshow video (FR-F1) plays it on the review queue and the post page, and
+the approval landing page marks it. Composed from `PlatformPreview`'s media slot, its "No photo" block and
+lucide `Film`; tokens only, no new colours or components.
+
+- Player: `PlatformPreview` with `video` shows a `<video>` in the photo's place: `muted`, `controls`,
+  `playsInline`, `preload="metadata"`, named by the post's alt text (`aria-label`, or "Video" when the alt
+  text is empty), with the poster, the video's first scene photo. The `<video>`'s box is 9:16 on Instagram,
+  square on Facebook and LinkedIn, 16:9 on Google Business: the rendered `VIDEO_ASPECT`, not the photo crop of
+  `PLATFORM_RULES`, because the file already has that shape. It is `w-full max-h-[60svh] object-contain
+  bg-muted`: at most 60svh tall with the whole frame shown, so at 375 px the video and its controls sit above
+  the fixed action bar and the caption is reached by scrolling.
+- States: loading (the URL not signed yet) is an empty `bg-muted` box at the video's aspect; error (an
+  expired or failed URL, a codec the browser can't play) is the block at that aspect with `Film` `size-8`
+  and "Couldn't load the video" in `text-caption`, and a new URL tries again; deleted is the "No photo"
+  block, with the "This photo was deleted" Banner and "Change photo" kept as the way out (Approve stays
+  disabled); no poster (none recorded, or the poster photo was deleted) means no poster attribute: the
+  browser decides what to show, and a missing poster never blocks Approve.
+- Review queue: the queue item's thumbnail and the edit form's photo show the poster (the `ImageOff`
+  fallback without one), never the MP4. While the draft still holds the video, the edit form says under
+  "Photo" "This post is a video. Choosing a photo replaces the video." (the Change photo button's
+  description), and the alt field reads "Video description" with the help "Read out to people who can't see
+  the video."; once Change photo picks a photo the preview, the form and its copy are the photo's again.
+- Approval landing page (`/a/[token]`): `PostPreview` with `videoNote` and no photo shows, in the photo's
+  place, an `aspect-video bg-muted` block with `Film` `size-8` and the note in `text-caption`: "Slideshow
+  video of {n} photos" (or "Video" for any other video), the same note as the digest card. It does not play
+  the video. A photo wins when both are set.
+- Prototype: `/prototype/review` Show "A video post" (the first post as a rendered video on Instagram only,
+  so no Platform tabs); `/prototype/posts/post-nori-lanterns` plays the clip only in its Instagram tab and
+  its Facebook tab keeps the photo, because a real video post has one variant (the fixture's second platform
+  predates video posts); `/prototype/a/[token]` has the "Video post" switch, which marks the post in every
+  state that shows it. The clip is `public/mock/assets/ramen-slideshow.mp4`, `slideshowClip` in
+  `mocks/posts.ts`.
 
 ### Journeys (D2)
 

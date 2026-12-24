@@ -4,7 +4,11 @@ import * as React from "react";
 import { ApprovalScreen } from "@/components/approval/approval-screen";
 import type { ApprovalPost } from "@/components/approval/post-preview";
 import type { ApprovalLinkView, ApprovalScreenView } from "@/components/approval/types";
-import { PrototypeShow, PrototypeStates } from "@/components/prototype/prototype-states";
+import {
+  PrototypeShow,
+  PrototypeStates,
+  PrototypeSwitch,
+} from "@/components/prototype/prototype-states";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -145,7 +149,21 @@ function screenView(link: ApprovalLink | null, view: View, extra: More | null): 
 }
 
 // The prototype's landing page on fixtures: the shared ApprovalScreen with simulated decisions.
-export function ApprovalPage({ links, initial }: { links: ApprovalLink[]; initial: string }) {
+export function ApprovalPage({
+  links: fixtures,
+  initial,
+}: {
+  links: ApprovalLink[];
+  initial: string;
+}) {
+  const [video, setVideo] = React.useState(false);
+  // "Video post": every post as a rendered video, which the page marks but does not play.
+  const links = video
+    ? fixtures.map((l) => ({
+        ...l,
+        post: { ...l.post, photo: null, videoNote: "Slideshow video of 4 photos" },
+      }))
+    : fixtures;
   const [token, setToken] = React.useState(initial);
   const link = links.find((l) => l.token === token) ?? null;
   const [picked, setPicked] = React.useState<View | null>(null);
@@ -179,8 +197,9 @@ export function ApprovalPage({ links, initial }: { links: ApprovalLink[]; initia
       onUndo={() => decided("undone")}
       onRetry={() => setExtra(null)}
     >
-      <PrototypeStates hint="Open each page an Approve or Skip link from the email can land on.">
+      <PrototypeStates hint="Open each page an Approve or Skip link from the email can land on, for a photo or a video post.">
         <PrototypeShow value={view} options={views} onChange={choose} />
+        <PrototypeSwitch label="Video post" checked={video} onChange={setVideo} />
         <div className="flex items-center gap-2">
           <Label htmlFor={moreId}>More</Label>
           <Select value={extra ?? ""} onValueChange={(v) => chooseMore(v as More)}>

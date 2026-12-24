@@ -28,6 +28,8 @@ const variant: ReviewVariant = {
   altText: "A bowl of ramen",
   firstComment: null,
   assetId: "a1",
+  video: false,
+  posterAssetId: null,
   visualSource: "uploaded",
   aiGenerated: false,
   visualReason: "Your own photo.",
@@ -74,6 +76,128 @@ describe("PlatformPreview", () => {
       "aria-expanded",
       "false",
     );
+  });
+});
+
+// `video` is not on PlatformPreview's props yet: it goes in through a spread.
+type Clip = { src?: string; poster?: string };
+const clipped = (
+  id: "instagram" | "facebook" | "linkedin" | "google_business",
+  photo: { src?: string; alt: string } | null,
+  video: Clip,
+) =>
+  render(
+    <PlatformPreview
+      id={id}
+      brand={brand}
+      handle="Nori Kitchen"
+      at="2026-10-23T17:00:00Z"
+      photo={photo}
+      text="Tonkotsu tonight."
+      {...({ video } as object)}
+    />,
+  );
+const theVideo = () => document.querySelector("video");
+
+describe("FR-F1 video in the platform preview", () => {
+  test("ac13_a_video_plays_muted_with_controls_poster_and_the_alt_as_its_label", () => {
+    clipped("instagram", { alt: "A bowl" }, { src: "/v.mp4", poster: "/p.jpg" });
+    const fig = screen.getByRole("figure", { name: "Instagram preview" });
+    expect(fig.querySelectorAll("video")).toHaveLength(1);
+    const video = within(fig).getByLabelText("A bowl") as HTMLVideoElement;
+    expect(video.tagName).toBe("VIDEO");
+    expect(video).toHaveAttribute("src", "/v.mp4");
+    expect(video).toHaveAttribute("poster", "/p.jpg");
+    expect(video.muted).toBe(true);
+    expect(video.controls).toBe(true);
+    expect(video.playsInline).toBe(true);
+    expect(video).toHaveAttribute("preload", "metadata");
+    expect(video).toHaveClass("max-h-[60svh]", "object-contain", "w-full", "bg-muted");
+    expect(fig.querySelector('img[src="/v.mp4"]')).toBeNull();
+  });
+
+  test("ac13_the_box_has_the_rendered_aspect_of_the_platform", () => {
+    const aspects = {
+      instagram: "aspect-[9/16]",
+      facebook: "aspect-square",
+      linkedin: "aspect-square",
+      google_business: "aspect-video",
+    } as const;
+    for (const [id, aspect] of Object.entries(aspects)) {
+      clipped(id as keyof typeof aspects, { alt: "A bowl" }, { src: "/v.mp4" });
+      expect(theVideo()).toHaveClass(aspect);
+      cleanup();
+    }
+  });
+
+  test("ac13_an_empty_alt_labels_the_video_Video", () => {
+    clipped("facebook", { alt: "" }, { src: "/v.mp4" });
+    expect(screen.getByLabelText("Video").tagName).toBe("VIDEO");
+  });
+
+  test("ac13_the_photo_src_never_reaches_an_img_in_video_mode", () => {
+    clipped("instagram", { src: "/v.mp4", alt: "A bowl" }, { src: "/v.mp4" });
+    expect(theVideo()).not.toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(document.querySelector("img")).toBeNull();
+  });
+
+  test("ac13_no_poster_means_no_poster_attribute", () => {
+    clipped("instagram", { alt: "A bowl" }, { src: "/v.mp4" });
+    expect(theVideo()).not.toHaveAttribute("poster");
+  });
+
+  test("ac13_loading_is_an_empty_box_with_the_video_aspect_and_no_video", () => {
+    const box = (aspect: string) =>
+      Array.from(document.querySelectorAll("figure div")).find(
+        (d) => d.classList.contains("bg-muted") && d.classList.contains(aspect),
+      );
+    clipped("instagram", { alt: "A bowl" }, {});
+    expect(theVideo()).toBeNull();
+    expect(box("aspect-[9/16]")?.childElementCount).toBe(0);
+    cleanup();
+    clipped("google_business", { alt: "A bowl" }, {});
+    expect(theVideo()).toBeNull();
+    expect(box("aspect-video")?.childElementCount).toBe(0);
+  });
+
+  test("ac13_no_photo_wins_over_video", () => {
+    clipped("facebook", null, { src: "/v.mp4", poster: "/p.jpg" });
+    expect(screen.getByText("No photo")).toBeVisible();
+    expect(theVideo()).toBeNull();
+  });
+
+  test("ac13_an_error_event_shows_the_could_not_load_block_and_a_new_src_resets_it", () => {
+    const view = clipped("instagram", { alt: "A bowl" }, { src: "/v.mp4" });
+    fireEvent.error(theVideo()!);
+    expect(theVideo()).toBeNull();
+    const message = screen.getByText("Couldn't load the video");
+    expect(message).toHaveClass("text-caption");
+    const box = message.parentElement!;
+    expect(box).toHaveClass(
+      "flex",
+      "flex-col",
+      "items-center",
+      "justify-center",
+      "gap-2",
+      "bg-muted",
+      "text-muted-foreground",
+      "aspect-[9/16]",
+    );
+    expect(box.querySelector("svg.lucide-film")).toHaveAttribute("aria-hidden", "true");
+    view.rerender(
+      <PlatformPreview
+        id="instagram"
+        brand={brand}
+        handle="Nori Kitchen"
+        at="2026-10-23T17:00:00Z"
+        photo={{ alt: "A bowl" }}
+        text="Tonkotsu tonight."
+        {...({ video: { src: "/w.mp4" } } as object)}
+      />,
+    );
+    expect(theVideo()).toHaveAttribute("src", "/w.mp4");
+    expect(screen.queryByText("Couldn't load the video")).toBeNull();
   });
 });
 
