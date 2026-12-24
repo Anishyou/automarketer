@@ -424,7 +424,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
 
   const goesOut = (p: ReviewPost) =>
     Date.parse(p.startsAt) <= now()
-      ? `Goes out in the next few minutes on ${where(p)}.`
+      ? `Goes out soon on ${where(p)}.`
       : `Goes out ${when(p, "EEE d MMM, HH:mm")} on ${where(p)}.`;
 
   const doUndo = async (p: ReviewPost) => {

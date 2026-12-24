@@ -291,9 +291,7 @@ describe("FR-G1 real review queue", () => {
     await mount();
     await ready();
     click("Approve");
-    expect(
-      await screen.findByText("Goes out in the next few minutes on Instagram.", {}, SLOW),
-    ).toBeVisible();
+    expect(await screen.findByText("Goes out soon on Instagram.", {}, SLOW)).toBeVisible();
   });
 
   test("ac9_toast_undo_sends_one_undo_and_brings_the_post_back", async () => {

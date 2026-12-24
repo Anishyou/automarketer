@@ -1088,7 +1088,7 @@ Purpose: approve, edit or reject each post waiting for you, fastest path first.
   to the next post still waiting (only if it is still on screen when the answer comes); the new
   card's top is scrolled into view (so a phone shows its photo) and focus goes to its heading (`h2`,
   `tabIndex={-1}`, without scrolling again) or to "You're all caught up". A slot already due reads
-  "Goes out in the next few minutes on {platforms}.".
+  "Goes out soon on {platforms}." (the publishing rate limit can hold it for over an hour).
 - Preview: the card's photo and caption are `PlatformPreview` in a `rounded-2xl border` box, with
   Tabs "Platform" only when a post has more than one platform; the caption is cut at that app's
   length in characters (code points) with "more", which then reads "less" (`aria-expanded`), and cut
