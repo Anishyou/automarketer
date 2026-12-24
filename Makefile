@@ -16,7 +16,8 @@ lint:
 	$(API) uv run ruff check . && uv run ruff format --check .
 	$(WEB) pnpm lint
 ifeq ($(AUDIT),1)
-	$(API) uv run pip-audit --skip-editable
+# CVE-2026-137940: Pillow ImageMath, which app/ never uses; drop the ignore once a fixed Pillow is out.
+	$(API) uv run pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 	$(WEB) pnpm audit --audit-level high
 endif
 
