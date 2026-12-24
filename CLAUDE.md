@@ -289,7 +289,7 @@ make build       # docker build api + next build
   `services/brands.list_for_workspace`: each card's profile fields, next post, review count, connected accounts and
   up to 5 signed photo covers, in a fixed number of statements per page)
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
-  soft delete/restore, signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
+  soft delete/restore (a parent's delete sets `deleted_with_parent` on the children it removed; a restore brings back only those), signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours
 - `apps/api/app/services/photo_requests.py` — photo request links (FR-N1): create and email, public
   read, PIN check, owner uploads (`assets.upload_from_owner`), `SHOT_LISTS`; the token is stored only

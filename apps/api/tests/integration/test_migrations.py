@@ -1,5 +1,6 @@
 import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from alembic.script import ScriptDirectory
@@ -212,3 +213,96 @@ class TestFR_E4:
             text("SELECT brand_bar FROM brands WHERE id = :i"), {"i": brand_id}
         )
         assert bar is False
+
+
+class TestFR_C4:
+    async def test_fr_c4_deleted_with_parent_is_not_null_and_defaults_to_false(
+        self, db_session: AsyncSession
+    ) -> None:
+        col = (
+            await db_session.execute(
+                text(
+                    "SELECT is_nullable, column_default, data_type FROM information_schema.columns "
+                    "WHERE table_name = 'assets' AND column_name = 'deleted_with_parent'"
+                )
+            )
+        ).one()
+        assert (col.is_nullable, col.column_default, col.data_type) == ("NO", "false", "boolean")
+
+    def test_fr_c4_the_revision_is_forward_only(self) -> None:
+        [path] = sorted(API_ROOT.glob("alembic/versions/*_asset_deleted_with_parent.py"))
+        source = path.read_text(encoding="utf-8")
+        assert "deleted_with_parent" in source
+        assert "45f70647ffba" in source
+        assert "def downgrade" in source
+        assert "raise" in source.split("def downgrade", 1)[1]
+        assert len(ScriptDirectory.from_config(alembic_config()).get_heads()) == 1
+
+    async def test_fr_c4_the_backfill_keeps_old_deletes_restorable_by_exact_stamp(
+        self, database_url: str
+    ) -> None:
+        name = f"mig_{uuid.uuid4().hex[:12]}"
+        server_url = make_url(database_url)
+        fresh_url = server_url.set(database=name).render_as_string(hide_password=False)
+        admin = create_async_engine(server_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+        try:
+            async with admin.connect() as conn:
+                await conn.execute(text(f'CREATE DATABASE "{name}"'))
+            try:
+                cfg = alembic_config(fresh_url)
+                await asyncio.to_thread(command.upgrade, cfg, "45f70647ffba")
+                ws, brand = uuid.uuid4(), uuid.uuid4()
+                parent, other, same, later, live = (uuid.uuid4() for _ in range(5))
+                t = datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=UTC)
+                stamps = {
+                    parent: t,
+                    other: None,
+                    same: t,
+                    later: t + timedelta(microseconds=1),
+                    live: None,
+                }
+                fresh = create_async_engine(fresh_url, poolclass=NullPool)
+                try:
+                    async with fresh.begin() as conn:
+                        await conn.execute(
+                            text("INSERT INTO workspaces (id, name) VALUES (:i, 'W')"), {"i": ws}
+                        )
+                        await conn.execute(
+                            text("INSERT INTO brands (id, workspace_id) VALUES (:i, :w)"),
+                            {"i": brand, "w": ws},
+                        )
+                        for aid, stamp in stamps.items():
+                            await conn.execute(
+                                text(
+                                    "INSERT INTO assets (id, workspace_id, brand_id, parent_id, "
+                                    "variant, type, source, name, ext, size_bytes, deleted_at) "
+                                    "VALUES (:i, :w, :b, :p, :v, 'image', 'uploaded', 'x', 'png', "
+                                    "1, :d)"
+                                ),
+                                {
+                                    "i": aid,
+                                    "w": ws,
+                                    "b": brand,
+                                    "p": parent if aid in (same, later, live) else None,
+                                    "v": "thumbnail" if aid in (same, later, live) else "original",
+                                    "d": stamp,
+                                },
+                            )
+                    await asyncio.to_thread(command.upgrade, cfg, "head")
+                    async with fresh.connect() as conn:
+                        rows = {
+                            r[0]: (r[1], r[2])
+                            for r in await conn.execute(
+                                text("SELECT id, deleted_with_parent, deleted_at FROM assets")
+                            )
+                        }
+                finally:
+                    await fresh.dispose()
+                assert rows[same][0] is True
+                assert [rows[i][0] for i in (later, live, other, parent)] == [False] * 4
+                assert rows[parent][1] == t
+            finally:
+                async with admin.connect() as conn:
+                    await conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        finally:
+            await admin.dispose()

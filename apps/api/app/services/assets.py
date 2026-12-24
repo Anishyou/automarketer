@@ -391,14 +391,17 @@ async def delete(db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID)
 
 
 async def soft_delete(db: AsyncSession, asset: Asset) -> None:
-    """Marks the asset, its live children and the live rendered videos made from it deleted with
-    one timestamp, in the caller's transaction."""
+    """Marks the asset, its live children (flagged deleted_with_parent) and the live rendered videos
+    made from it deleted with one timestamp, in the caller's transaction."""
     now = datetime.now(UTC)
-    asset.deleted_at = now
+    # Always written: clears a flag a parent's delete set after this row was loaded.
+    await db.execute(
+        update(Asset).where(Asset.id == asset.id).values(deleted_at=now, deleted_with_parent=False)
+    )
     await db.execute(
         update(Asset)
         .where(Asset.parent_id == asset.id, Asset.deleted_at.is_(None))
-        .values(deleted_at=now)
+        .values(deleted_at=now, deleted_with_parent=True)
     )
     if asset.type == "image":
         # A rendered video shows its scene photos, so it goes with them (a restore leaves it).
@@ -426,10 +429,11 @@ async def restore(db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID
             raise _not_found()
         await db.execute(
             update(Asset)
-            .where(Asset.parent_id == asset.id, Asset.deleted_at == asset.deleted_at)
-            .values(deleted_at=None)
+            .where(Asset.parent_id == asset.id, Asset.deleted_with_parent)
+            .values(deleted_at=None, deleted_with_parent=False)
         )
         asset.deleted_at = None
+        asset.deleted_with_parent = False
         await db.commit()
         await db.refresh(asset)
     return (await _views(db, [asset]))[0]

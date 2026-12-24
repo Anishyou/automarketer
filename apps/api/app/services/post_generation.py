@@ -535,8 +535,11 @@ async def discard_video(db: AsyncSession, video_id: uuid.UUID) -> None:
         return
     if video.deleted_at is None:
         await assets.soft_delete(db, video)
-    else:  # deleted with its parent: its own stamp, so restoring the parent leaves it deleted
+    else:
+        # Deleted with its parent: now marked not removed by it, so restoring the parent leaves it
+        # deleted.
         video.deleted_at = datetime.now(UTC)
+        video.deleted_with_parent = False
 
 
 async def discard_overlay(engine: AsyncEngine, asset_id: uuid.UUID | None) -> None:
