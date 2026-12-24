@@ -296,7 +296,17 @@ make build       # docker build api + next build
   focal point, dominant colours
 - `apps/api/app/services/photo_requests.py` — photo request links (FR-N1): create and email, public
   read, PIN check, owner uploads (`assets.upload_from_owner`), `SHOT_LISTS`; the token is stored only
-  as its sha256 and logged as `{token}`
+  as its sha256 and logged as `{token}`. The draft hold (FR-E1): `Brand.drafts_held_until` (NULL = not held) is
+  `LIFETIME` (7 days) after creation for a brand made by `services/brands`, moves to a new request's `expires_at`
+  unless a file already came, ends `SETTLE` (10 minutes) after each received file, and is cleared by `POST
+  /v1/brands/{brand_id}/photo-requests/skip` (the wizard's "Skip for now"); a brand that is not held is never held
+  again. Each file also queues the `photo_repick` job (`app/workers/handlers/photo_repick.py`, one waiting per brand,
+  `SETTLE` later): `review.repick` reads the `needs_review` ids (`_repick_candidates`), then locks and re-reads each
+  post in id order and puts the next owner photo on variants showing a crawled visual, or an AI image or nothing for
+  lack of a real photo (`NO_PHOTO_GENERATED`/`NO_PHOTO_NONE`), as a system `edit` event (`actor_id` NULL) with the
+  reason `post_generation.OWNER_PHOTO_ARRIVED` and a `review_check`. It never touches the text, alt text, hashtags or
+  time, nor a rendered video, a deliberate AI image, an owner or uploaded photo, or a reviewer's choice
+  (`CHOSEN_BY_REVIEWER`)
 - `apps/api/app/services/strategy/verticals.yaml` — vertical guides (`must`/`avoid`/`angles` per vertical, plus
   `default`), read by `strategy/verticals.py` (`guide_for(profile.industry.value.vertical)`, `load_guides`)
 - Strategy (FR-D1/D2): model and schemas in `app/domain/strategy.py` (one `strategies` row per brand, `saved_at`
@@ -346,7 +356,8 @@ make build       # docker build api + next build
   409 `post_exists`; `POST /v1/brands/{brand_id}/posts/generate` ("Write posts", 202 `{brand_id, queued, over_limit}`:
   `post_generation.request_all`, every open future slot, no dedupe key, ignores `auto_write`); `GET /v1/posts/{post_id}`;
   `GET /v1/brands/{brand_id}/posts?status=&cursor=&limit=`). The tick's fifth step `post_generation.schedule`
-  (`"post_jobs"`) queues one job per open slot within `WRITE_AHEAD` (8 days) in workspaces with `auto_write` on, dedupe
+  (`"post_jobs"`) queues one job per open slot within `WRITE_AHEAD` (8 days) in workspaces with `auto_write` on, except
+  for a brand whose `drafts_held_until` is in the future (Write posts and the single-slot generate ignore it), dedupe
   key `post_generation:{slot_id}:{YYYY-MM-DD}` (the database's UTC day), at most `SCHEDULE_LIMIT` (100) a tick; both
   take the per-workspace advisory lock `WRITE_LOCK` (`post_writing:{workspace_id}`) and queue at most `room(db,
   workspace_id)` (the posts cap left today less queued or running post_generation/post_regeneration jobs); only

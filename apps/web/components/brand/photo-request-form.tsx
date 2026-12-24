@@ -29,7 +29,7 @@ export const photoRequestError = (status: number, code: string | undefined) =>
 // Ask the owner for real photos (FR-N1): who to send the link to, an optional PIN and the
 // vertical's shot list. Once sent it shows the link. `footer` lets a dialog place the send button.
 // `pin` is the PIN to preview before sending; without it the PIN comes with the sent link.
-// `onSend` may answer an error message, shown on the email field.
+// `onSend` may answer an error message, shown on the email field. `disabled` disables "Send link".
 export function PhotoRequestForm({
   defaultEmail,
   shots,
@@ -37,6 +37,7 @@ export function PhotoRequestForm({
   basePath,
   sent,
   onSend,
+  disabled,
   footer = (send) => send,
 }: {
   defaultEmail: string;
@@ -45,6 +46,7 @@ export function PhotoRequestForm({
   basePath: string;
   sent: SentRequest | null;
   onSend: (request: PhotoRequestAsk) => void | Promise<string | void>;
+  disabled?: boolean;
   footer?: (send: React.ReactNode) => React.ReactNode;
 }) {
   const id = React.useId();
@@ -159,7 +161,7 @@ export function PhotoRequestForm({
         </Card>
       )}
       {footer(
-        <Button type="submit" className="w-fit" loading={sending}>
+        <Button type="submit" className="w-fit" disabled={disabled} loading={sending}>
           Send link
         </Button>,
       )}

@@ -546,6 +546,19 @@ export function ApiOnboarding() {
     }
   };
 
+  // No photo request: the brand's drafts stop waiting for the owner's photos.
+  const skipPhotos = async (path: WizardPath) => {
+    const brandId = path === "website" ? run!.brandId : manual!;
+    try {
+      const { response } = await api.POST("/v1/brands/{brand_id}/photo-requests/skip", {
+        params: { path: { brand_id: brandId } },
+      });
+      if (response.status === 204) return true;
+    } catch {}
+    toast(SOMETHING_WRONG);
+    return false;
+  };
+
   const toCalendar = (brandId: string | null | undefined) => ({
     label: "Go to calendar",
     href: `/brands/${brandId}/calendar`,
@@ -561,6 +574,7 @@ export function ApiOnboarding() {
       saveBusiness={saveBusiness}
       photos={{ website: NO_PHOTOS, none: NO_PHOTOS }}
       sendPhotos={sendPhotos}
+      skipPhotos={skipPhotos}
       strategySteps={{ website: website.step, none: none.step }}
       accountsSteps={{ website: websiteAccounts, none: noneAccounts }}
       firstCalendars={{ website: website.first, none: none.first }}

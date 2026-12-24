@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, Fragment, type ComponentType, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -79,6 +79,8 @@ const bodyOf = (key: string) => calls.find((c) => `${c.method} ${c.path}` === ke
 const LIST = (id: string) => `GET /v1/brands/${id}/social-accounts`;
 const SYNC = (id: string) => `POST /v1/brands/${id}/social-accounts/sync`;
 const CONNECT = (id: string) => `POST /v1/brands/${id}/social-accounts/connect`;
+// FR-N1: "Skip for now" on Photos
+const SKIP = "POST /v1/brands/b1/photo-requests/skip";
 const acct = (platform: string, status: string, handle: string | null = null) => ({
   platform,
   status,
@@ -137,6 +139,7 @@ beforeEach(() => {
     // Tests that pass through the Accounts step on the way on answer its list and sync.
     [LIST("b1")]: () => json(200, NONE),
     [SYNC("b1")]: () => json(200, NONE),
+    [SKIP]: () => json(204, null), // both paths use b1 where they reach Photos
   };
   opened = [];
   blocked = false;
@@ -700,6 +703,153 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     ).toBeVisible();
     expect(count("POST /v1/brands/b1/calendar/generate")).toBe(2);
     expect(screen.queryByText(/^0 posts planned/)).toBeNull();
+  });
+});
+
+const deferred = () => {
+  let answer!: (r: Response) => void;
+  const promise = new Promise<Response>((resolve) => (answer = resolve));
+  return { promise, answer };
+};
+const control = (name: string) => screen.getByRole("button", { name });
+const PHOTO_CONTROLS = ["Skip for now", "Back", "Exit", "Send link"];
+async function toPhotos(path: "website" | "none") {
+  withStrategy();
+  routes["GET /v1/jobs/j2"] = () => json(200, generateJob("succeeded", { progress: 100 }));
+  routes["GET /v1/brands/b1/calendar"] = () =>
+    json(200, {
+      brand_id: "b1",
+      timezone: "Europe/London",
+      slots: [slotOut("a", new Date(Date.now() + 2 * 86_400_000).toISOString())],
+    });
+  if (path === "website") await toStrategyStep();
+  else {
+    routes["POST /v1/workspaces/w1/brands/manual"] = () =>
+      json(202, { brand_id: "b1", job_id: "j1" });
+    routes["GET /v1/jobs/j1"] = () => json(200, job("succeeded", { type: "manual_profile" }));
+    mount();
+    await h1("What's your website?");
+    click("I don't have a website");
+    await h1("Tell us about your business");
+    fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Nori" } });
+    fireEvent.change(screen.getByLabelText("What you do"), { target: { value: "Sushi." } });
+    fireEvent.click(screen.getByLabelText("Industry"));
+    fireEvent.click(await screen.findByRole("option", { name: "Restaurant" }));
+    click("Continue");
+    await h1("Choose how you'll post");
+    await screen.findByText("Proposed", {}, SLOW);
+  }
+  click("Continue");
+  await skipFrom("Connect your accounts");
+  await h1("Ask for real photos");
+}
+const PHOTO_LINK = {
+  id: "r1",
+  url: "http://localhost:5111/p/tok1",
+  pin: null,
+  expires_at: "2099-10-27T10:00:00Z",
+};
+const sendLink = () => {
+  fireEvent.change(screen.getByLabelText("Send to"), { target: { value: "owner@example.com" } });
+  click("Send link");
+};
+
+describe("FR-N1 onboarding photos skip releases the draft hold", { timeout: 25000 }, () => {
+  test.each(["website", "none"] as const)(
+    "ac16_skip_sends_one_request_and_then_moves_on_%s",
+    async (path) => {
+      const held = deferred();
+      routes[SKIP] = () => held.promise;
+      await toPhotos(path);
+      expect(count(SKIP)).toBe(0); // the Accounts step's skip sends none
+      click("Skip for now");
+      await waitFor(() => expect(count(SKIP)).toBe(1));
+      for (const name of PHOTO_CONTROLS) expect(control(name)).toBeDisabled();
+      click("Skip for now");
+      expect(screen.getByRole("heading", { level: 1, name: "Ask for real photos" })).toBeVisible();
+      held.answer(json(204, null));
+      await h1("Your first 4 weeks");
+      expect(count(SKIP)).toBe(1);
+      expect(control("Exit")).toBeEnabled();
+    },
+  );
+
+  test("ac16_two_clicks_before_a_render_send_one_request", async () => {
+    await toPhotos("website");
+    const skip = control("Skip for now");
+    act(() => {
+      skip.click();
+      skip.click();
+    });
+    await h1("Your first 4 weeks");
+    expect(count(SKIP)).toBe(1);
+  });
+
+  test.each([
+    ["500", () => json(500, err("internal"))],
+    ["network_error", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("ac16_a_failed_skip_toasts_and_stays_%s", async (_, answer) => {
+    routes[SKIP] = answer;
+    await toPhotos("website");
+    click("Skip for now");
+    expect(await screen.findByText("Something went wrong", {}, SLOW)).toBeVisible();
+    expect(screen.getByText("Check your connection and try again.")).toBeVisible();
+    await waitFor(() => expect(control("Skip for now")).toHaveFocus());
+    for (const name of PHOTO_CONTROLS) expect(control(name)).toBeEnabled();
+    expect(screen.getByRole("heading", { level: 1, name: "Ask for real photos" })).toBeVisible();
+  });
+
+  test("ac16_a_skip_answered_after_leaving_photos_moves_nothing", async () => {
+    const held = deferred();
+    routes[SKIP] = () => held.promise;
+    await toPhotos("website");
+    click("Skip for now");
+    await waitFor(() => expect(count(SKIP)).toBe(1));
+    click("Accounts, done, go back");
+    await skipFrom("Connect your accounts");
+    await h1("Ask for real photos");
+    expect(control("Skip for now")).toBeDisabled(); // the request still runs
+    held.answer(json(204, null));
+    await waitFor(() => expect(control("Skip for now")).toBeEnabled());
+    expect(screen.getByRole("heading", { level: 1, name: "Ask for real photos" })).toBeVisible();
+  });
+
+  test("ac16_skip_waits_for_send_link_and_a_sent_link_sends_no_skip", async () => {
+    const held = deferred();
+    routes["POST /v1/brands/b1/photo-requests"] = () => held.promise;
+    await toPhotos("website");
+    sendLink();
+    await waitFor(() => expect(control("Skip for now")).toBeDisabled());
+    held.answer(json(201, PHOTO_LINK));
+    expect(await screen.findByText("Link sent to owner@example.com", {}, SLOW)).toBeVisible();
+    click("Continue");
+    await h1("Your first 4 weeks");
+    expect(count(SKIP)).toBe(0);
+  });
+});
+
+describe("FR-E1 first calendar says drafts wait for photos", { timeout: 25000 }, () => {
+  const PLANNED = "1 posts planned. Nothing is posted until you approve it.";
+
+  test("ac17_after_send_link_the_lead_says_drafts_wait", async () => {
+    routes["POST /v1/brands/b1/photo-requests"] = () => json(201, PHOTO_LINK);
+    await toPhotos("website");
+    sendLink();
+    await screen.findByText("Link sent to owner@example.com", {}, SLOW);
+    click("Continue");
+    expect(
+      await screen.findByText(
+        `${PLANNED} We'll write the drafts once the photos arrive, or when the link expires.`,
+        {},
+        SLOW,
+      ),
+    ).toBeVisible();
+  });
+
+  test("ac17_after_a_skip_the_lead_is_unchanged", async () => {
+    await toPhotos("website");
+    click("Skip for now");
+    expect(await screen.findByText(PLANNED, {}, SLOW)).toBeVisible();
   });
 });
 

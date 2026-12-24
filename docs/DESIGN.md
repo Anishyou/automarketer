@@ -415,7 +415,12 @@ provider and viewport once.
   line reads "We'll show the PIN once the link is sent. Share it with them separately."; the sent
   view shows the server's PIN and date. Errors on the email field: "Enter an email like
   name@example.com." (422), "We couldn't send the email. Try again." (502), else "Couldn't send the
-  link. Check your connection and try again." Exit goes to `/brands`.
+  link. Check your connection and try again." On Photos, "Skip for now" tells the API and moves on
+  when it answers; while it runs, it, "Back", "Exit" and "Send link" are disabled, and it is disabled
+  while "Send link" runs. A failed skip toasts "Something went wrong" / "Check your connection and
+  try again." and stays, with focus back on "Skip for now". After a link was sent, the First calendar
+  lead adds "We'll write the drafts once the photos arrive, or when the link expires." Exit goes to
+  `/brands`.
 - `/brands/[id]/profile` (in the shell, title "Brand profile · AutoMarketer", no pill): the Brand
   profile editor on the API. Masthead: the profile's name and first colour, no logo and no website
   line (no API gives a brand's website). Caption "Version {n}, saved {d MMM}" plus " by you" for

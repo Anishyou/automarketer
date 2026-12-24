@@ -23,7 +23,7 @@ from app.domain.posts import Post
 from app.domain.social_accounts import SOCIAL_PLATFORMS, SocialAccount
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
-from app.services import brand_profile
+from app.services import brand_profile, photo_requests
 from app.services.assets import URL_EXPIRES_IN
 from app.workers.queue import JobQueue
 
@@ -57,8 +57,13 @@ class BrandSummary:
     covers: list[str] = field(default_factory=list)
 
 
+def _first_hold() -> datetime:
+    """A new brand's drafts wait for its owner photos as long as an unanswered request would."""
+    return datetime.now(UTC) + photo_requests.LIFETIME
+
+
 async def create_from_url(db: AsyncSession, workspace_id: uuid.UUID, url: str) -> tuple[Brand, Job]:
-    brand = Brand(workspace_id=workspace_id, website_url=url)
+    brand = Brand(workspace_id=workspace_id, website_url=url, drafts_held_until=_first_hold())
     db.add(brand)
     await db.flush()
     job = await _enqueue_crawl(db, workspace_id, brand.id)
@@ -69,7 +74,7 @@ async def create_from_url(db: AsyncSession, workspace_id: uuid.UUID, url: str) -
 async def create_manual(
     db: AsyncSession, workspace_id: uuid.UUID, *, name: str, description: str, vertical: str
 ) -> tuple[Brand, Job]:
-    brand = Brand(workspace_id=workspace_id, website_url=None)
+    brand = Brand(workspace_id=workspace_id, website_url=None, drafts_held_until=_first_hold())
     db.add(brand)
     await db.flush()
     job = await JobQueue.enqueue(

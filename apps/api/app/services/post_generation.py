@@ -2,8 +2,9 @@
 copy for the slot's platform inside that platform's limits; the visual is a real photo first,
 else an AI image when the workspace allows it (Workspace.ai_images); the brand-safety gate
 (FR-E5) flags the variant before it waits for review. The scheduler tick queues the jobs for
-slots up to WRITE_AHEAD out while Workspace.auto_write is on (`schedule`), and Write posts
-queues them for all of a brand's future slots (`request_all`, FR-D4)."""
+slots up to WRITE_AHEAD out while Workspace.auto_write is on (`schedule`), except for a brand
+still waiting for owner photos (Brand.drafts_held_until), and Write posts queues them for all of a
+brand's future slots (`request_all`, FR-D4)."""
 
 import asyncio
 import contextlib
@@ -99,6 +100,13 @@ VIDEO_PLANNED = (
 ONE_IMAGE_FEW_PHOTOS = " It is planned as one image, because a video needs at least 3 real photos."
 ONE_IMAGE_NO_REAL = " It is planned as one image, because videos are made only from real photos."
 ONE_IMAGE_CAROUSEL = " It is planned as one image, because carousels come later."
+# The re-pick (review.repick) finds the drafts made for lack of a real photo by these sentences.
+NO_PHOTO_GENERATED = "No real photo yet, so an AI image was made."
+NO_PHOTO_NONE = "No image: there is no real photo yet, and this workspace never uses AI."
+OWNER_PHOTO_ARRIVED = (
+    "Real photo: the owner's photos arrived after this post was written. Check the photo "
+    "description."
+)
 MIN_SCENES = 3  # a video slot needs this many real photos
 RENDER_ATTEMPTS = 3
 NO_VISUAL_MESSAGE = (
@@ -214,8 +222,8 @@ def plan_visual(
             "workspace allows AI images."
         )
     if ai_images == "never":
-        return "none", "No image: there is no real photo yet, and this workspace never uses AI."
-    return "generated", "No real photo yet, so an AI image was made."
+        return "none", NO_PHOTO_NONE
+    return "generated", NO_PHOTO_GENERATED
 
 
 def overlay_spec(
@@ -340,12 +348,14 @@ def _open() -> ColumnElement[bool]:
 
 
 def _open_for_tick(day: str | ColumnElement[str]) -> ColumnElement[bool]:
-    """Open, inside the window and without a job carrying today's key, in any status."""
+    """Open, inside the window, of a brand whose drafts are not held for owner photos, and
+    without a job carrying today's key, in any status."""
     keyed = exists().where(
         Job.workspace_id == CalendarSlot.workspace_id,
         Job.dedupe_key == func.concat("post_generation:", CalendarSlot.id, ":", day),
     )
-    return _open() & (CalendarSlot.starts_at <= func.now() + WRITE_AHEAD) & ~keyed
+    held = exists().where(Brand.id == CalendarSlot.brand_id, Brand.drafts_held_until > func.now())
+    return _open() & (CalendarSlot.starts_at <= func.now() + WRITE_AHEAD) & ~held & ~keyed
 
 
 async def _write_lock(db: AsyncSession, workspace_id: uuid.UUID, *, wait: bool) -> bool:

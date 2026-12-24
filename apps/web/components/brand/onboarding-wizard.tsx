@@ -197,6 +197,7 @@ export function OnboardingWizard({
   saveBusiness,
   photos,
   sendPhotos,
+  skipPhotos,
   plans,
   strategySteps,
   accountsSteps,
@@ -215,6 +216,8 @@ export function OnboardingWizard({
   saveBusiness?: (business: WizardBusiness) => Promise<boolean>;
   photos: Record<Path, WizardPhotos>;
   sendPhotos: (path: Path, ask: WizardAsk) => Promise<SentRequest | string>;
+  // "Skip for now" on Photos; answers like the saves. Without it, Skip moves on at once.
+  skipPhotos?: (path: Path) => Promise<boolean>;
   plans?: Record<Path, WizardPlan>;
   strategySteps?: Record<Path, WizardStrategy>;
   accountsSteps?: Record<Path, WizardAccounts>;
@@ -262,12 +265,17 @@ export function OnboardingWizard({
     website: null,
     none: null,
   });
+  const [sending, setSending] = React.useState(false); // "Send link" on Photos runs
+  const [skipping, setSkipping] = React.useState(false); // "Skip for now" on Photos runs
   const [exitOpen, setExitOpen] = React.useState(false);
   const h1 = React.useRef<HTMLHeadingElement>(null);
   const urlInput = React.useRef<HTMLInputElement>(null);
   const fileInput = React.useRef<HTMLInputElement>(null);
   const formRef = React.useRef<HTMLDivElement>(null);
   const cancelButton = React.useRef<HTMLButtonElement>(null);
+  const skipButton = React.useRef<HTMLButtonElement>(null);
+  const skipInFlight = React.useRef(false);
+  const photosVisit = React.useRef(0);
   const focusUrl = React.useRef(false);
   const mounted = React.useRef(false);
   const returnFocus = useReturnFocus();
@@ -287,6 +295,11 @@ export function OnboardingWizard({
   React.useEffect(() => {
     if (step === "accounts" && openAccounts) return openAccounts();
   }, [step, openAccounts]);
+
+  // Leaving Photos ends the visit too, so a skip that answers later moves nothing.
+  React.useEffect(() => {
+    photosVisit.current += 1;
+  }, [step]);
 
   // Focus the step heading on every step change (or the address, after a failed crawl). While
   // the site is read, focus waits on Cancel, next to Review profile; the live region narrates.
@@ -414,6 +427,22 @@ export function OnboardingWizard({
     }
     if (step === "accounts") return setStep("photos");
     if (step === "photos") return setStep("calendar");
+  };
+
+  const skipStep = async () => {
+    if (step === "accounts") return setStep("photos");
+    if (!skipPhotos) return setStep("calendar");
+    if (skipInFlight.current) return;
+    skipInFlight.current = true;
+    const visit = photosVisit.current;
+    setSkipping(true);
+    const ok = await skipPhotos(path);
+    skipInFlight.current = false;
+    // Rendered at once, so the button is enabled again before it gets focus back.
+    flushSync(() => setSkipping(false));
+    if (visit !== photosVisit.current) return;
+    if (ok) setStep("calendar");
+    else skipButton.current?.focus();
   };
 
   const goBack = () => {
@@ -1053,8 +1082,11 @@ export function OnboardingWizard({
           pin={photos[path].pin}
           basePath={basePath}
           sent={sent[path]}
+          disabled={skipping}
           onSend={async (r) => {
+            setSending(true);
             const answer = await sendPhotos(path, { ...r, ...ask });
+            setSending(false);
             if (typeof answer === "string") return answer;
             setSent((s) => ({ ...s, [path]: answer }));
           }}
@@ -1111,7 +1143,11 @@ export function OnboardingWizard({
             </section>
           );
         else {
-          lead = `${firstCalendar.slots.length} posts planned. Nothing is posted until you approve it.`;
+          lead = `${firstCalendar.slots.length} posts planned. Nothing is posted until you approve it.${
+            sent[path]
+              ? " We'll write the drafts once the photos arrive, or when the link expires."
+              : ""
+          }`;
           content = (
             <div className="flex flex-col gap-6">
               <p className="-mt-6 text-caption text-muted-foreground">
@@ -1145,6 +1181,7 @@ export function OnboardingWizard({
     }
   }
 
+  const skipBusy = step === "photos" && skipping;
   const hasBack = Boolean(back[step]) || step === "strategy";
   const hasFooter = view !== "failed";
   const column = wide.includes(step) ? "max-w-4xl" : "max-w-2xl";
@@ -1233,17 +1270,19 @@ export function OnboardingWizard({
       >
         {secondary ??
           (hasBack && (
-            <Button type="button" variant="secondary" onClick={goBack}>
+            <Button type="button" variant="secondary" disabled={skipBusy} onClick={goBack}>
               Back
             </Button>
           ))}
         <div className="hidden flex-1 lg:block" />
         {skip && (
           <Button
+            ref={skipButton}
             type="button"
             variant="ghost"
             className="order-first basis-full lg:order-none lg:basis-auto"
-            onClick={() => setStep(step === "accounts" ? "photos" : "calendar")}
+            disabled={skipBusy || (step === "photos" && sending)}
+            onClick={skipStep}
           >
             Skip for now
           </Button>
@@ -1285,6 +1324,7 @@ export function OnboardingWizard({
           <ThemeMenu />
           <Button
             variant="ghost"
+            disabled={skipBusy}
             onClick={() => {
               returnFocus.remember();
               setExitOpen(true);

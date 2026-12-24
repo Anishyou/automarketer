@@ -11,6 +11,7 @@ from app.workers.handlers import (
     manual_profile,
     metrics_pull,
     noop,
+    photo_repick,
     post_generation,
     post_regeneration,
     publish,
@@ -39,4 +40,5 @@ HANDLERS: dict[str, Handler] = {
     "publish_notice": publish_notice.run,
     "metrics_pull": metrics_pull.run,
     "video_render": video_render.run,
+    "photo_repick": photo_repick.run,
 }
