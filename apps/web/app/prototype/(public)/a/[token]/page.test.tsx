@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as PageModule from "./page";
@@ -183,38 +183,26 @@ describe("NFR-U3 approval copy", () => {
 });
 
 describe("FR-G7 approval screen states", () => {
-  // Every option of every select in the pill, whatever its label: the new states are reachable.
+  // Only the options that lead to these states: walking every option of the pill is too slow.
   test("fr_g7_21_the_pill_reaches_open_in_app_loading_and_load_error", async () => {
     await mount("nori-fri-approve");
-    // `expired` is an existing state: it proves the walk reaches the pill's options.
-    const seen = { expired: false, openInApp: false, loading: false, loadError: false };
-    const record = () => {
-      if (document.querySelector("h1")?.textContent === "This link has expired")
-        seen.expired = true;
-      if (document.querySelector("h1")?.textContent === "This post needs a look in AutoMarketer")
-        seen.openInApp = true;
-      if (document.querySelector('main[aria-busy="true"], [aria-busy="true"]')) seen.loading = true;
-      if (document.querySelector("h1")?.textContent === "Couldn't reach AutoMarketer")
-        seen.loadError = true;
-    };
-    const selects = async () => {
+    const pick = async (select: string, option: string) => {
       if (!screen.queryByRole("dialog")) fireEvent.click(pill());
-      return within(await screen.findByRole("dialog")).findAllByRole("combobox");
+      const dialog = within(await screen.findByRole("dialog"));
+      fireEvent.click(dialog.getByRole("combobox", { name: select }));
+      fireEvent.click(await screen.findByRole("option", { name: option }));
     };
-    const count = (await selects()).length;
-    for (let i = 0; i < count; i++) {
-      fireEvent.click((await selects())[i]);
-      const names = (await screen.findAllByRole("option")).map((o) => o.textContent ?? "");
-      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-      for (const name of names) {
-        const select = (await selects())[i];
-        fireEvent.click(select);
-        fireEvent.click(await screen.findByRole("option", { name }));
-        await act(() => new Promise((r) => setTimeout(r, 20)));
-        record();
-      }
-    }
-    expect(seen).toEqual({ expired: true, openInApp: true, loading: true, loadError: true });
+    const heading = (text: string) =>
+      waitFor(() => expect(document.querySelector("h1")).toHaveTextContent(text));
+
+    await pick("Show", "Link expired");
+    await heading("This link has expired");
+    await pick("More", "Needs a look: being rewritten");
+    await heading("This post needs a look in AutoMarketer");
+    await pick("More", "Loading");
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
+    await pick("More", "Load error");
+    await heading("Couldn't reach AutoMarketer");
   });
 
   test("fr_g7_21_the_shared_screen_imports_no_fixtures", () => {
