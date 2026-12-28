@@ -2,10 +2,10 @@
 
 import re
 from datetime import date
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlencode
 
-from pydantic import BaseModel, SecretStr, ValidationError
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 
 from app.core.errors import AppError
 from app.core.safe_http import SafeHttpClient
@@ -28,11 +28,16 @@ CODES = (
 )
 
 
+# Also refuses NaN and infinity.
+Celsius = Annotated[float, Field(ge=-90, le=60, allow_inf_nan=False)]
+
+
 class _Place(BaseModel):
     latitude: float
     longitude: float
     country_code: str | None = None
     feature_code: str = ""
+    admin1: str | None = None  # the state or region
 
 
 class _Places(BaseModel):
@@ -41,9 +46,9 @@ class _Places(BaseModel):
 
 class _Daily(BaseModel):
     time: list[date]
-    weather_code: list[int | None]
-    temperature_2m_min: list[float | None]
-    temperature_2m_max: list[float | None]
+    weather_code: list[Annotated[int, Field(ge=0, le=99)] | None]
+    temperature_2m_min: list[Celsius | None]
+    temperature_2m_max: list[Celsius | None]
 
 
 class _Forecast(BaseModel):
@@ -51,13 +56,14 @@ class _Forecast(BaseModel):
 
 
 def place_names(address: str) -> list[str]:
-    """What to look up for an address: its parts from the last, without house numbers and postal
-    codes. "12 High St, London E1 6AN, UK" gives UK, London and High St."""
-    words = [
-        " ".join(w for w in part.split() if not re.search(r"\d", w))
-        for part in re.split(r"[,;\n]", address)
-    ]
-    return [w for w in reversed(words) if len(w) > 1][:MAX_LOOKUPS]
+    """What to look up for an address, without house numbers and postal codes: its parts from the
+    most exact one, but a first part with a number, so a street, last. "12 High St, London E1 6AN,
+    UK" gives London, UK and High St."""
+    parts = [p for p in re.split(r"[,;\n]", address) if p.strip()]
+    if len(parts) > 1 and re.search(r"\d", parts[0]):
+        parts.append(parts.pop(0))
+    words = [" ".join(w for w in part.split() if not re.search(r"\d", w)) for part in parts]
+    return [w for w in words if len(w) > 1][:MAX_LOOKUPS]
 
 
 class OpenMeteoProvider(WeatherProvider):
@@ -74,21 +80,26 @@ class OpenMeteoProvider(WeatherProvider):
     async def _outlook(
         self, http: SafeHttpClient, place: str, country: str | None
     ) -> dict[date, str]:
-        for name in place_names(place):
+        if country is None:
+            return {}  # half the world has a Paris
+        names = place_names(place)
+        for name in names:
             found = await self._get(http, _Places, GEOCODING, {"name": name, "count": 10})
             towns = [
                 p
                 for p in found.results
                 # PPL…: a town. A country or region has no weather of its own.
-                if p.feature_code.startswith("PPL") and country in (None, p.country_code)
+                if p.feature_code.startswith("PPL") and p.country_code == country
             ]
             if towns:
+                # "Athens, Georgia": the one in the region the address names, else the largest.
+                town = next((t for t in towns if t.admin1 in names and t.admin1 != name), towns[0])
                 break
         else:
             return {}
         query = {
-            "latitude": towns[0].latitude,
-            "longitude": towns[0].longitude,
+            "latitude": town.latitude,
+            "longitude": town.longitude,
             "daily": "weather_code,temperature_2m_min,temperature_2m_max",
             "forecast_days": DAYS,
             "timezone": "auto",
@@ -105,7 +116,7 @@ class OpenMeteoProvider(WeatherProvider):
             day: f"{next((name for last, name in CODES if code <= last), 'Cloudy')}, "
             f"{round(low)} to {round(high)} °C"
             for day, code, low, high in rows
-            if code is not None and low is not None and high is not None
+            if code is not None and low is not None and high is not None and low <= high
         }
 
     async def _get[M: BaseModel](

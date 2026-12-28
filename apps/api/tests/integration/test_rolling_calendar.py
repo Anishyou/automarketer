@@ -20,16 +20,16 @@ RAIN = "Rain, 8 to 12 °C"
 
 
 class Weather(WeatherProvider):
-    def __init__(self, fails: bool = False) -> None:
+    def __init__(self, fails: Exception | None = None) -> None:
         self.fails = fails
         self.asked: list[tuple[str, str | None]] = []
 
     async def outlook(self, place: str, country: str | None) -> dict[date, str]:
         self.asked.append((place, country))
         if self.fails:
-            raise WeatherError("refused")
+            raise self.fails
         today = datetime.now(UTC).date()
-        return {today + timedelta(days=n): RAIN for n in range(14)}
+        return {today + timedelta(days=n): RAIN for n in range(7)}
 
 
 async def run(env: Env, weather: Weather, *outputs: Any) -> Any:
@@ -57,7 +57,7 @@ class TestFR_D6:
         weather = Weather()
         fake = await run(env, weather, json.dumps({"ideas": ideas}))
         assert len(weather.asked) == 1
-        until = (datetime.now(UTC).date() + timedelta(days=14)).isoformat()
+        until = (datetime.now(UTC).date() + timedelta(days=7)).isoformat()
         for s in asked_slots(fake):
             assert s["weather"] == (RAIN if s["date"] < until else None)
         r = await env.req("GET", "/calendar")
@@ -66,10 +66,13 @@ class TestFR_D6:
         assert {c["kind"] for c in cites} <= {"holiday", "weather", "season"}
         assert all(c["label"] == RAIN for c in cites if c["kind"] == "weather")
 
-    async def test_fr_d6_a_calendar_never_waits_for_the_weather(self, env: Env) -> None:
+    @pytest.mark.parametrize("error", [WeatherError("refused"), OverflowError()])
+    async def test_fr_d6_a_calendar_never_waits_for_the_weather(
+        self, env: Env, error: Exception
+    ) -> None:
         await env.ready()
         await env.generate()
-        fake = await run(env, Weather(fails=True))
+        fake = await run(env, Weather(error))
         assert all(s["weather"] is None for s in asked_slots(fake))
         assert await env.slots()
 
@@ -158,6 +161,43 @@ class TestFR_D5:
         await sql(env.c.engine, "UPDATE workspaces SET delete_after = NULL")
         await sql(env.c.engine, "UPDATE strategies SET saved_at = NULL")
         assert await calendar.top_up(env.c.engine) == 0
+
+    async def test_fr_d5_a_calendar_someone_asks_for_replaces_a_waiting_top_up(
+        self, env: Env
+    ) -> None:
+        await autopilot(env)
+        await calendar.top_up(env.c.engine)
+        (top_up,) = [j for j in await gen_jobs(env.c.engine) if "replace" in j["payload"]]
+        asked = (await env.generate()).json()
+        assert asked["job_id"] != str(top_up["id"])
+        assert (await env.generate()).json()["job_id"] == asked[
+            "job_id"
+        ]  # a second click shares it
+        found = {str(j["id"]): j["status"] for j in await gen_jobs(env.c.engine)}
+        assert (found[str(top_up["id"])], found[asked["job_id"]]) == ("cancelled", "queued")
+
+    async def test_fr_d5_a_running_top_up_stops_when_someone_asks_for_a_calendar(
+        self, env: Env
+    ) -> None:
+        await autopilot(env)
+        await calendar.top_up(env.c.engine)
+
+        class Asks(Weather):
+            async def outlook(self, place: str, country: str | None) -> dict[date, str]:
+                await env.generate()
+                return {}
+
+        await run(env, Asks())
+        assert await env.slots() == []
+        statuses = [j["status"] for j in await gen_jobs(env.c.engine)]
+        assert statuses[-2:] == ["cancelled", "queued"]
+
+    async def test_fr_d5_a_top_up_does_nothing_once_autopilot_is_off(self, env: Env) -> None:
+        await autopilot(env)
+        await calendar.top_up(env.c.engine)
+        await env.save_strategy(autopilot=False)
+        fake = await run(env, Weather())
+        assert (fake.calls, await env.slots()) == ([], [])
 
     async def test_fr_d5_a_failed_top_up_is_tried_again_the_next_day(
         self, env: Env, monkeypatch: pytest.MonkeyPatch

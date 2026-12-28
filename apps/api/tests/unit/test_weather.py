@@ -1,5 +1,6 @@
 """The Open-Meteo outlook (FR-D6), on canned answers."""
 
+import json
 from datetime import date
 from typing import Any
 
@@ -50,7 +51,9 @@ def provider(answers: dict[str, Any], seen: list[httpx.URL]) -> OpenMeteoProvide
 
 
 def test_fr_d6_an_address_is_looked_up_by_its_places() -> None:
-    assert place_names("12 High St, London E1 6AN, UK") == ["UK", "London", "High St"]
+    assert place_names("12 High St, London E1 6AN, UK") == ["London", "UK", "High St"]
+    assert place_names("10115 Berlin, Germany") == ["Germany", "Berlin"]
+    assert place_names("Vancouver, Washington, USA") == ["Vancouver", "Washington", "USA"]
     assert place_names("Berlin") == ["Berlin"]
     assert place_names("10115") == []
 
@@ -69,15 +72,56 @@ async def test_fr_d6_the_outlook_is_for_the_town_in_the_brands_country() -> None
         date(2027, 1, 5): "Rain, 8 to 12 °C",
         date(2027, 1, 6): "Sunny, 0 to 4 °C",
     }
-    assert [u.host for u in seen] == ["customer-geocoding-api.open-meteo.com"] * 2 + [
-        "customer-api.open-meteo.com"
+    assert [u.host for u in seen] == [
+        "customer-geocoding-api.open-meteo.com",
+        "customer-api.open-meteo.com",
     ]
-    assert (seen[-1].params["latitude"], seen[-1].params["forecast_days"]) == ("51.5", "14")
+    assert (seen[-1].params["latitude"], seen[-1].params["forecast_days"]) == ("51.5", "7")
     assert all(u.params["apikey"] == KEY for u in seen)
 
 
-async def test_fr_d6_an_unknown_place_has_no_outlook() -> None:
-    assert await provider({}, []).outlook("Nowhere", None) == {}
+async def test_fr_d6_an_unknown_place_or_country_has_no_outlook() -> None:
+    assert await provider({}, []).outlook("Nowhere", "GB") == {}
+    seen: list[httpx.URL] = []
+    answers = {"London": {"results": [LONDON]}, "forecast": {"daily": DAILY}}
+    assert await provider(answers, seen).outlook("London", None) == {}
+    assert seen == []
+
+
+async def test_fr_d6_the_region_in_the_address_picks_the_town() -> None:
+    def town(state: str, latitude: float) -> dict[str, Any]:
+        return {**LONDON, "country_code": "US", "admin1": state, "latitude": latitude}
+
+    seen: list[httpx.URL] = []
+    answers = {
+        "Athens": {"results": [town("Ohio", 39.3), town("Georgia", 33.9)]},
+        "Washington": {"results": [town("District of Columbia", 38.9)]},
+        "Vancouver": {"results": [town("Washington", 45.6)]},
+        "forecast": {"daily": DAILY},
+    }
+    weather = provider(answers, seen)
+    for address, latitude in (
+        ("Athens, Georgia, USA", "33.9"),
+        ("100 Main St, Vancouver, Washington, USA", "45.6"),
+        ("Athens", "39.3"),
+    ):
+        assert await weather.outlook(address, "US")
+        assert seen[-1].params["latitude"] == latitude
+
+
+@pytest.mark.parametrize("bad", ["NaN", "1e999", "-1e999", "1e300", "61"])
+async def test_fr_d6_an_impossible_temperature_is_no_answer(bad: str) -> None:
+    body = json.dumps({"daily": DAILY}).replace("12.2", bad)
+    answers = {"London": {"results": [LONDON]}, "forecast": httpx.Response(200, text=body)}
+    with pytest.raises(WeatherError) as caught:
+        await provider(answers, []).outlook("London", "GB")
+    assert caught.value.code == "weather_invalid_answer"
+
+
+async def test_fr_d6_a_day_whose_low_is_above_its_high_is_left_out() -> None:
+    daily = {**DAILY, "temperature_2m_min": [30, -0.4, None]}
+    answers = {"London": {"results": [LONDON]}, "forecast": {"daily": daily}}
+    assert set(await provider(answers, []).outlook("London", "GB")) == {date(2027, 1, 6)}
 
 
 @pytest.mark.parametrize(

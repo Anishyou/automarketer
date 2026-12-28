@@ -1,6 +1,6 @@
 """The weather with PROVIDERS=fake: sun, clouds and rain in turn, the same for every place."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from app.providers.weather.base import DAYS, WeatherProvider
 
@@ -13,5 +13,5 @@ class FakeWeatherProvider(WeatherProvider):
 
     async def outlook(self, place: str, country: str | None) -> dict[date, str]:
         self.asked.append((place, country))
-        days = [date.today() + timedelta(days=n) for n in range(DAYS)]
+        days = [datetime.now(UTC).date() + timedelta(days=n) for n in range(DAYS)]
         return {d: OUTLOOKS[d.toordinal() % len(OUTLOOKS)] for d in days}

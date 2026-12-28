@@ -16,7 +16,7 @@ import structlog
 from dateutil.tz import resolve_imaginary
 from dateutil.zoneinfo import get_zonefile_instance
 from pydantic import BaseModel, ConfigDict, Field, create_model
-from sqlalchemy import String, delete, exists, func, literal, or_, select
+from sqlalchemy import String, case, delete, exists, func, literal, or_, select, update
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -329,7 +329,8 @@ async def request(
     weeks: int | None,
     starts_on: date | None,
 ) -> Job:
-    """The brand's queued or running calendar_generation job, else a new one."""
+    """The brand's queued or running calendar_generation job, else a new one. A top-up (FR-D5) is
+    not what was asked for: it is cancelled."""
     # The brand row lock makes two quick clicks share one job.
     timezone, held_until = (
         await db.execute(
@@ -344,18 +345,23 @@ async def request(
     start = starts_on or tomorrow
     if not tomorrow <= start <= tomorrow + MAX_LEAD:
         raise AppError("invalid_start", 422, "The calendar starts from tomorrow to a year ahead.")
-    pending = await db.scalar(
-        select(Job)
-        .where(
-            Job.workspace_id == workspace_id,
-            Job.type == "calendar_generation",
-            Job.status.in_([JobStatus.queued, JobStatus.running]),
-            Job.cancel_requested.is_(False),  # a job being cancelled will not deliver slots
-            Job.payload["brand_id"].astext == str(brand_id),
-        )
-        .order_by(Job.created_at.desc())
-        .limit(1)
+    waiting = (
+        Job.workspace_id == workspace_id,
+        Job.type == "calendar_generation",
+        Job.status.in_([JobStatus.queued, JobStatus.running]),
+        Job.cancel_requested.is_(False),  # a job being cancelled will not deliver slots
+        Job.payload["brand_id"].astext == str(brand_id),
     )
+    topping_up = Job.payload["replace"].astext == "false"
+    await db.execute(
+        update(Job)
+        .where(*waiting, topping_up)
+        .values(
+            cancel_requested=True,  # a running one stops before it writes
+            status=case((Job.status == JobStatus.queued, JobStatus.cancelled), else_=Job.status),
+        )
+    )
+    pending = await db.scalar(select(Job).where(*waiting).order_by(Job.created_at.desc()).limit(1))
     if pending is not None:
         return pending
     job = await JobQueue.enqueue(
@@ -375,9 +381,9 @@ async def request(
 
 
 async def top_up(engine: AsyncEngine) -> int:
-    """FR-D5, a step of the tick: a calendar_generation job for each autopilot brand whose slots
-    end less than 2 to 3 weeks from now, from the day after its last one. One try per brand and
-    UTC day. Returns the jobs added."""
+    """FR-D5, a step of the tick: a calendar_generation job for each autopilot brand without a slot
+    2 to 3 weeks from now, in whole weeks from the day after its last slot before that until at
+    least TOP_UP_TO from now. One try per brand and UTC day. Returns the jobs added."""
     today = now()
     start, end = today + TOP_UP_WHEN[0], today + TOP_UP_WHEN[1]
     slots = select(CalendarSlot.id).where(CalendarSlot.brand_id == Strategy.brand_id)
@@ -449,7 +455,9 @@ async def _weather(
         return await weather.outlook(profile.locations.value[0], country)
     except WeatherError as exc:
         log.warning("weather_skipped", brand_id=str(brand_id), error_code=exc.code)
-        return {}
+    except Exception as exc:  # the weather is an extra: no bug in reading it ends a calendar
+        log.warning("weather_skipped", brand_id=str(brand_id), error_code=type(exc).__name__)
+    return {}
 
 
 async def generate(
@@ -475,6 +483,8 @@ async def generate(
         if done:
             return {"outcome": "generated", "slots": done}  # an earlier run wrote them (NFR-R1)
         strategy = await _saved_strategy(db, workspace_id, brand_id)
+        if not replace_slots and not strategy.autopilot:
+            return {"outcome": "skipped"}  # turned off after the top-up was queued
         saved_at = strategy.saved_at
         fields = StrategyFields.model_validate(strategy.fields)
         current = await brand_profile.get(db, workspace_id, brand_id)
@@ -538,6 +548,7 @@ async def generate(
         row = await strategies._row(db, workspace_id, brand_id)
         if row is None or row.saved_at != saved_at:
             return {"outcome": "skipped"}  # saved again while the job ran
+        await ctx.raise_if_cancelled()  # `request` cancels a top-up under the same brand lock
         if replace_slots:
             await db.execute(
                 delete(CalendarSlot).where(

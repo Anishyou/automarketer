@@ -354,12 +354,13 @@ make build       # docker build api + next build
 - `apps/api/app/services/image_generation.py` — `generate`: up to 5 `PromptSpec`s run concurrently, stored as
   `source="generated"` assets with `prompt_used`/provider/model/seed only when every call succeeded
 - `apps/api/app/providers/weather/` — `WeatherProvider.outlook(place, country)` (`{local date: "Rain, 8 to 12 °C"}` for
-  14 days; `WeatherError`), `FakeWeatherProvider`, `OpenMeteoProvider` (`WEATHER_API_KEY`), `build_weather` (None without
+  7 days, only with a country; `WeatherError`), `FakeWeatherProvider`, `OpenMeteoProvider` (`WEATHER_API_KEY`), `build_weather` (None without
   a key). `calendar_generation` and `slot_idea` give each slot in reach its `weather`; the idea's `weather: true` makes
   the slot cite it (`cites_kind` `weather`); any failure plans without it (`weather_skipped`)
 - Calendar top-up (FR-D5): `calendar.top_up`, the tick's seventh step (`"top_ups"`): an autopilot brand without a slot 14 to
-  21 days from now gets a `calendar_generation` job from the day after its last slot to 28 days ahead, with
-  `replace: false` (no slot is removed), dedupe key `calendar_top_up:{brand_id}:{YYYY-MM-DD}`
+  21 days from now gets a `calendar_generation` job for the whole weeks from the day after its last slot before that to at
+  least 28 days ahead, with `replace: false` (no slot is removed; skipped once autopilot is off, and cancelled by a
+  calendar someone asks for), dedupe key `calendar_top_up:{brand_id}:{YYYY-MM-DD}`
 - `apps/api/app/providers/email/` — `EmailProvider`, `Email`, `EmailError` (base), `FakeEmailProvider` (fake,
   keeps `sent`), `SmtpEmailProvider` (aiosmtplib, STARTTLS), `build_email`; `app.state.email`
 - `apps/api/app/services/quotas.py` — daily caps (`charge`, `Kind`, `QUOTA_EXCEEDED`: 429 `quota_exceeded`) on

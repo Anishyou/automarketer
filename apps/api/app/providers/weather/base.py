@@ -5,7 +5,9 @@ from datetime import date
 
 from app.core.errors import AppError
 
-DAYS = 14  # how far an outlook reaches, today included
+# How far an outlook reaches, today included. Posts are written up to 8 days ahead and keep it, so
+# a longer one would mostly be wrong.
+DAYS = 7
 
 
 class WeatherError(AppError):
@@ -19,4 +21,5 @@ class WeatherProvider(ABC):
     @abstractmethod
     async def outlook(self, place: str, country: str | None) -> dict[date, str]:
         """What to expect per local day, such as "Rain, 8 to 12 °C", for up to DAYS days from
-        today; {} for a place the provider doesn't know. Raises WeatherError."""
+        today; {} without a country and for a place the provider doesn't know. Raises
+        WeatherError."""
