@@ -6,7 +6,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatInTimeZone } from "date-fns-tz";
 import type { Refusal, SlotEditing } from "@/components/brand/add-post-sheet";
 import { addDays, CalendarScreen, type CalendarItem } from "@/components/brand/calendar-screen";
-import type { Answer } from "@/components/post/types";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiError } from "@/lib/api/client";
 import { jobQuery, useJob } from "@/lib/api/jobs";
@@ -20,6 +19,7 @@ import {
   toStrategy,
   useBrandHeader,
 } from "@/lib/api/strategy";
+import { workspaceQuery } from "@/lib/api/workspace";
 
 type Out = components["schemas"]["CalendarOut"];
 type SlotOut = components["schemas"]["SlotOut"];
@@ -219,18 +219,7 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
   });
   const member = me.data?.memberships[0];
   const workspaceId = member?.workspace_id;
-  const workspace = useQuery({
-    queryKey: ["workspace", workspaceId],
-    enabled: Boolean(workspaceId),
-    retry: false, // the switch is left out when its read fails
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/v1/workspaces/{workspace_id}", {
-        params: { path: { workspace_id: workspaceId! } },
-      });
-      if (!data) throw new ApiError(response.status, error);
-      return data;
-    },
-  });
+  const workspace = useQuery(workspaceQuery(workspaceId));
   // The value shown while a change is saved; null shows the saved value.
   const [autoOn, setAutoOn] = React.useState<boolean | null>(null);
   const switching = React.useRef(false);
@@ -336,7 +325,7 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
       return false;
     } finally {
       m.inFlight -= 1;
-      reread();
+      void reread();
     }
   };
   const moving = () => [...moves.current.values()].some((x) => x.inFlight > 0);

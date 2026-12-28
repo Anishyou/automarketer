@@ -127,12 +127,12 @@ export type WizardStrategy = {
   save: (value: Strategy) => Promise<boolean>; // false when it failed (and said so)
 };
 // The First calendar without `plans`: nothing planned (no strategy saved), planning, failed, or
-// the plan from `start` (ISO) in `timezone`.
+// the plan from `start` (ISO) in `timezone`; `held` while the drafts wait for the owner's photos.
 export type WizardCalendar =
   | { state: "none" }
   | { state: "planning"; progress: number }
   | { state: "failed"; onRetry: () => void }
-  | { state: "ready"; slots: CalendarSlot[]; timezone: string; start: string };
+  | { state: "ready"; slots: CalendarSlot[]; timezone: string; start: string; held: boolean };
 // The Accounts step without `plans`, on the caller's social accounts (FR-H8). `onOpen` runs on
 // every arrival and returns the cleanup for leaving; `onConnect` runs inside the click.
 export type WizardAccounts = {
@@ -1144,7 +1144,7 @@ export function OnboardingWizard({
           );
         else {
           lead = `${firstCalendar.slots.length} posts planned. Nothing is posted until you approve it.${
-            sent[path]
+            firstCalendar.held
               ? " We'll write the drafts once the photos arrive, or when the link expires."
               : ""
           }`;
