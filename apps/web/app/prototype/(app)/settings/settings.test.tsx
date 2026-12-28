@@ -58,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const main = () => within(screen.getByRole("main"));
@@ -178,7 +179,8 @@ describe("FR-A4 API keys", () => {
     expect(report).toHaveTextContent("Never used");
   });
 
-  test("api_keys_create_shows_the_secret_once_then_masks_it", () => {
+  test("api_keys_create_shows_the_secret_once_then_masks_it", async () => {
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async () => {}) } });
     mount("api-keys", ApiKeysPage as Comp<object>);
     fireEvent.click(main().getByRole("button", { name: "Create key" }));
     fireEvent.click(dialog().getByRole("button", { name: "Create key" }));
@@ -187,10 +189,11 @@ describe("FR-A4 API keys", () => {
       target: { value: "Booking system" },
     });
     fireEvent.click(dialog().getByRole("button", { name: "Create key" }));
+    await screen.findByText("Copy your new key");
     expect(dialog().getByRole("textbox", { name: "API key" })).toHaveValue(newApiKeySecret);
     expect(dialog().getByText("You won't see this key again")).toBeInTheDocument();
     fireEvent.click(dialog().getByRole("button", { name: "Copy" }));
-    expect(dialog().getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(await dialog().findByRole("button", { name: "Copied" })).toBeInTheDocument();
     fireEvent.click(dialog().getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.body.innerHTML).not.toContain(newApiKeySecret);
@@ -200,12 +203,12 @@ describe("FR-A4 API keys", () => {
     expect(created).toHaveTextContent(`${newApiKeySecret.slice(0, 12)}••••••••`);
   });
 
-  test("api_keys_revoke_asks_first", () => {
+  test("api_keys_revoke_asks_first", async () => {
     mount("api-keys", ApiKeysPage as Comp<object>);
     fireEvent.click(main().getByRole("button", { name: "Revoke Zapier" }));
     fireEvent.click(alert().getByRole("button", { name: "Revoke key" }));
+    expect(await screen.findByText("Zapier revoked")).toBeInTheDocument();
     expect(rows("API keys")).toHaveLength(1);
-    expect(screen.getByText("Zapier revoked")).toBeInTheDocument();
   });
 
   test("api_keys_key_just_created_state_opens_the_secret", () => {
