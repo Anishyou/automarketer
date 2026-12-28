@@ -707,7 +707,8 @@ you out" / "Check your connection and try again." shows and the user stays in th
   `review.ts` (the posts waiting for approval, one per `needsReview`), `posts.ts` (15 posts across
   four weeks in every status; it imports the review posts), `insights.ts` (analytics, learnings,
   campaign plans), `settings.ts` (members, API keys, usage, notification preferences, webhooks),
-  `approvals.ts` (approval-link tokens and their states). Mock photos are real JPEGs
+  `approvals.ts` (approval-link tokens and their states), `voices.ts` (each brand's Instagram
+   voice). Mock photos are real JPEGs
   and logos local SVGs under `apps/web/public/mock/` (credits in `assets/CREDITS.md`). Extend these files rather than adding data
   inside pages.
 - Screen-level view types live with the components that render them
