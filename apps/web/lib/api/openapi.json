@@ -6567,6 +6567,8 @@
               "post.publish_requested",
               "post.published",
               "post.unpublished",
+              "autopilot.turned_on",
+              "autopilot.turned_off",
               "webhook.created",
               "webhook.removed",
               "workspace.export_requested",
@@ -8805,6 +8807,18 @@
             ],
             "title": "Pending Job Id"
           },
+          "auto_approve_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Approve At"
+          },
           "starts_at": {
             "type": "string",
             "format": "date-time",
@@ -8844,6 +8858,7 @@
           "status",
           "version",
           "pending_job_id",
+          "auto_approve_at",
           "starts_at",
           "pillar",
           "idea",

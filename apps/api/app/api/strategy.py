@@ -28,7 +28,7 @@ async def get_strategy(brand_id: uuid.UUID, db: Db, member: BrandAccess) -> Stra
 async def save_strategy(
     brand_id: uuid.UUID, body: StrategyIn, db: Db, member: BrandAccess
 ) -> StrategyOut:
-    return await strategies.save(db, member.workspace_id, brand_id, body)
+    return await strategies.save(db, member.workspace_id, brand_id, body, member.user_id)
 
 
 @router.post("/{brand_id}/strategy/pillars", status_code=202)

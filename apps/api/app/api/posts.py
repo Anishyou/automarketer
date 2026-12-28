@@ -75,6 +75,7 @@ class PostOut(BaseModel):
     status: PostStatus
     version: int  # approve, reject and edit send it as base_version (FR-G1..G4)
     pending_job_id: uuid.UUID | None  # the review_check or post_regeneration job it waits for
+    auto_approve_at: datetime | None  # autopilot approves it then, unless someone decides first
     starts_at: datetime  # the slot's, UTC
     pillar: str
     idea: str  # the slot's idea and why_now: "Why this slot"
@@ -94,6 +95,7 @@ class PostOut(BaseModel):
                 "status": post.status,
                 "version": post.version,
                 "pending_job_id": post.pending_job_id,
+                "auto_approve_at": post.auto_approve_at,
                 "starts_at": post.slot.starts_at,
                 "pillar": post.slot.pillar,
                 "idea": post.slot.idea,

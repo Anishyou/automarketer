@@ -9,7 +9,7 @@ from app.db.base import Base, WorkspaceScoped
 from app.domain.posts import _one_of
 
 ReviewKind = Literal["approve", "reject", "edit", "undo", "regenerated", "skip", "regenerate"]
-ReviewChannel = Literal["app", "email"]
+ReviewChannel = Literal["app", "email", "auto"]
 RejectReason = Literal["off_brand", "wrong_facts", "bad_image", "tone", "other"]
 
 
@@ -25,11 +25,12 @@ class ReviewEvent(WorkspaceScoped, Base):
     )
 
     post_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"))
-    actor_id: Mapped[uuid.UUID | None] = mapped_column(  # NULL for "regenerated"
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(  # NULL for "regenerated" and autopilot
         ForeignKey("users.id", ondelete="SET NULL")
     )
     kind: Mapped[str] = mapped_column(String(16))
-    # Where the step was taken: the app, or a one-tap link in the approval email (FR-G7).
+    # Where the step was taken: the app, a one-tap link in the approval email
+    # (FR-G7), or autopilot ("auto", FR-G4).
     channel: Mapped[str] = mapped_column(String(8), server_default=text("'app'"))
     version: Mapped[int]
     reasons: Mapped[list[str] | None] = mapped_column(JSONB)  # reject only

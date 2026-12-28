@@ -295,6 +295,13 @@ The off switch is `Workspace.auto_write`, on by default for every workspace:
   calendar of a brand that already has slots (the switch is not shown on an empty calendar). A
   brand created through the onboarding wizard is held until its photos arrive (below).
 
+Autopilot (FR-G4) is off for every brand until someone turns on "Post without asking me" on its strategy page (audited as
+`autopilot.turned_on`). The tick then queues an `autopilot_notice` job, at most one per brand and hour and after the
+brand's quiet hours; the job emails the approvers (the owner when nobody wants approval emails) and sets
+`posts.auto_approve_at` 24 hours ahead; the tick approves the post then, logged as `post_approved` with `channel=auto`.
+Without a sent email nothing is approved. A post with any flag, or that goes out within 24 hours, waits for a person
+(`autopilot_held`). To stop it at once, turn autopilot off: posts already approved still go out.
+
 A new brand's drafts are held (`Brand.drafts_held_until`) until its photo request is answered (10
 minutes after the last file), expires or is skipped, and at most 7 days from creation when no photo
 request is sent. The tick writes nothing for a held brand; Write posts still writes during the hold.

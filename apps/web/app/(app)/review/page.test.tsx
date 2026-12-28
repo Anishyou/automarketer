@@ -696,3 +696,22 @@ describe("FR-D4 empty why now", () => {
     expect(screen.getByText("Why p1")).toBeVisible();
   });
 });
+
+describe("autopilot (FR-G4)", () => {
+  test("fr_g4_says_when_autopilot_approves_a_post_until_someone_decides", async () => {
+    const P1 = post("p1", { auto_approve_at: "2026-10-21T08:12:00Z" });
+    withQueue([P1, post("p2")]);
+    routes["POST /v1/posts/p1/approve"] = () =>
+      json(200, { ...approved(P1), auto_approve_at: null });
+    await mount();
+    await ready();
+    showing("p1");
+    expect(inCard().getByText("Autopilot approves it")).toBeInTheDocument();
+    expect(card()).toHaveTextContent(
+      "Wed 21 Oct, 09:12, unless you change, reject or approve it first.",
+    );
+    click("Approve");
+    await waitFor(() => showing("p2"), SLOW);
+    expect(inCard().queryByText("Autopilot approves it")).toBeNull();
+  });
+});

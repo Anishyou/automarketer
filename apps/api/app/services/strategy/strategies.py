@@ -9,12 +9,14 @@ from datetime import UTC, datetime
 from typing import Literal
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.errors import AppError
+from app.domain.audit import AuditAction
 from app.domain.brands import Brand, BrandProfile
 from app.domain.jobs import Job, JobStatus
+from app.domain.posts import Post
 from app.domain.strategy import (
     LANGUAGE,
     Cadence,
@@ -28,7 +30,7 @@ from app.domain.strategy import (
     StrategyOut,
 )
 from app.providers.registry import ProviderRegistry
-from app.services import brand_profile
+from app.services import audit, brand_profile
 from app.services.strategy.verticals import VerticalGuide, guide_for
 from app.workers.queue import JobContext, JobQueue
 
@@ -110,15 +112,24 @@ async def get(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) ->
 
 
 async def save(
-    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, body: StrategyIn
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    body: StrategyIn,
+    user_id: uuid.UUID | None = None,
 ) -> StrategyOut:
-    """Creates or replaces the brand's strategy as saved."""
+    """Creates or replaces the brand's strategy as saved, by `user_id`."""
     await brand_profile._lock_brand(db, workspace_id, brand_id)
     row = await _row(db, workspace_id, brand_id)
     if row is None:
         row = Strategy(workspace_id=workspace_id, brand_id=brand_id)
         db.add(row)
     row.fields = body.model_dump(mode="json", exclude={"autopilot"})
+    if body.autopilot != bool(row.autopilot):  # None on a new row
+        action: AuditAction = "autopilot.turned_on" if body.autopilot else "autopilot.turned_off"
+        audit.record(db, workspace_id, action, user_id, brand_id=str(brand_id))
+        # Autopilot announces its posts again once it is back on (FR-G4).
+        await db.execute(update(Post).where(Post.brand_id == brand_id).values(auto_approve_at=None))
     row.autopilot = body.autopilot
     row.saved_at = datetime.now(UTC)
     country = await _country(db, workspace_id, brand_id)

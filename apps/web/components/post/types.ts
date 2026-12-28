@@ -124,6 +124,7 @@ export type ReviewPost = {
   version: number;
   pendingJobId: string | null;
   startsAt: string; // UTC
+  autoApproveAt: string | null; // UTC; when autopilot approves it, unless someone decides first
   pillar: string;
   whyNow: string;
   variants: ReviewVariant[];

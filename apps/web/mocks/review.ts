@@ -22,6 +22,7 @@ export type ReviewPostFixture = {
   visualReason?: string;
   aiGenerated?: boolean;
   firstComment?: string;
+  autoApproveAt?: string; // on autopilot
 };
 
 export const reviewPosts: ReviewPostFixture[] = [
@@ -73,6 +74,7 @@ export const reviewPosts: ReviewPostFixture[] = [
     id: "post-pulse-fri",
     brandId: "pulse-club",
     at: "2026-10-23T19:00:00Z",
+    autoApproveAt: "2026-10-22T08:12:00Z",
     platforms: ["linkedin"],
     photo: {
       src: "/mock/assets/the-bar.jpg",

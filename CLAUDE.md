@@ -503,7 +503,7 @@ make build       # docker build api + next build
   `photo_repeated`); `PostSpec.slides`/`all_media` carry them to the publishers, the aggregator as `mediaUrls` and the
   export as `media-1`… with the order in `post.json`; the email and the landing page get them as `more_photos`
 - Review (FR-G1..G4, FR-G7): model `ReviewEvent` in `app/domain/reviews.py` (`review_events`: `approve|reject|edit|
-  undo|regenerated|skip`, `channel` `app|email`, reject `reasons`/`note`, edit `diff`); `review.skip` moves
+  undo|regenerated|skip`, `channel` `app|email|auto`, reject `reasons`/`note`, edit `diff`); `review.skip` moves
   `needs_review` → `skipped` (this version won't go out; undoable for 10 minutes, final after); every event adds 1
   to `posts.version`, which approve, reject and
   edit send as `base_version` (409 `post_version_conflict`); `posts.pending_job_id` is the job the post waits for.
@@ -548,6 +548,11 @@ make build       # docker build api + next build
   `digest` (`daily|weekly|off`), `quiet_start`/`quiet_end` and `digest_due_at`, set by `PATCH /v1/brands/{brand_id}`
   (`digest`, `quiet_hours`). `uv run python -m app.services.approval.preview` prints a sample digest's HTML;
   `--links <post_id> --user <email>` (PROVIDERS=fake only) prints a real Approve and Skip URL
+- Autopilot (FR-G4): `app/services/approval/autopilot.py`: `run`, the tick's eighth step (`"auto_approved"`), queues one
+  `autopilot_notice` job per brand with flagless `needs_review` posts whose saved strategy has `autopilot`, and approves
+  the announced ones once `posts.auto_approve_at` passes (`review._approve`, no actor, channel `auto`); `send` (the job)
+  emails first, then sets that time (`WINDOW`, 24 h). Every ReviewEvent clears it, and so does switching autopilot; a post
+  whose latest event is an `undo` is left to people. `strategies.save` audits the switch
 - Publish notices (FR-H4): `app/services/approval/notices.py` (`enqueue(s, post_id, kind)`, called inside the
   terminal write's transaction by `publishing._publish`'s `settle` and `scheduler._reconcile`; a savepoint, never
   raises; `release_at` holds `failed` notices to the end of the brand's quiet hours, `exported` never; `now()` is
@@ -569,7 +574,7 @@ make build       # docker build api + next build
   may be live (`possibly_live`) never returns to `scheduled`, it stays `publishing` under a new job from `requeue`);
   `app/workers/scheduler.py` `tick` (schedule approved, publishes_ahead posts at the slot or after `UNDO_WINDOW`;
   reconcile stopped runs; claim due posts with SKIP LOCKED; then the digests, the post jobs and
-  `review.recover` and `calendar.top_up`: seven steps), run by the worker every 30 s (`Worker(tick=…)`); storage
+  `review.recover`, `calendar.top_up` and `autopilot.run`: eight steps), run by the worker every 30 s (`Worker(tick=…)`); storage
   errors in `ExportPublisher` are retryable `PublishError`s; the `publish` job in
   `app/workers/handlers/publish.py`; `PublishAttempt` (`publish_attempts`, key `"{post_variant_id}:{attempt_no}"`)
   in `app/domain/publishing.py`; `GET /v1/posts/{post_id}/attempts` in `app/api/publishing.py`;

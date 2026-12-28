@@ -120,6 +120,8 @@ class Post(WorkspaceScoped, Base):
     pending_job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("jobs.id", ondelete="SET NULL"), index=True
     )
+    # FR-G4: when autopilot approves this version, once the approvers were told; NULL otherwise.
+    auto_approve_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Publishing (FR-H3, app/services/publishing.py): the next or last run time, the claimed job,
     # why it failed, the approval round and the recoveries in that round.
     publish_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -56,6 +56,7 @@ const fixtures = (show: Show): ReviewPost[] =>
     version: 1,
     pendingJobId: null,
     startsAt: p.at,
+    autoApproveAt: p.autoApproveAt ?? null,
     pillar: p.pillar,
     whyNow: p.why,
     // "A video post": the first post as a rendered video, which goes out on one platform.
@@ -125,7 +126,12 @@ export default function ReviewPage() {
   };
   const decide = (status: ReviewStatus) => async (p: ReviewPost) => ({
     ok: true as const,
-    value: await change(p.id, (x) => ({ ...x, status, version: x.version + 1 })),
+    value: await change(p.id, (x) => ({
+      ...x,
+      status,
+      version: x.version + 1,
+      autoApproveAt: null,
+    })),
   });
   // A change the brand-safety check looks at again.
   const checked = async (id: string, f: (p: ReviewPost) => ReviewPost) => {
@@ -135,6 +141,7 @@ export default function ReviewPage() {
       return {
         ...y,
         version: x.version + 1,
+        autoApproveAt: null,
         pendingJobId: jobId,
         variants: y.variants.map((v) => ({
           ...v,

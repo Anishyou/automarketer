@@ -7,6 +7,7 @@ from typing import Any
 from app.workers.handlers import (
     asset_alt_text,
     asset_improve,
+    autopilot_notice,
     calendar_generation,
     crawl,
     digest,
@@ -46,6 +47,7 @@ HANDLERS: dict[str, Handler] = {
     "publish": publish.run,
     "digest": digest.run,
     "publish_notice": publish_notice.run,
+    "autopilot_notice": autopilot_notice.run,
     "metrics_pull": metrics_pull.run,
     "video_render": video_render.run,
     "photo_repick": photo_repick.run,

@@ -25,6 +25,7 @@ export function toReviewPost(post: PostOut, brand: ReviewBrand): ReviewPost {
     version: post.version,
     pendingJobId: post.pending_job_id,
     startsAt: post.starts_at,
+    autoApproveAt: post.auto_approve_at,
     pillar: post.pillar,
     whyNow: post.why_now,
     variants: post.variants.map((v): ReviewVariant => ({
