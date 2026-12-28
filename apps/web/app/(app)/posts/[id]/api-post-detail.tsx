@@ -22,7 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { api, ApiError } from "@/lib/api/client";
+import { api, ApiError, retryUnlessFinal } from "@/lib/api/client";
 import { FINISHED, useJob } from "@/lib/api/jobs";
 import {
   allRemoved,
@@ -50,8 +50,6 @@ const POLL_MS = 2000;
 const POLL_FOR_MS = 2 * 60 * 1000;
 const UNSETTLED = ["scheduled", "publishing"];
 const names = (ids: Platform[]) => ids.map((id) => platform(id).short).join(" and ");
-// A 4xx answer (404 included) is final; only failures and 5xx are retried.
-const retry = (n: number, e: Error) => !(e instanceof ApiError && e.status < 500) && n < 3;
 // Refetches the queries that failed; answers whether all of them came back.
 const reload = async (
   queries: { isError: boolean; refetch: () => Promise<{ isError: boolean }> }[],
@@ -117,13 +115,13 @@ export function ApiPostDetail({ postId }: { postId: string }) {
   const post = useQuery({
     queryKey: ["post", postId],
     queryFn: () => getPost(postId),
-    retry,
+    retry: retryUnlessFinal,
     refetchInterval: (q) => poll(q.state.data?.status),
   });
   const attempts = useQuery({
     queryKey: ["post", postId, "attempts"],
     queryFn: () => getAttempts(postId),
-    retry,
+    retry: retryUnlessFinal,
     // Its own status (the post's): the two polls settle on their own answers.
     refetchInterval: (q) => poll(q.state.data?.status),
   });
@@ -196,7 +194,7 @@ function Loaded({
   // Without a range: the brand's zone (the only API that gives it).
   const zone = useQuery({
     queryKey: ["calendar", brandId],
-    retry,
+    retry: retryUnlessFinal,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/v1/brands/{brand_id}/calendar", {
         params: { path: { brand_id: brandId } },
@@ -209,13 +207,13 @@ function Loaded({
   const metrics = useQuery({
     queryKey: ["post", post.id, "metrics"],
     enabled: live,
-    retry,
+    retry: retryUnlessFinal,
     queryFn: () => getMetrics(post.id),
   });
   const clicks = useQuery({
     queryKey: ["post", post.id, "clicks"],
     enabled: live,
-    retry,
+    retry: retryUnlessFinal,
     queryFn: () => getClicks(post.id),
   });
   // The original of each photo (a video's MP4 and its poster), signed once per visit; a deleted
@@ -232,7 +230,7 @@ function Loaded({
     queries: assetIds.map((id) => ({
       queryKey: ["asset-url", id],
       staleTime: Infinity,
-      retry,
+      retry: retryUnlessFinal,
       queryFn: async () => {
         const { data, error, response } = await api.GET("/v1/assets/{asset_id}/url", {
           params: { path: { asset_id: id } },

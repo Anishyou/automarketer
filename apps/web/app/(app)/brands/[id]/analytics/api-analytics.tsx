@@ -4,12 +4,9 @@ import * as React from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AnalyticsScreen } from "@/components/insights/analytics-screen";
 import type { Period } from "@/components/insights/types";
-import { api, ApiError } from "@/lib/api/client";
+import { api, ApiError, retryUnlessFinal } from "@/lib/api/client";
 import { getOverview, overviewTiles, windows } from "@/lib/api/overview";
 import { toView, useBrandHeader } from "@/lib/api/strategy";
-
-// A 4xx answer (422 invalid_range included) is final; only failures and 5xx are retried.
-const retry = (n: number, e: Error) => !(e instanceof ApiError && e.status < 500) && n < 3;
 
 // The minimal overview on the API (FR-I2): four tiles for the last 7, 28 or 90 days against the
 // period before. The server's default window says what today is, so the browser clock never
@@ -20,14 +17,14 @@ export function ApiAnalytics({ brandId }: { brandId: string }) {
   const n = Number(period);
   const base = useQuery({
     queryKey: ["overview", brandId],
-    retry,
+    retry: retryUnlessFinal,
     queryFn: () => getOverview(brandId),
   });
   // Both windows in one query, so a new period shows the old pair (dimmed) until both arrive.
   const pair = useQuery({
     queryKey: ["overview", brandId, base.data?.to, n],
     enabled: Boolean(base.data),
-    retry,
+    retry: retryUnlessFinal,
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const w = windows(base.data!.to, n);
@@ -42,7 +39,7 @@ export function ApiAnalytics({ brandId }: { brandId: string }) {
   });
   const latest = (status: "published" | "exported") => ({
     queryKey: ["posts", brandId, status, 1],
-    retry,
+    retry: retryUnlessFinal,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/v1/brands/{brand_id}/posts", {
         params: { path: { brand_id: brandId }, query: { status, limit: 1 } },
@@ -55,7 +52,7 @@ export function ApiAnalytics({ brandId }: { brandId: string }) {
   const exported = useQuery(latest("exported"));
   const accounts = useQuery({
     queryKey: ["social-accounts", brandId],
-    retry,
+    retry: retryUnlessFinal,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/v1/brands/{brand_id}/social-accounts", {
         params: { path: { brand_id: brandId } },

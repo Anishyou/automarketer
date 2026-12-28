@@ -1,6 +1,7 @@
-"""Fixed-window rate limits (NFR-S7), daily counters (FR-L3) and token buckets (FR-H4) stored in
-Postgres."""
+"""Fixed-window rate limits (NFR-S7), daily counters (FR-L3) and token buckets (FR-H4, NFR-S7)
+stored in Postgres."""
 
+import math
 from datetime import datetime, timedelta
 
 from sqlalchemy import ColumnElement, Integer, case, cast, delete, func, select
@@ -9,6 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.domain.accounts import RateLimit
+
+# Signed-in requests (NFR-S7): this many at once, then one per interval (5 a second). A busy screen
+# polls a job every second and reads a handful of queries.
+REQUEST_BUCKET_CAPACITY = 300
+REQUEST_BUCKET_INTERVAL = timedelta(milliseconds=200)
 
 
 async def hit(db: AsyncSession, key: str, window_seconds: int) -> tuple[int, int]:
@@ -84,6 +90,17 @@ async def take_bucket(
     return wait
 
 
+async def limit_requests(db: AsyncSession, key: str) -> None:
+    """Counts one API request of the credential `key` and commits; 429 `rate_limited` when its
+    bucket is empty. Committed now, so the row lock never outlives this check."""
+    wait = await take_bucket(
+        db, "requests:" + key, REQUEST_BUCKET_CAPACITY, REQUEST_BUCKET_INTERVAL
+    )
+    await db.commit()
+    if wait is not None:
+        raise too_many(max(1, math.ceil(wait.total_seconds())), "Too many requests")
+
+
 async def daily_count(db: AsyncSession, key: str) -> int:
     count = await db.scalar(
         select(RateLimit.count).where(
@@ -97,7 +114,5 @@ async def clear(db: AsyncSession, key: str) -> None:
     await db.execute(delete(RateLimit).where(RateLimit.key == key))
 
 
-def too_many(retry_after: int) -> AppError:
-    return AppError(
-        "rate_limited", 429, "Too many attempts", headers={"Retry-After": str(retry_after)}
-    )
+def too_many(retry_after: int, message: str = "Too many attempts") -> AppError:
+    return AppError("rate_limited", 429, message, headers={"Retry-After": str(retry_after)})

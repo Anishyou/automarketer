@@ -7,7 +7,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import type { Refusal, SlotEditing } from "@/components/brand/add-post-sheet";
 import { addDays, CalendarScreen, type CalendarItem } from "@/components/brand/calendar-screen";
 import { useToast } from "@/components/ui/toast";
-import { api, ApiError, isUnauthenticated } from "@/lib/api/client";
+import { api, ApiError, isFinal, isUnauthenticated } from "@/lib/api/client";
 import { jobQuery, useJob } from "@/lib/api/jobs";
 import { answer } from "@/lib/api/post-detail";
 import type { components } from "@/lib/api/schema";
@@ -450,7 +450,7 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
           : undefined;
       } catch (e) {
         // The job is gone or not ours; anything else is tried again.
-        if (e instanceof ApiError && e.status < 500) return undefined;
+        if (isFinal(e)) return undefined;
       }
     }
   };

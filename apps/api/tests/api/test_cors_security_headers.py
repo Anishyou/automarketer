@@ -2,6 +2,7 @@ from tests.helpers import client_for, make_app
 
 ALLOWED = "http://localhost:5111"
 HSTS = "max-age=63072000; includeSubDomains"
+CSP = "default-src 'none'; media-src 'self'; frame-ancestors 'none'"
 
 
 class TestNFR_S4:
@@ -42,6 +43,16 @@ class TestNFR_S4:
             assert r.headers["Strict-Transport-Security"] == HSTS
             assert r.headers["X-Content-Type-Options"] == "nosniff"
             assert r.headers["X-Frame-Options"] == "DENY"
+            assert r.headers["Content-Security-Policy"] == CSP
+
+    async def test_nfr_s4_docs_pages_keep_their_scripts_but_cannot_be_framed(self) -> None:
+        async with client_for(make_app()) as c:
+            for path in ("/docs", "/redoc"):
+                r = await c.get(path)
+                assert r.status_code == 200
+                policy = r.headers["Content-Security-Policy"]
+                assert "default-src" not in policy
+                assert "frame-ancestors 'none'" in policy
 
 
 class TestNFR_S7:

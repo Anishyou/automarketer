@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5110";
 const photos = [
@@ -46,5 +46,13 @@ test.describe("FR-N1 photo upload at 375 px against the real API", () => {
     const list = Array.isArray(assets) ? assets : assets.items;
     const owner = list.filter((a: { source: string }) => a.source === "owner");
     expect(owner).toHaveLength(5);
+
+    // NFR-S4: the signed storage URLs load under the web app's Content-Security-Policy.
+    await page.goto(`/brands/${brandId}/assets`);
+    const photo = page.locator(`img[src^="${API}/v1/storage/"]`).first();
+    await expect(photo).toBeVisible();
+    await expect
+      .poll(() => photo.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
   });
 });

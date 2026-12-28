@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 const DESKTOP = { width: 1280, height: 800 };
 const NOT_DESIGNED = /This screen isn.t designed yet/;

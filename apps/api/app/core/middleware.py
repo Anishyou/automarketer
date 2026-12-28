@@ -27,7 +27,13 @@ SECURITY_HEADERS = {
     "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
+    # The API answers JSON and media, never a page, so nothing in an answer may load or run
+    # anything. media-src: a browser that opens a signed MP4 plays it in a page of its own.
+    "Content-Security-Policy": "default-src 'none'; media-src 'self'; frame-ancestors 'none'",
 }
+# FastAPI's docs pages load their scripts and styles from a CDN and start with an inline script.
+DOCS_PATHS = {"/docs", "/docs/oauth2-redirect", "/redoc"}
+DOCS_CSP = "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
 
 class RequestContextMiddleware:
@@ -56,6 +62,8 @@ class RequestContextMiddleware:
                 headers = MutableHeaders(scope=message)
                 headers["X-Request-ID"] = request_id
                 headers.update(SECURITY_HEADERS)
+                if scope["path"] in DOCS_PATHS:
+                    headers["Content-Security-Policy"] = DOCS_CSP
             await send(message)
 
         start = time.perf_counter()

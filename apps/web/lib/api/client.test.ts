@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { ApiError, retryUnlessFinal } from "./client";
 
 const dir = (f: string) => join(process.cwd(), "lib", "api", f);
 
@@ -46,5 +47,16 @@ describe("FR-M4 generated client", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0].url).toBe("http://localhost:5110/v1/me");
     expect(seen[0].credentials).toBe("include");
+  });
+});
+
+describe("NFR-S7 answers worth asking for again", () => {
+  test("nfr_s7_a_429_is_retried_and_another_4xx_is_not", () => {
+    for (const status of [429, 500, 503]) {
+      expect(retryUnlessFinal(0, new ApiError(status, undefined))).toBe(true);
+      expect(retryUnlessFinal(3, new ApiError(status, undefined))).toBe(false);
+    }
+    expect(retryUnlessFinal(0, new Error("network"))).toBe(true);
+    expect(retryUnlessFinal(0, new ApiError(404, undefined))).toBe(false);
   });
 });

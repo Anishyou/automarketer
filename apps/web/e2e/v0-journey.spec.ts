@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5110";
 const port = Number(process.env.PORT ?? 5111);

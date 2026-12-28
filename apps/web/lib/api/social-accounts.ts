@@ -1,7 +1,7 @@
 import * as React from "react";
 import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import type { ToastOptions } from "@/components/ui/toast";
-import { api, ApiError } from "./client";
+import { api, ApiError, retryUnlessFinal } from "./client";
 import { isSafeUrl } from "./post-detail";
 import type { components } from "./schema";
 
@@ -19,7 +19,7 @@ const messageOf = (error: unknown) =>
 export const socialAccountsQuery = (brandId: string | null) =>
   queryOptions({
     queryKey: ["social-accounts", brandId],
-    retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 3,
+    retry: retryUnlessFinal,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/v1/brands/{brand_id}/social-accounts", {
         params: { path: { brand_id: brandId! } },

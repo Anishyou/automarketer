@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.describe("FR-M1 root", () => {
   test("ac14_without_a_session_root_ends_at_auth", async ({ page }) => {
