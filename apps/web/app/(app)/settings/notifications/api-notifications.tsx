@@ -37,35 +37,38 @@ export function ApiNotifications() {
       return data;
     },
   });
-  // Shown while a change is on its way; it goes back when the change is refused.
-  const [saving, setSaving] = React.useState<{ digest?: Digest; member?: string; on?: boolean }>(
-    {},
-  );
+  // Shown while each change is on its way, by brand or membership id; it goes back when the
+  // change is refused.
+  const [saving, setSaving] = React.useState<Record<string, Digest | boolean>>({});
 
   const change = async (
-    pending: typeof saving,
+    id: string,
+    value: Digest | boolean,
     done: string,
     send: () => Promise<{ response: Response }>,
     key: readonly unknown[],
   ) => {
-    setSaving(pending);
-    let description = RETRY;
+    if (id in saving) return; // one change of a setting at a time, so the last one wins
+    setSaving((s) => ({ ...s, [id]: value }));
+    let failure: string | null = RETRY;
     try {
       const { response } = await send();
       if (response.ok) {
+        failure = null;
         await queryClient.invalidateQueries({ queryKey: key });
-        toast({ title: done });
-        setSaving({});
-        return;
-      }
-      if (response.status === 403) description = "Ask an owner or admin to change it.";
+      } else if (response.status === 403) failure = "Ask an owner or admin to change it.";
     } catch {}
-    setSaving({});
-    toast({ variant: "error", title: "Couldn't save the change", description });
+    setSaving((s) => Object.fromEntries(Object.entries(s).filter(([k]) => k !== id)));
+    toast(
+      failure === null
+        ? { title: done }
+        : { variant: "error", title: "Couldn't save the change", description: failure },
+    );
   };
   const setDigest = (digest: Digest) =>
     void change(
-      { digest },
+      brand!.id,
+      digest,
       digestToast[digest],
       () =>
         api.PATCH("/v1/brands/{brand_id}", {
@@ -74,17 +77,20 @@ export function ApiNotifications() {
         }),
       brandKey,
     );
-  const setApprover = (m: Member, on: boolean) =>
+  const setApprover = (m: Member, on: boolean) => {
+    const membership_id = members.data!.memberships.get(m.id)!;
     void change(
-      { member: m.id, on },
+      membership_id,
+      on,
       on ? `${m.name} gets the digest` : `${m.name} no longer gets the digest`,
       () =>
         api.PATCH("/v1/memberships/{membership_id}", {
-          params: { path: { membership_id: members.data!.memberships.get(m.id)! } },
+          params: { path: { membership_id } },
           body: { approval_emails: on },
         }),
       people.queryKey,
     );
+  };
 
   const failed = [members, settings].filter((q) => q.isError && !q.data);
   let body: React.ReactNode;
@@ -112,12 +118,14 @@ export function ApiNotifications() {
     const approvers = members.data.members.filter((m) => !m.invited && m.role !== "viewer");
     body = (
       <EmailSettings
-        digest={settings.data && (saving.digest ?? settings.data.digest)}
+        digest={
+          settings.data && ((saving[brand!.id] as Digest | undefined) ?? settings.data.digest)
+        }
         digestLabel={brand ? `Review digest for ${brand.name}` : undefined}
         onDigest={member.role === "viewer" ? undefined : setDigest}
         members={approvers}
         approvers={approvers
-          .filter((m) => (saving.member === m.id ? saving.on : m.approvalEmails))
+          .filter((m) => saving[members.data!.memberships.get(m.id)!] ?? m.approvalEmails)
           .map((m) => m.id)}
         onApprover={manages ? setApprover : undefined}
       />

@@ -402,11 +402,13 @@ export function ApiOnboarding() {
   const workspace = workspaceId;
 
   // A new brand plans in the workspace's default zone (FR-L4), which it already has, else in the
-  // browser's (FR-H7); when that fails it stays in UTC.
+  // browser's (FR-H7); when that fails it keeps the zone it was created in.
   const setZone = async (brandId: string) => {
-    const own = settings?.timezone;
-    if (own) return setZones((z) => ({ ...z, [brandId]: own }));
     try {
+      // Read again: an earlier copy may be missing or older than a zone set meanwhile.
+      const own = (await queryClient.fetchQuery({ ...workspaceQuery(workspace), staleTime: 0 }))
+        .timezone;
+      if (own) return setZones((z) => ({ ...z, [brandId]: own }));
       const { data } = await api.PATCH("/v1/brands/{brand_id}", {
         params: { path: { brand_id: brandId } },
         body: { timezone: BROWSER_ZONE },

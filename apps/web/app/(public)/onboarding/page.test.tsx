@@ -136,6 +136,7 @@ beforeEach(() => {
   FakeXhr.opened = [];
   routes = {
     "GET /v1/me": () => json(200, ME),
+    "GET /v1/workspaces/w1": () => json(200, { id: "w1", auto_write: false, timezone: null }),
     // Tests that pass through the Accounts step on the way on answer its list and sync.
     [LIST("b1")]: () => json(200, NONE),
     [SYNC("b1")]: () => json(200, NONE),
@@ -944,6 +945,21 @@ describe("FR-N1 onboarding photos skip releases the draft hold", { timeout: 2500
   });
 });
 
+describe("FR-L4 a new brand's time zone", () => {
+  test("fr_l4_a_brand_keeps_the_workspaces_zone_even_when_set_meanwhile", async () => {
+    withStrategy();
+    // Set by someone else after this page read the workspace.
+    routes["GET /v1/workspaces/w1"] = () =>
+      json(200, {
+        id: "w1",
+        auto_write: false,
+        timezone: count("POST /v1/workspaces/w1/brands") > 0 ? "Asia/Tokyo" : null,
+      });
+    await toStrategyStep();
+    expect(count("PATCH /v1/brands/b1")).toBe(0);
+  });
+});
+
 describe("FR-E1 first calendar says drafts wait for photos", { timeout: 25000 }, () => {
   const PLANNED = "1 posts planned. Nothing is posted until you approve it.";
   const WAITS = `${PLANNED} We'll write the drafts once the photos arrive, or when the link expires.`;
@@ -1002,7 +1018,7 @@ describe("FR-E1 first calendar says drafts wait for photos", { timeout: 25000 },
     await toPhotos("website");
     sendLink();
     await screen.findByText("Link sent to owner@example.com", {}, SLOW);
-    await waitFor(() => expect(count("GET /v1/workspaces/w1")).toBe(1), SLOW);
+    await waitFor(() => expect(count("GET /v1/workspaces/w1")).toBe(2), SLOW);
     click("Continue");
     expect(await screen.findByText(PLANNED, {}, SLOW)).toBeVisible();
     expect(screen.queryByText(WAITS)).toBeNull();

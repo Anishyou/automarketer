@@ -41,6 +41,7 @@ const BRAND = {
 let role: string;
 let status: number;
 let digest: string;
+let held: Record<string, Promise<void>>; // answers a PATCH of that path once resolved
 let items: ReturnType<typeof person>[];
 let sent: [string, unknown][];
 
@@ -48,6 +49,7 @@ beforeEach(() => {
   role = "owner";
   status = 200;
   digest = "daily";
+  held = {};
   sent = [];
   items = [
     person(1, "ada@example.com", "owner"),
@@ -59,6 +61,7 @@ beforeEach(() => {
     if (request.method === "PATCH") {
       const body = (await request.json()) as { digest?: string; approval_emails?: boolean };
       sent.push([pathname, body]);
+      await held[pathname];
       if (status === 200) {
         digest = body.digest ?? digest;
         items = items.map((m) => (pathname.endsWith(m.id) ? { ...m, ...body } : m));
@@ -127,6 +130,24 @@ describe("FR-L4 notifications", () => {
     expect(await screen.findByText("ken@example.com gets the digest")).toBeVisible();
     expect(sent).toEqual([["/v1/memberships/m2", { approval_emails: true }]]);
     expect(screen.getByRole("switch", { name: /ken@example.com/ })).toBeChecked();
+  });
+
+  test("fr_l4_two_changes_at_once_keep_their_own_state", async () => {
+    let release = () => {};
+    held["/v1/memberships/m1"] = new Promise((r) => (release = r));
+    mount();
+    const ada = await screen.findByRole("switch", { name: /ada@example.com/ });
+    const ken = screen.getByRole("switch", { name: /ken@example.com/ });
+    fireEvent.click(ada);
+    fireEvent.click(ken);
+    expect(await screen.findByText("ken@example.com gets the digest")).toBeInTheDocument();
+    expect(ada).not.toBeChecked();
+    expect(ken).toBeChecked();
+    release();
+    expect(
+      await screen.findByText("ada@example.com no longer gets the digest"),
+    ).toBeInTheDocument();
+    expect(ada).not.toBeChecked();
   });
 
   test("fr_l4_a_refused_change_goes_back", async () => {

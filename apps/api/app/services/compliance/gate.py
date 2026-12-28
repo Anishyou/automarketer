@@ -168,14 +168,15 @@ def _pattern(phrases: tuple[str, ...]) -> tuple[re.Pattern[str], dict[str, str]]
     """One pattern for a phrase list (literal, whole words) and normalised phrase -> phrase."""
     by_norm: dict[str, str] = {}
     for p in phrases:
-        by_norm.setdefault(_norm(p), p)
+        by_norm.setdefault(_norm(p).strip(), p)
     alternatives = "|".join(re.escape(p) for p in sorted(by_norm, key=len, reverse=True))
     return re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)"), by_norm
 
 
 def _found(phrases: Sequence[str], norm_text: str) -> list[str]:
     """The phrases found in `norm_text` (already normalised), distinct, in match order."""
-    phrases = tuple(p.strip() for p in phrases if p.strip())
+    # A phrase of nothing but invisible characters would match every text.
+    phrases = tuple(p.strip() for p in phrases if _norm(p).strip())
     if not phrases:
         return []
     pattern, by_norm = _pattern(phrases)

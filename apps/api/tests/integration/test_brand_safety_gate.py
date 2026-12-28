@@ -151,6 +151,14 @@ class TestFR_E9:
 
 
 class TestFR_E5:
+    async def test_fr_e5_an_invisible_banned_word_matches_nothing(
+        self, committed: Committed
+    ) -> None:
+        words = ["\u200b", "\xad \ufeff", "\u200b cheap"]
+        assert await run(committed, "Ramen tonight", banned_words=words) == []
+        (banned,) = await run(committed, "Cheap eats tonight", banned_words=words)
+        assert banned.key == "block:banned_word"
+
     async def test_fr_e5_6_banned_word_competitor_and_hashtags(self, committed: Committed) -> None:
         flags = await run(committed, "Cheap eats tonight", banned_words=["cheap"])
         (banned,) = [f for f in flags if f.key == "block:banned_word"]

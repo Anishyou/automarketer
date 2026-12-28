@@ -23,7 +23,7 @@ export function ApiWorkspace() {
   const workspace = useQuery(query);
   const data = workspace.data;
   const zones = React.useMemo(() => {
-    const names = new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]);
+    const names = new Set(["UTC", ...(Intl.supportedValuesOf?.("timeZone") ?? [])]);
     if (data?.timezone) names.add(data.timezone);
     return [
       { value: BROWSER, label: "The time zone of whoever adds the brand" },
@@ -34,7 +34,11 @@ export function ApiWorkspace() {
   const save = async (v: WorkspaceValues) => {
     let description = RETRY;
     try {
-      const { data: saved, response } = await api.PATCH("/v1/workspaces/{workspace_id}", {
+      const {
+        data: saved,
+        error,
+        response,
+      } = await api.PATCH("/v1/workspaces/{workspace_id}", {
         params: { path: { workspace_id: member!.workspace_id } },
         body: {
           name: v.name,
@@ -50,8 +54,11 @@ export function ApiWorkspace() {
         return true;
       }
       if (response.status === 403) description = "Ask an owner or admin to change them.";
+      // A browser can know a newer time zone than the server does.
       if (response.status === 422)
-        description = "Check the name, time zone and words, then try again.";
+        description = JSON.stringify(error).includes('"timezone"')
+          ? "We don't know this time zone yet. Choose another place with the same time."
+          : "Check the name and the words, then try again.";
     } catch {}
     toast({ variant: "error", title: "Couldn't save the changes", description });
     return false;

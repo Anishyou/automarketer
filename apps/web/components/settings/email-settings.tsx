@@ -76,6 +76,7 @@ export function EmailSettings({
           <legend className="text-caption font-medium">Approval emails</legend>
           <p className="mb-2 text-caption text-muted-foreground">
             Who gets the digest and can approve from it.
+            {!onApprover && " Only an owner or admin can change this."}
           </p>
           {members.map((m) => (
             <div key={m.id} className="flex min-h-11 items-center justify-between gap-3">
