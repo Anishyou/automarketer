@@ -28,7 +28,8 @@ test("fr_a5_an_invited_person_joins_and_loses_access_when_removed", async ({ pag
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email").fill(guest);
   await dialog.getByRole("button", { name: "Send invite" }).click();
-  const row = page.getByRole("listitem").filter({ hasText: guest });
+  // In main: the toast names them too.
+  const row = page.getByRole("main").getByRole("listitem").filter({ hasText: guest });
   await expect(row).toContainText("Invite sent, not accepted yet");
 
   const context = await browser.newContext();
