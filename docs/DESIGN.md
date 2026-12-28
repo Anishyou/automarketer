@@ -1214,7 +1214,13 @@ live on its platform: Reach and Likes once a measured variant has numbers, Click
 tracked, a caption "Numbers so far for {platforms}." when only some have numbers and "Clicks:
 {Platform} n, {Platform} n" when more than one platform has links; Skeleton tiles while loading,
 "No numbers yet. They arrive within a day of posting." when there is neither ("No numbers were
-collected before it was removed." once every live variant was removed). A read that fails
+collected before it was removed." once every live variant was removed). A rejected or generating post
+follows its job under the title: while it waits, an info Banner "A new version is being written" (a
+video: "The video is being made") / "This page updates when it's ready."; once the job ended and the
+post is still waiting for it, a `TryAgainBanner` "Couldn't write a new version" (a video: "Couldn't
+make the video") / "It stopped before it was ready. Try again.", which shows the waiting Banner and
+focuses the h1 once it works. A viewer gets the danger Banner without a button, ending "Ask an owner,
+admin or editor to try again.". Failures toast "This post changed" (409) or "Couldn't retry". A read that fails
 shows a `TryAgainBanner` in its own section; the whole page's failure is "Couldn't load this post",
 and a missing post reads "We can't find this post." with "Go to review".
 
