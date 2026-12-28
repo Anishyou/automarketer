@@ -692,7 +692,8 @@ async def draft(
     """The slot's variant: the copy from one LLM call, the visual and its overlay composite
     (FR-E4; not for a video draft), then the gate. `feedback` and
     `avoid_assets` come from a reviewer's reject (FR-G3). A video slot with MIN_SCENES real photos
-    gets the first as its interim photo and `as_video`. Charged to the daily posts cap first."""
+    gets the first as its interim photo and `as_video`. The budget is checked,
+    then the daily posts cap charged, before anything else."""
     settings = get_settings()
     # First, so a post the budget refuses isn't counted as written.
     await quotas.check_budget(engine, workspace_id, settings.cap_budget_usd_per_month)

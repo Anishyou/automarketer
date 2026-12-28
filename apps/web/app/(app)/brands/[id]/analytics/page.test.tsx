@@ -310,7 +310,7 @@ describe("FR-I2 minimal overview", () => {
     windows[window_("2026-09-18", "2026-10-16")] = () => json(422, err("invalid_range"));
     await mount();
     await tiles();
-    await waitFor(() => expect(main().getAllByText("No earlier numbers")).toHaveLength(4), LONG);
+    await waitFor(() => expect(main().getAllByText("No earlier numbers")).toHaveLength(6), LONG);
     expect(screen.queryByText("Couldn't load the numbers")).not.toBeInTheDocument();
     expect(tile("Reach")).toHaveTextContent("1,000");
   });
