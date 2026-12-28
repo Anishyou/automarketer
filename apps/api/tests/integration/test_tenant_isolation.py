@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_token
-from app.db.base import Base, WorkspaceScoped
+from app.db.base import Base
 from app.domain.accounts import Membership, Role, User, UserSession, Workspace
 from app.domain.analytics import MetricSnapshot
 from app.domain.approvals import ApprovalLink
@@ -40,7 +40,7 @@ from tests.integration.test_brand_profile import profile
 SCHEMA: dict[str, Any] = make_app().openapi()
 SCOPED = sorted(set(operations(make_app())) - PUBLIC - SESSION_ONLY)
 READS = [path for method, path in SCOPED if method == "GET"]
-TABLES = {m.class_ for m in Base.registry.mappers if issubclass(m.class_, WorkspaceScoped)}
+TABLES = [table for table in Base.metadata.sorted_tables if "workspace_id" in table.c]
 
 # Every place outside the path where a request names an object by id, each with its own test below.
 ID_FIELDS = {
@@ -248,7 +248,7 @@ async def rows(db: AsyncSession, tenant: Tenant) -> dict[str, list[Any]]:
     """Every row the workspace owns, and the workspace itself, as stored."""
     ws = tenant.ids["workspace_id"]
     found = {}
-    for table in (m.__table__ for m in [*TABLES, Workspace]):
+    for table in [*TABLES, Base.metadata.tables["workspaces"]]:
         owner = table.c.id if table.name == "workspaces" else table.c.workspace_id
         result = await db.execute(select(table).where(owner == ws).order_by(table.c.id))
         found[table.name] = [tuple(r) for r in result]
