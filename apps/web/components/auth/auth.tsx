@@ -25,6 +25,7 @@ export type AuthInvite = {
   role: string;
   email: string;
   until: string;
+  newAccount?: boolean; // they choose a password instead of giving theirs
 };
 type Errors = { email?: string; password?: string; exists?: boolean };
 
@@ -80,23 +81,26 @@ function DemoPanel({ demo }: { demo: AuthDemo }) {
 }
 
 // The sign in / sign up screen. `submit` talks to the API (or the prototype's simulation);
-// `invite`, `lockAction` and `children` are how the prototype adds its sample invite, its way out
-// of the pause and its Prototype states pill.
+// `invite` with `onDecline` is the page of an invite link (FR-A5), which shows only that invite;
+// `invite` alone, `lockAction` and `children` are how the prototype adds its sample invite, its way
+// out of the pause and its Prototype states pill.
 export function AuthScreen({
   demo,
   submit: send,
   invite,
+  onDecline,
   lockAction,
   children,
 }: {
   demo: AuthDemo;
   submit: AuthSubmit;
   invite?: AuthInvite;
+  onDecline?: () => Promise<void>;
   lockAction?: (unlock: () => void) => React.ReactNode;
   children?: (openInvite: () => void) => React.ReactNode;
 }) {
   const { show } = useToast();
-  const [view, setView] = React.useState<"tabs" | "invite">("tabs");
+  const [view, setView] = React.useState<"tabs" | "invite">(onDecline ? "invite" : "tabs");
   const [tab, setTab] = React.useState<"signin" | "signup">("signin");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -106,6 +110,7 @@ export function AuthScreen({
   const [lockedUntil, setLockedUntil] = React.useState<number | null>(null);
   const [now, setNow] = React.useState(0);
   const [loading, setLoading] = React.useState(false);
+  const [declining, setDeclining] = React.useState(false);
   const emailRef = React.useRef<HTMLInputElement>(null);
   const passwordRef = React.useRef<HTMLInputElement>(null);
 
@@ -134,13 +139,16 @@ export function AuthScreen({
     setFailure(null);
   };
 
+  // They choose the password of a new account here.
+  const choosing = (mode: AuthMode) =>
+    mode === "signup" || (mode === "invite" && Boolean(invite?.newAccount));
+
   const submit = (mode: AuthMode) => async (e: React.FormEvent) => {
     e.preventDefault();
     const next: Errors = {};
     if (mode !== "invite" && !isEmail(email)) next.email = "Enter an email like name@example.com.";
     if (!password) next.password = "Enter your password.";
-    else if (mode === "signup" && password.length < 10)
-      next.password = "Use at least 10 characters.";
+    else if (choosing(mode) && password.length < 10) next.password = "Use at least 10 characters.";
     setErrors(next);
     if (next.email || next.password) {
       (next.email ? emailRef : passwordRef).current?.focus();
@@ -221,13 +229,15 @@ export function AuthScreen({
 
   const passwordField = (mode: AuthMode) => (
     <div className="flex flex-col gap-2">
-      <Label htmlFor="auth-password">Password</Label>
+      <Label htmlFor="auth-password">
+        {mode === "invite" && invite?.newAccount ? "Choose a password" : "Password"}
+      </Label>
       <div className="relative">
         <Input
           ref={passwordRef}
           id="auth-password"
           type={showPassword ? "text" : "password"}
-          autoComplete={mode === "signup" ? "new-password" : "current-password"}
+          autoComplete={choosing(mode) ? "new-password" : "current-password"}
           className="pr-12"
           value={password}
           aria-invalid={Boolean(errors.password) || undefined}
@@ -248,7 +258,7 @@ export function AuthScreen({
       {errors.password ? (
         <FieldError id="auth-password-help">{errors.password}</FieldError>
       ) : (
-        mode === "signup" && (
+        choosing(mode) && (
           <FieldDescription id="auth-password-help">At least 10 characters.</FieldDescription>
         )
       )}
@@ -327,7 +337,13 @@ export function AuthScreen({
                   type="button"
                   variant="ghost"
                   className="w-full"
-                  onClick={() => {
+                  loading={declining}
+                  onClick={async () => {
+                    if (onDecline) {
+                      setDeclining(true);
+                      await onDecline();
+                      return setDeclining(false);
+                    }
                     show({ title: "Invite declined" });
                     setView("tabs");
                     setTab("signin");

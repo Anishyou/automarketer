@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import AppLayout from "../layout";
@@ -133,7 +133,7 @@ describe("FR-A3 FR-A5 members", () => {
     expect(main().getByText("Invited")).toBeInTheDocument();
   });
 
-  test("members_invite_by_email_adds_an_invited_row", () => {
+  test("members_invite_by_email_adds_an_invited_row", async () => {
     mount("members", MembersPage as Comp<object>);
     fireEvent.click(main().getByRole("button", { name: "Invite member" }));
     const email = dialog().getByRole("textbox", { name: "Email" });
@@ -143,28 +143,28 @@ describe("FR-A3 FR-A5 members", () => {
     fireEvent.change(email, { target: { value: "lee@example.com" } });
     choose(dialog().getByRole("combobox", { name: "Role" }), "Viewer");
     fireEvent.click(dialog().getByRole("button", { name: "Send invite" }));
+    expect(await screen.findByText("Invite sent")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Invite sent")).toBeInTheDocument();
     expect(rows("Members")).toHaveLength(6);
     expect(main().getByRole("combobox", { name: "Role for lee@example.com" })).toHaveTextContent(
       "Viewer",
     );
   });
 
-  test("members_change_role_toasts_with_undo", () => {
+  test("members_change_role_toasts_with_undo", async () => {
     mount("members", MembersPage as Comp<object>);
     choose(main().getByRole("combobox", { name: "Role for Ken Ito" }), "Admin");
-    expect(screen.getByText("Ken Ito is now an admin")).toBeInTheDocument();
+    expect(await screen.findByText("Ken Ito is now an admin")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(main().getByRole("combobox", { name: "Role for Ken Ito" })).toHaveTextContent("Editor");
   });
 
-  test("members_remove_asks_first", () => {
+  test("members_remove_asks_first", async () => {
     mount("members", MembersPage as Comp<object>);
     fireEvent.click(main().getByRole("button", { name: "Remove Ken Ito" }));
     expect(alert().getByRole("heading", { name: "Remove Ken Ito?" })).toBeInTheDocument();
     fireEvent.click(alert().getByRole("button", { name: "Remove member" }));
-    expect(main().queryByText("Ken Ito")).toBeNull();
+    await waitFor(() => expect(main().queryByText("Ken Ito")).toBeNull());
     expect(rows("Members")).toHaveLength(4);
   });
 });

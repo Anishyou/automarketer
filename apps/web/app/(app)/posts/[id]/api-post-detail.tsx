@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiError, retryUnlessFinal } from "@/lib/api/client";
+import { useMembership } from "@/lib/api/me";
 import { FINISHED, useJob } from "@/lib/api/jobs";
 import {
   allRemoved,
@@ -100,14 +101,6 @@ function Failed({
 // The post page on the API (FR-H6, FR-I3, FR-I7): GET /v1/posts/{id} and its attempts, then the
 // brand's header and zone; metrics and clicks only once a variant is live on its platform.
 export function ApiPostDetail({ postId }: { postId: string }) {
-  const me = useQuery({
-    queryKey: ["me"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/v1/me");
-      if (!data) throw new ApiError(response.status, error);
-      return data;
-    },
-  });
   // After a Retry: poll every 2 s while the post is on its way, for at most 2 minutes.
   const [pollUntil, setPollUntil] = React.useState(0);
   const poll = (status: string | undefined) =>
@@ -125,6 +118,7 @@ export function ApiPostDetail({ postId }: { postId: string }) {
     // Its own status (the post's): the two polls settle on their own answers.
     refetchInterval: (q) => poll(q.state.data?.status),
   });
+  const member = useMembership(post.data?.brand_id);
   const [refocus, setRefocus] = React.useState(false);
 
   if (post.error instanceof ApiError && post.error.status === 404)
@@ -145,7 +139,7 @@ export function ApiPostDetail({ postId }: { postId: string }) {
     <Loaded
       post={post.data}
       attempts={attempts}
-      canPublish={me.data?.memberships[0]?.role !== "viewer"}
+      canPublish={member?.role !== "viewer"}
       refetch={() => void Promise.all([post.refetch(), attempts.refetch()])}
       refetchPost={post.refetch}
       startPolling={() => setPollUntil(Date.now() + POLL_FOR_MS)}

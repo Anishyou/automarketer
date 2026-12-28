@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { apiKeysQuery } from "@/lib/api/api-keys";
 import { api, ApiError } from "@/lib/api/client";
+import { meQuery } from "@/lib/api/me";
 
 const TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const RETRY = "Check your connection and try again.";
@@ -18,14 +19,7 @@ const RETRY = "Check your connection and try again.";
 // API keys on the API (FR-A4), for the workspace of the brand the switcher shows, else the first.
 export function ApiApiKeys() {
   const { brand, loading } = useShellBrand();
-  const me = useQuery({
-    queryKey: ["me"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/v1/me");
-      if (!data) throw new ApiError(response.status, error);
-      return data;
-    },
-  });
+  const me = useQuery(meQuery);
   const memberships = me.data?.memberships ?? [];
   const workspace =
     memberships.find((m) => m.workspace_id === brand?.workspaceId) ??

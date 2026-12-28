@@ -24,6 +24,7 @@ export type Member = {
   email: string;
   role: Role;
   invited: boolean; // invite sent, not accepted yet
+  expired?: boolean; // the invite's link stopped working
 };
 
 export type ApiKey = {

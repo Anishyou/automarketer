@@ -1,11 +1,8 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
 import { StrategyScreen } from "@/components/brand/strategy-screen";
+import { useMembership } from "@/lib/api/me";
 import { useBrandHeader, useStrategy } from "@/lib/api/strategy";
-import type { components } from "@/lib/api/schema";
-
-type Me = components["schemas"]["MeOut"];
 
 const TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -14,8 +11,7 @@ const TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function ApiStrategy({ brandId }: { brandId: string }) {
   const brand = useBrandHeader(brandId);
   const strategy = useStrategy(brandId);
-  // The (app) layout renders its children only once GET /v1/me answered.
-  const me = useQueryClient().getQueryData<Me>(["me"]);
+  const member = useMembership(brandId);
   return (
     <StrategyScreen
       brand={brand}
@@ -28,7 +24,7 @@ export function ApiStrategy({ brandId }: { brandId: string }) {
       save={strategy.save}
       suggestion={strategy.suggestion}
       onSuggest={strategy.suggest}
-      canEdit={me?.memberships[0]?.role !== "viewer"}
+      canEdit={member?.role !== "viewer"}
     />
   );
 }

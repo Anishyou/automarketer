@@ -83,12 +83,14 @@ describe("FR-M1 settings index", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
     const navigation = screen.getByRole("navigation", { name: "Settings" });
     const links = within(navigation).getAllByRole("link");
-    expect(links).toHaveLength(2);
+    expect(links).toHaveLength(3);
     expect(links[0]).toHaveTextContent("Social accounts");
     expect(links[0]).toHaveTextContent("The accounts we post to");
     expect(links[0]).toHaveAttribute("href", `/settings/social-accounts?brand=${A}`);
-    expect(links[1]).toHaveTextContent("API keysKeys for your own tools");
-    expect(links[1]).toHaveAttribute("href", "/settings/api-keys");
+    expect(links[1]).toHaveTextContent("MembersWho can see this workspace");
+    expect(links[1]).toHaveAttribute("href", "/settings/members");
+    expect(links[2]).toHaveTextContent("API keysKeys for your own tools");
+    expect(links[2]).toHaveAttribute("href", "/settings/api-keys");
     expect(screen.queryByText("This screen isn't built yet")).toBeNull();
   });
 

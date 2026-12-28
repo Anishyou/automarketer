@@ -14,6 +14,7 @@ import { Banner } from "@/components/ui/banner";
 import { useToast } from "@/components/ui/toast";
 import { toAsset } from "@/lib/api/assets";
 import { api, ApiError, retryUnlessFinal } from "@/lib/api/client";
+import { meQuery, useMembership } from "@/lib/api/me";
 import { useJob } from "@/lib/api/jobs";
 import { toPostEdit, toReviewPost } from "@/lib/api/review";
 import type { components } from "@/lib/api/schema";
@@ -78,22 +79,19 @@ function JobWatch({ jobId, onDone }: { jobId: string; onDone: () => void }) {
   return null;
 }
 
-// The review queue on the API (FR-G1..G3): the first membership's workspace, 50 posts a page,
-// brand names and colours from each brand's profile and times in the zone `waiting` gives (any
+// The review queue on the API (FR-G1..G3): the workspace of the brand the switcher
+// shows, 50 posts a page, brand names and colours from each brand's profile and times in the zone `waiting` gives (any
 // page's: a brand drops out of `waiting` once nothing of it waits). Decisions change the loaded
 // pages in place, so decided posts stay listed this visit.
 export function ApiReview() {
+  const workspace = useMembership()?.workspace_id;
+  return <Queue key={workspace} workspace={workspace} />;
+}
+
+function Queue({ workspace }: { workspace: string | undefined }) {
   const queryClient = useQueryClient();
   const { show: toast } = useToast();
-  const me = useQuery({
-    queryKey: ["me"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/v1/me");
-      if (!data) throw new ApiError(response.status, error);
-      return data;
-    },
-  });
-  const workspace = me.data?.memberships[0]?.workspace_id;
+  const me = useQuery(meQuery);
   const [filter, setFilter] = React.useState<string | null>(null);
   const key: Key = ["review-queue", workspace, filter];
   // An answer that comes after the filter changed is written to the list on screen now.
@@ -297,7 +295,7 @@ export function ApiReview() {
       : null;
 
   // Signed in without a workspace: nothing can wait for review.
-  if (me.data && !workspace)
+  if (me.data?.memberships.length === 0)
     return (
       <div className="flex flex-col gap-6">
         <h1 className="text-display">Review</h1>
