@@ -254,12 +254,18 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
       await expect(page.getByRole("heading", { level: 1, name: "Post approved" })).toBeVisible();
       await expect(page.getByText(/You can undo this until/)).toBeVisible();
 
-      const approved = await getJson(
-        page,
-        `/v1/brands/${enc(brandId)}/posts?status=approved&limit=100`,
-      );
-      const items = approved.items as { id: string; variants: { platform: string }[] }[];
-      expect(items).toHaveLength(1);
+      // The 1 s tick moves an approved post to scheduled, where it stays until its slot.
+      let items: { id: string; variants: { platform: string }[] }[] = [];
+      await expect
+        .poll(
+          async () => {
+            const url = `/v1/brands/${enc(brandId)}/posts?status=scheduled&limit=100`;
+            items = (await getJson(page, url)).items;
+            return items.length;
+          },
+          { timeout: 30_000 },
+        )
+        .toBe(1);
       expect(items[0].variants[0].platform).toBe("facebook");
       postId = items[0].id;
     });
