@@ -562,6 +562,7 @@ class TestFR_E1:
             "language",
             "visual_source",
             "asset_id",
+            "slide_ids",
             "ai_generated",
             "visual_reason",
             "review_flags",
