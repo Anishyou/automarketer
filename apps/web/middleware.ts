@@ -3,7 +3,8 @@ import { API_URL } from "@/lib/api/url";
 import { contentSecurityPolicy } from "@/lib/csp";
 
 // Next.js reads the nonce from the request's policy and puts it on its own scripts; the root
-// layout reads x-nonce for the theme script.
+// layout reads x-nonce for the theme script. No matcher: any path without a file behind it, even
+// under /_next/static, answers with an app page, so every path needs the policy.
 export function middleware(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
   const policy = contentSecurityPolicy({
@@ -19,6 +20,3 @@ export function middleware(request: NextRequest) {
   response.headers.set("Content-Security-Policy", policy);
   return response;
 }
-
-// Build output is never a page.
-export const config = { matcher: "/((?!_next/static|_next/image).*)" };

@@ -1,7 +1,15 @@
 import { expect, test, type Page } from "./fixtures";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5110";
-const pages = ["/auth", "/onboarding", "/p/unknown", "/a/unknown", "/prototype", "/no/such/page"];
+const pages = [
+  "/auth",
+  "/onboarding",
+  "/p/unknown",
+  "/a/unknown",
+  "/prototype",
+  "/no/such/page",
+  "/_next/static/no-such-file.js",
+];
 
 // Adds an element to the page and says whether it loaded; the policy decides before any request.
 const loads = (page: Page, tag: "img" | "video", src: string) =>
