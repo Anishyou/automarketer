@@ -1,7 +1,9 @@
 """The per-user request limit on every signed-in route (NFR-S7): a token bucket in Postgres."""
 
+import asyncio
 import re
 import uuid
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -9,10 +11,12 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError
 from app.main import app
 from app.services import rate_limit
 from tests.api.test_route_protection import MUTATING, PUBLIC, operations
-from tests.helpers import SignIn, as_
+from tests.conftest import Committed
+from tests.helpers import SignIn, as_, sql
 
 ME = "/v1/me"
 
@@ -45,6 +49,29 @@ class TestNFR_S7:
         assert over.json()["error"]["code"] == "rate_limited"
         assert over.json()["error"]["message"] == "Too many requests"
         assert over.headers["Retry-After"] == "1"
+
+    async def test_nfr_s7_concurrent_requests_cannot_overdraw(
+        self, committed: Committed, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(rate_limit, "REQUEST_BUCKET_CAPACITY", 3)
+        monkeypatch.setattr(rate_limit, "REQUEST_BUCKET_INTERVAL", timedelta(minutes=1))
+        key = f"user:{uuid.uuid4()}"
+
+        async def request() -> bool:
+            async with AsyncSession(committed.engine) as s:
+                try:
+                    await rate_limit.limit_requests(s, key)
+                except AppError as exc:
+                    assert exc.status == 429
+                    return False
+                return True
+
+        try:
+            assert sum(await asyncio.gather(*(request() for _ in range(10)))) == 3
+        finally:
+            await sql(
+                committed.engine, "DELETE FROM rate_limits WHERE key = :k", k=f"requests:{key}"
+            )
 
     async def test_nfr_s7_the_bucket_refills(
         self, auth_client: AsyncClient, sign_in: SignIn, db_session: AsyncSession

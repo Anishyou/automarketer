@@ -39,7 +39,8 @@ class TestNFR_S9:
         assert "uv run pip-audit" in lint
         assert "pnpm audit --audit-level high" in lint
         workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        assert re.search(r"^\s*- run: make lint$", workflow, re.MULTILINE)  # no AUDIT=0
+        assert re.search(r"^\s*- run: make lint$", workflow, re.MULTILINE)
+        assert "AUDIT" not in workflow  # an env var would override the Makefile's default
 
     def test_nfr_s9_security_policy_exists(self) -> None:
         text = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
