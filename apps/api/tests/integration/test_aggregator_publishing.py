@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.settings import Settings
 from tests.api.test_storage_route import request_target
 from tests.conftest import Committed
-from tests.helpers import job_row, sql
+from tests.helpers import job_row, park_notices, sql
 from tests.integration import test_publishing, test_social_accounts
 from tests.integration.test_publishing import (
     IN_DOUBT_IG,
@@ -348,6 +348,37 @@ class TestFR_H8:
         [attempt] = await attempts_of(r.engine, s.post_id)
         assert attempt["status"] == "succeeded"
         assert attempt["remote_id"] == (await resend(a.fake, a.sent()[0]))["id"]
+        assert (await post_row(r.engine, s.post_id))["status"] == "published"
+
+    async def test_fr_h8_too_many_hashtags_refuse_a_new_attempt_but_not_a_resend(
+        self, committed: Committed, storage: Any
+    ) -> None:
+        over = "UPDATE post_variants SET text = :t WHERE id = :i"
+        tags = " ".join(f"#t{i}" for i in range(11))
+        r = Rig(committed, storage)
+        a = Agg(r)
+        s, _ = await claimed(r)
+        await a.link(s.brand_id)
+        await sql(r.engine, over, t=tags, i=s.variants["instagram"])
+        await r.run_once()
+        assert a.sent() == []
+        [attempt] = await attempts_of(r.engine, s.post_id)
+        assert (attempt["status"], attempt["error_code"]) == ("failed", "validation_failed")
+        post = await post_row(r.engine, s.post_id)
+        assert post["status"] == "failed"
+        assert post["failure_reason"].startswith("Instagram takes at most 10 hashtags")
+
+        # Sent before this rule existed and in doubt: re-sent with its key, never newly refused.
+        s, job_id = await claimed(r)
+        await a.link(s.brand_id)
+        a.fake.fail_after_record.append(httpx.Response(502, text="Bad Gateway"))
+        await park_notices(r.engine)
+        await r.run_once()
+        await sql(r.engine, over, t=tags, i=s.variants["instagram"])
+        await requeue_now(r.engine, job_id)
+        await r.run_once()
+        key = f"{s.variants['instagram']}:1"
+        assert a.sent_keys() == [key, key]
         assert (await post_row(r.engine, s.post_id))["status"] == "published"
 
     async def test_fr_h8_10_in_doubt_then_refused_ends_unknown(

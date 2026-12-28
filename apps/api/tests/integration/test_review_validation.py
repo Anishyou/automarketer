@@ -388,6 +388,25 @@ class TestFR_H8:
         else:
             assert codes(flags) == ["no_visual"]
 
+    @pytest.mark.parametrize("connected", [True, False])
+    async def test_fr_h8_typed_hashtags_over_instagrams_ten_block_unless_exported(
+        self, connected: bool, env: Env, rig: Rig
+    ) -> None:
+        if connected:
+            await link_brand(env.c.engine, env.c.workspace_id, env.brand_id)
+        s = await seed_review(env, rig)
+        typed = " ".join(f"#t{i}" for i in range(9))
+        await set_variant(env, s, text=f"Lunch {typed}", hashtags=TAGS)
+        flags = await check(env, rig, s, real_publishers(rig.storage))
+        assert platform_messages(flags) == (
+            [
+                "Instagram takes at most 10 hashtags, counting those typed in the caption. "
+                "This post has 11; remove 1."
+            ]
+            if connected
+            else []
+        )
+
     async def test_fr_h8_review_7_linkedin_through_export_has_no_platform_flag(
         self, env: Env, rig: Rig
     ) -> None:

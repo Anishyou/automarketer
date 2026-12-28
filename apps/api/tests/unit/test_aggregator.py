@@ -590,6 +590,37 @@ class TestFR_H8:
             f"The Google Business Profile caption is over {gbp} characters."
         ]
 
+    @pytest.mark.parametrize(
+        ("caption", "count"),
+        [
+            ("Ramen\n\n#ramen #noodles", 2),
+            ("Typed #ramen, (#noodles) and #soup.\n\n#lunch", 4),
+            ("#a#b#c", 3),
+            ("#café #ラーメン #नमस्ते #2026 #🍜 #☕", 6),
+            ("C#m, a # b, ## and #!", 0),
+            ("https://nori.example/#menu https://nori.example/a?b=#c http://a.co#d", 0),
+            ("https://nori.example/menu。#ramen", 1),
+        ],
+    )
+    def test_fr_h8_hashtag_count(self, caption: str, count: int) -> None:
+        assert mod("app.providers.publishers.aggregator").hashtag_count(caption) == count
+
+    async def test_fr_h8_validate_instagram_takes_ten_hashtags(self, tmp_path: Path) -> None:
+        p, box, _ = self.publisher(tmp_path)
+        ten = "Lunch " + " ".join(f"#t{i}" for i in range(10))
+        changes: dict[str, Any] = {"platform": "instagram", "link": None, "media": self.media()}
+        # The vendor does not say whether the first comment counts, so it doesn't.
+        at_limit = self.spec(box, caption=ten, first_comment="#more", **changes)
+        assert await p.validate(at_limit) == []
+        over = ten + "\n\n#u1 #u2"
+        assert await p.validate(self.spec(box, caption=over, **changes)) == [
+            "Instagram takes at most 10 hashtags, counting those typed in the caption. "
+            "This post has 12; remove 2."
+        ]
+        assert await p.validate(self.spec(box, linked=False, caption=over, **changes)) == []
+        facebook = self.spec(box, caption=over, media=self.media())
+        assert await p.validate(facebook) == []
+
     async def test_fr_h8_6_validate_without_a_profile_key_is_the_export_result(
         self, tmp_path: Path
     ) -> None:

@@ -2,6 +2,7 @@
 the publishing partner. A variant without a connected account, or whose media breaks
 MEDIA_RULES, is exported instead, as before this publisher existed."""
 
+import re
 import uuid
 from dataclasses import dataclass
 
@@ -21,6 +22,7 @@ from app.providers.publishers.base import (
 )
 from app.providers.publishers.export import ExportPublisher
 from app.providers.storage.base import Storage
+from app.services import links
 from app.services.post_generation import PLATFORM_RULES
 
 log = structlog.get_logger()
@@ -43,6 +45,10 @@ MEDIA_RULES: dict[str, MediaRule] = {
     "facebook": MediaRule(video_max_bytes=1024 * MiB),
     "gbp": MediaRule(min_side=250, max_bytes=5 * MiB),
 }
+
+INSTAGRAM_HASHTAGS = 10  # the partner refuses more in the post text (its error 151)
+# "#" at the start of a word (not C#m), then a letter, digit, "_" or emoji; "#a#b" is two.
+HASHTAGS = re.compile(r"(?<!\w)(?:#[\w\u2600-\u27bf\U0001f000-\U0001faff][^\s#]*)+")
 
 MESSAGES = {
     "account_disconnected": (
@@ -97,6 +103,12 @@ def route_key(platform: str, key: bytes | None, media: Media | None) -> bytes | 
     return key
 
 
+def hashtag_count(caption: str) -> int:
+    """The hashtags in a caption, typed ones too; a "#" inside a URL is not one."""
+    text = links.URL.sub(lambda m: " " + m.group()[len(links._url(m.group())) :], caption)
+    return sum(run.count("#") for run in HASHTAGS.findall(text))
+
+
 class AggregatorPublisher(Publisher):
     supports_idempotency = True  # the partner deduplicates idempotencyKey
     publishes_ahead = False
@@ -121,6 +133,11 @@ class AggregatorPublisher(Publisher):
         problems = []
         if len(text) > limit:
             problems.append(f"The {name} caption is over {limit} characters.")
+        if spec.platform == "instagram" and (n := hashtag_count(text)) > INSTAGRAM_HASHTAGS:
+            problems.append(
+                f"Instagram takes at most {INSTAGRAM_HASHTAGS} hashtags, counting those typed in "
+                f"the caption. This post has {n}; remove {n - INSTAGRAM_HASHTAGS}."
+            )
         if spec.platform == "instagram" and spec.media is None:
             problems.append("Instagram needs an image.")
         return problems
