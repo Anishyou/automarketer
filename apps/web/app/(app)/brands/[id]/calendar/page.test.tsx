@@ -312,13 +312,13 @@ describe("FR-D4 real calendar", () => {
     expect(screen.queryByText("Couldn't load the calendar")).toBeNull();
   });
 
-  test("ac5_the_caption_counts_through_the_last_generated_day_and_a_phone_opens_on_week", async () => {
+  test("ac5_the_caption_counts_as_far_ahead_as_the_api_lists_and_a_phone_opens_on_week", async () => {
     pin("2026-10-20T12:00:00Z");
     desktop = false;
     withSlots("Europe/London", [slot("a", "2026-10-21T17:00:00Z")]);
     await mount();
-    // Today to today + 29: a generation from tomorrow plans through 17 Nov.
-    await waitFor(() => expect(gets()).toContain("?from=2026-10-20&to=2026-11-18"), SLOW);
+    // 92 days, so a post added months ahead never hides behind "Nothing planned yet".
+    await waitFor(() => expect(gets()).toContain("?from=2026-10-20&to=2027-01-20"), SLOW);
     expect(await screen.findByRole("tab", { name: "Week", selected: true }, SLOW)).toBeVisible();
     await waitFor(() => expect(gets()).toContain("?from=2026-10-19&to=2026-10-26"), SLOW);
   });
@@ -939,6 +939,24 @@ describe("FR-D4 moving slots", () => {
     );
     expect(sheet.getByText("Prep before the doors open")).toBeVisible();
     expect(sheet.queryByText("Idea a")).toBeNull();
+  });
+
+  test("fr_d4_a_new_idea_waits_for_a_calendar_read_that_failed", async () => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z")]);
+    await mount();
+    const sheet = await askIdea();
+    const read = routes["GET /v1/brands/b1/calendar"];
+    let failed = 0;
+    routes["GET /v1/brands/b1/calendar"] = (c) =>
+      failed++ < 3 ? json(500, err("internal_error")) : read(c);
+    store = [{ ...store[0], idea: "Prep before the doors open" }];
+    routes["GET /v1/jobs/j1"] = idea("succeeded", "regenerated");
+    await waitFor(
+      () => expect(sheet.getByRole("status")).toHaveTextContent("New idea ready"),
+      SLOW,
+    );
+    expect(failed).toBeGreaterThan(3);
+    expect(sheet.getByText("Prep before the doors open")).toBeVisible();
   });
 
   test.each([

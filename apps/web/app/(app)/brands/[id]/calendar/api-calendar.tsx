@@ -7,7 +7,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import type { Refusal, SlotEditing } from "@/components/brand/add-post-sheet";
 import { addDays, CalendarScreen, type CalendarItem } from "@/components/brand/calendar-screen";
 import { useToast } from "@/components/ui/toast";
-import { api, ApiError } from "@/lib/api/client";
+import { api, ApiError, isUnauthenticated } from "@/lib/api/client";
 import { jobQuery, useJob } from "@/lib/api/jobs";
 import { answer } from "@/lib/api/post-detail";
 import type { components } from "@/lib/api/schema";
@@ -27,6 +27,7 @@ type Written = components["schemas"]["WritePostsOut"];
 type Range = { from: string; to: string };
 
 const FINISHED = ["succeeded", "dead", "cancelled"];
+const PLANNED_DAYS = 92; // the API's longest range
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const COULD_NOT_PLAN = {
   variant: "error" as const,
@@ -114,14 +115,14 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
     queryFn: () => get(),
   });
   const tz = summary.data?.timezone;
-  // Everything planned from today, for the caption: through today + 28, the last day a
-  // generation (tomorrow + 4 weeks) plans.
+  // Everything planned from today, for the caption and the empty state: as far ahead as the API
+  // lists in one read, so a post added months ahead still counts.
   const today = tz && formatInTimeZone(Date.now(), tz, "yyyy-MM-dd");
   const planned = useQuery({
     queryKey: ["calendar", brandId, "planned", today],
     enabled: Boolean(today),
     retry: false,
-    queryFn: () => get({ from: today!, to: addDays(today!, 29) }),
+    queryFn: () => get({ from: today!, to: addDays(today!, PLANNED_DAYS) }),
   });
   const [range, setRange] = React.useState<Range | null>(null);
   const onRange = React.useCallback((from: string, to: string) => setRange({ from, to }), []);
@@ -331,11 +332,15 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
   const moving = () => [...moves.current.values()].some((x) => x.inFlight > 0);
   // A refetch while any slot's move is in flight could read that slot's old time; the last move
   // to end reads the calendar again.
-  const reread = async () => {
-    if (!moving()) await queryClient.invalidateQueries({ queryKey: calendarKey });
+  const reread = async (throwOnError = false) => {
+    if (!moving()) await queryClient.invalidateQueries({ queryKey: calendarKey }, { throwOnError });
   };
 
-  const strategy = useQuery(strategyQuery(brandId));
+  const strategy = useQuery({
+    ...strategyQuery(brandId),
+    // No Try again here: a read that failed for good would hide Add post.
+    retry: (failures, error) => !isUnauthenticated(error) && failures < 3,
+  });
   const saved = React.useMemo(
     () => (strategy.data?.saved_at ? toStrategy(strategy.data) : null),
     [strategy.data],
@@ -371,9 +376,14 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
     await queryClient.cancelQueries({ queryKey: calendarKey });
     const day = formatInTimeZone(added.value.starts_at, tz!, "yyyy-MM-dd");
     for (const [key, out] of queryClient.getQueriesData<Out>({ queryKey: calendarKey })) {
-      const [from, to] = key[2] === "planned" ? [today!, addDays(today!, 29)] : key.slice(2);
+      const [from, to] =
+        key[2] === "planned" ? [today!, addDays(today!, PLANNED_DAYS)] : key.slice(2);
       if (out && (from as string) <= day && day < (to as string))
-        queryClient.setQueryData<Out>(key, { ...out, slots: [...out.slots, added.value] });
+        queryClient.setQueryData<Out>(key, {
+          ...out,
+          // A refetch may have read it before the POST answered.
+          slots: [...out.slots.filter((s) => s.id !== added.value.id), added.value],
+        });
     }
     void reread();
     return { ok: true, value: added.value.id };
@@ -401,6 +411,8 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
     return () => void (mounted.current = false);
   }, []);
   const newIdea: SlotEditing["onNewIdea"] = async (id) => {
+    ideaJobs.current.delete(id);
+    const move = moves.current.get(id)?.latest ?? 0;
     const asked = await answer(
       api.PATCH("/v1/calendar-slots/{calendar_slot_id}", {
         params: { path: { calendar_slot_id: id } },
@@ -408,13 +420,20 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
       }),
     );
     if (!asked.ok) return refused(asked, id);
-    const move = moves.current.get(id)?.latest ?? 0;
-    ideaJobs.current.set(id, { job: asked.value.job_id!, move });
+    // A move that replaced this job may have answered first; its job is the one to follow.
+    if (!ideaJobs.current.has(id)) ideaJobs.current.set(id, { job: asked.value.job_id!, move });
     const outcome = await ideaOutcome(id);
     ideaJobs.current.delete(id);
     // The new idea (or why there is none) is on the calendar before this answers.
-    while (moving()) await wait(100);
-    await reread();
+    for (let tries = 0; tries < 3; tries++) {
+      while (moving()) await wait(100);
+      try {
+        await reread(true);
+        break;
+      } catch {
+        await wait(1000);
+      }
+    }
     return outcome === "regenerated"
       ? { ok: true, value: null }
       : { ok: false, status: 0, code: outcome === "skipped" ? "skipped" : "failed" };
