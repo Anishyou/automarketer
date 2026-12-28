@@ -30,6 +30,11 @@ ENV_VARS = (
     "TEXT_FALLBACK_PROVIDER",
     "TEXT_FALLBACK_MODEL",
     "IMAGE_MODEL",
+    "ANTHROPIC_API_KEY",
+    "STABILITY_API_KEY",
+    "IMAGE_PROVIDER",
+    "IMAGE_FALLBACK_PROVIDER",
+    "IMAGE_FALLBACK_MODEL",
     "PUBLIC_WEB_URL",
     "EMAIL_FROM",
     "SMTP_HOST",
@@ -142,7 +147,13 @@ class TestFR_L1_Providers:
             ({"TEXT_MODEL": "gpt-4o-mini"}, "TEXT_MODEL"),  # retired
             ({"IMAGE_MODEL": "gpt-image-1"}, "IMAGE_MODEL"),  # retired
             ({"IMAGE_MODEL": "gpt-6-luna"}, "IMAGE_MODEL"),  # a text model
-            ({"TEXT_PROVIDER": "anthropic"}, "TEXT_PROVIDER"),
+            ({"TEXT_PROVIDER": "gemini"}, "TEXT_PROVIDER"),
+            ({"TEXT_PROVIDER": "anthropic"}, "TEXT_MODEL"),  # the default model is OpenAI's
+            ({"IMAGE_PROVIDER": "stability"}, "IMAGE_MODEL"),
+            ({"IMAGE_FALLBACK_PROVIDER": "stability"}, "IMAGE_FALLBACK_MODEL"),
+            ({"IMAGE_FALLBACK_MODEL": "stable-image-core"}, "IMAGE_FALLBACK_MODEL"),
+            ({"ANTHROPIC_API_KEY": "sk-secret-value\n"}, "ANTHROPIC_API_KEY"),
+            ({"STABILITY_API_KEY": "sk-secret value"}, "STABILITY_API_KEY"),
             ({"TEXT_FALLBACK_PROVIDER": "openai"}, "TEXT_FALLBACK_MODEL"),
             ({"TEXT_FALLBACK_MODEL": "gpt-6.1-terra"}, "TEXT_FALLBACK_MODEL"),
         ],
@@ -189,6 +200,32 @@ class TestFR_L1_Providers:
         assert s.text_fallback_model is None
         assert SECRET not in repr(s)
 
+    @pytest.mark.parametrize(
+        ("name", "provider", "key"),
+        [
+            ("TEXT_PROVIDER", "anthropic", "ANTHROPIC_API_KEY"),
+            ("TEXT_FALLBACK_PROVIDER", "anthropic", "ANTHROPIC_API_KEY"),
+            ("IMAGE_PROVIDER", "stability", "STABILITY_API_KEY"),
+            ("IMAGE_FALLBACK_PROVIDER", "stability", "STABILITY_API_KEY"),
+        ],
+    )
+    def test_nfr_r7_a_provider_without_its_key_stops_the_start(
+        self, monkeypatch: pytest.MonkeyPatch, name: str, provider: str, key: str
+    ) -> None:
+        for env, value in REAL_ENV.items():
+            monkeypatch.setenv(env, value)
+        monkeypatch.setenv(name, provider)
+        monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+        model = "claude-sonnet-5-6" if provider == "anthropic" else "stable-image-core"
+        monkeypatch.setenv(name.replace("PROVIDER", "MODEL"), model)
+        monkeypatch.setenv(key, "")
+        with pytest.raises(config_error()) as exc:
+            get_settings()
+        assert f"{name}: Value error, needs {key}" in str(exc.value)
+        get_settings.cache_clear()
+        monkeypatch.setenv(key, SECRET)
+        assert getattr(get_settings(), name.lower()) == provider
+
     def test_fr_l1_16_fake_default_needs_no_new_variables(self) -> None:
         s: Any = get_settings()
         assert s.providers == "fake"
@@ -202,6 +239,11 @@ class TestFR_L1_Providers:
             "TEXT_MODEL",
             "TEXT_FALLBACK_PROVIDER",
             "TEXT_FALLBACK_MODEL",
+            "ANTHROPIC_API_KEY",
+            "STABILITY_API_KEY",
+            "IMAGE_PROVIDER",
+            "IMAGE_FALLBACK_PROVIDER",
+            "IMAGE_FALLBACK_MODEL",
         ):
             assert name in ENV_VARS
 

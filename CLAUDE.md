@@ -39,9 +39,11 @@ temp dir), `STORAGE_SIGNING_KEY` (local signed URLs, at least 32 chars; random p
 `PUBLIC_API_URL`, and for s3 `S3_BUCKET` (required), `S3_ENDPOINT_URL`, `S3_REGION`; AWS
 credentials come from the standard `AWS_*` env vars.
 Provider env: `PROVIDERS` (`fake` default, or `real`), `OPENAI_API_KEY` (required with `real`),
-`TEXT_PROVIDER` (`openai`), `TEXT_MODEL` (default `gpt-6-luna`, must be priced),
-`TEXT_FALLBACK_PROVIDER` and `TEXT_FALLBACK_MODEL` (set both or neither), `IMAGE_MODEL` (default
-`gpt-image-2.6-flare`, must be in `IMAGE_PRICES`); `fake` checks the `TEXT_*` variables and `IMAGE_MODEL` at startup but doesn't use them.
+`ANTHROPIC_API_KEY`, `STABILITY_API_KEY` (each needed when a provider variable names it, and what lets a workspace
+choose it), `TEXT_PROVIDER` (`openai` default, or `anthropic`), `TEXT_MODEL` (default `gpt-6-luna`), `IMAGE_PROVIDER`
+(`openai` default, or `stability`), `IMAGE_MODEL` (default `gpt-image-2.6-flare`), and `TEXT_FALLBACK_PROVIDER`/
+`TEXT_FALLBACK_MODEL` and `IMAGE_FALLBACK_PROVIDER`/`IMAGE_FALLBACK_MODEL` (both of a pair or neither); every model must
+be priced for its provider (`PRICES`, `IMAGE_PRICES`); `fake` checks the models at startup but doesn't use them.
 Web env: `NEXT_PUBLIC_API_URL` (inlined by `next build`) and, with `STORAGE_BACKEND=s3`, `MEDIA_ORIGIN` (read at
 runtime by the web server; the exact origin of the signed S3 URLs, or the Content-Security-Policy blocks them).
 Email env (photo requests): `PUBLIC_WEB_URL` (default `http://localhost:5111`, an exact origin; the
@@ -295,9 +297,15 @@ make build       # docker build api + next build
 - `apps/api/app/domain/` — models per aggregate; import new model modules in `app/domain/__init__.py`
 - `apps/api/app/providers/*/base.py` — provider interfaces
 - `apps/api/app/providers/storage/` — object storage (`Storage`, `asset_key`/`validate_key`, `build_storage`); storage keys come only from `asset_key`, never from a supplied name
-- `apps/api/app/providers/registry.py` — `ProviderRegistry` (routing, usage records, failover, one retry on invalid output), `build_registry`, `Route`
+- `apps/api/app/providers/registry.py` — `ProviderRegistry` (routing, usage records, failover, one retry on invalid output), `build_registry`,
+  `Route`, `choices(settings)` (FR-E7: the instance's routes, every priced model of a provider with a key). A call without
+  a `provider` takes the workspace's `text_provider`/`text_model` (or `image_…`; NULL = the instance's), set through
+  `text_route`/`image_route` of `PATCH /v1/workspaces/{workspace_id}` (422 `unsupported_provider`; offered by `GET
+  …/providers`); one the instance lost logs `provider_choice_unavailable` and uses the instance's. After a retryable error
+  one failover, only with a fallback configured (`_next`)
 - `apps/api/app/providers/pricing.py` — `PRICES` per (provider, model) and `cost_usd`
-- `apps/api/app/providers/text/` — `TextProvider`, `ProviderError` (base), `FakeTextProvider` and its `CANNED` outputs (fake), `OpenAITextProvider` (openai)
+- `apps/api/app/providers/text/` — `TextProvider`, `ProviderError` (base), `FakeTextProvider` and its `CANNED` outputs (fake), `OpenAITextProvider` (openai),
+  `AnthropicTextProvider` (anthropic: `output_config` JSON schema, a refusal is a retryable `refused`)
 - `apps/api/app/providers/video/` — `VideoProvider`, `SlideshowSpec`, `RenderedVideo`, `RenderControl` (base),
   `FakeVideoProvider` (fake), `FfmpegSlideshowProvider` (ffmpeg); ffmpeg comes from `imageio-ffmpeg`, ffprobe from
   PATH, so the end-to-end render tests in `tests/integration/test_video_ffmpeg.py` skip when ffprobe is absent;
@@ -344,7 +352,8 @@ make build       # docker build api + next build
   `derived`; a failed render keeps the plain photo (`overlay_skipped`), every exit that stores no variant discards it
   (`discard_overlay`), and a review text edit reverts the variant to the base
 - `apps/api/app/providers/image/` — `ImageProvider`, `PromptSpec`, `build_prompt` (base), `FakeImageProvider` (fake),
-  `OpenAIImageProvider` (openai, `IMAGE_MODEL`, priced in `IMAGE_PRICES`); call them only through
+  `OpenAIImageProvider` (openai), `StabilityImageProvider` (stability, over `SafeHttpClient`, priced per image; `edits` is
+  False, so photo edits go to a route that can, else `edit_route`), all priced in `IMAGE_PRICES`; call them only through
   `ProviderRegistry.images()`, which first moderates the built prompt (flagged → 422 `prompt_rejected`) and then holds a
   Postgres advisory-lock slot per workspace and per provider for each call; `ProviderRegistry.edit_image()` does the same
   for `ImageProvider.edit` (one photo, an optional mask, `build_edit_prompt`)

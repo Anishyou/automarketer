@@ -160,11 +160,16 @@ Settings > Export and delete, for the workspace's owner only (FR-L5).
 | `S3_ENDPOINT_URL` | AWS | no | S3-compatible endpoint (minio) |
 | `S3_REGION` | `us-east-1` | no | S3 region; credentials come from the standard `AWS_*` variables |
 | `OPENAI_API_KEY` | none | with `PROVIDERS=real` | text, image and moderation calls; every new photo, those sent through a photo request link too, goes to the text model for its alt text |
-| `TEXT_PROVIDER` | `openai` | no | text provider |
-| `TEXT_MODEL` | `gpt-6-luna` | no | text model; must be priced |
-| `TEXT_FALLBACK_PROVIDER` | none | with `TEXT_FALLBACK_MODEL` | fallback text provider (FR-L2) |
+| `ANTHROPIC_API_KEY` | none | when a `TEXT_*PROVIDER` is `anthropic` | Claude models for text; once set, a workspace can also choose them |
+| `STABILITY_API_KEY` | none | when an `IMAGE_*PROVIDER` is `stability` | Stability AI models for images; once set, a workspace can also choose them |
+| `TEXT_PROVIDER` | `openai` | no | text provider, `openai` or `anthropic`, for workspaces that chose none |
+| `TEXT_MODEL` | `gpt-6-luna` | with `TEXT_PROVIDER=anthropic` | text model; must be priced for the provider |
+| `TEXT_FALLBACK_PROVIDER` | none | with `TEXT_FALLBACK_MODEL` | fallback text provider after a 429, a 5xx, no answer or a refusal (NFR-R4) |
 | `TEXT_FALLBACK_MODEL` | none | with `TEXT_FALLBACK_PROVIDER` | fallback text model; must be priced |
-| `IMAGE_MODEL` | `gpt-image-2.6-flare` | no | image model; must be in `IMAGE_PRICES` |
+| `IMAGE_PROVIDER` | `openai` | no | image provider, `openai` or `stability`; photos are always edited by OpenAI |
+| `IMAGE_MODEL` | `gpt-image-2.6-flare` | with `IMAGE_PROVIDER=stability` | image model; must be in `IMAGE_PRICES` for the provider |
+| `IMAGE_FALLBACK_PROVIDER` | none | with `IMAGE_FALLBACK_MODEL` | fallback image provider (NFR-R4) |
+| `IMAGE_FALLBACK_MODEL` | none | with `IMAGE_FALLBACK_PROVIDER` | fallback image model; must be priced |
 | `SENTRY_DSN` | unset (off) | no | Sentry for api and worker |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (nothing recorded) | no | where the api and worker send traces over HTTP, to `/v1/traces` under it |
 | `WEATHER_API_KEY` | unset (no weather) | no | Open-Meteo commercial API key: the calendar's ideas then see a 7-day outlook for the brand's first address, once its country is set |

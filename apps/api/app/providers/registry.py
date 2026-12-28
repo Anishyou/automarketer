@@ -1,6 +1,7 @@
 """ProviderRegistry: the one way to call an LLM, an image model or content moderation. Routes,
-records usage, fails over (text, FR-L2), limits concurrent image calls per workspace and provider
-(NFR-P5) and moderates every image prompt first (NFR-S10)."""
+records usage, fails over (NFR-R4), limits concurrent image calls per workspace and provider
+(NFR-P5) and moderates every image prompt first (NFR-S10). A workspace may choose its own text and
+image route among the instance's (FR-E7)."""
 
 import asyncio
 import time
@@ -9,9 +10,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import NamedTuple, Protocol, TypeVar
+from typing import Literal, NamedTuple, Protocol, TypeVar
 from uuid import UUID
 
+import anthropic
 import openai
 import structlog
 from opentelemetry.trace import SpanKind
@@ -21,7 +23,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from app.core import tracing
 from app.core.errors import AppError
-from app.core.settings import CAP_BUDGET_DEFAULT, CAP_REQUESTS_DEFAULT, Settings
+from app.core.settings import (
+    CAP_BUDGET_DEFAULT,
+    CAP_REQUESTS_DEFAULT,
+    IMAGE_MODEL_DEFAULT,
+    PROVIDER_KEYS,
+    Settings,
+)
+from app.domain.accounts import Workspace
 from app.domain.calendar import CalendarSlot
 from app.domain.usage import UsageRecord
 from app.providers.image.base import (
@@ -34,10 +43,12 @@ from app.providers.image.base import (
 )
 from app.providers.image.fake import FakeImageProvider
 from app.providers.image.openai import OpenAIImageProvider
+from app.providers.image.stability import StabilityImageProvider
 from app.providers.moderation.base import ModerationProvider, ModerationResult
 from app.providers.moderation.fake import FakeModerationProvider
 from app.providers.moderation.openai import OpenAIModerationProvider
 from app.providers.pricing import IMAGE_PRICES, PRICES, cost_usd
+from app.providers.text.anthropic import AnthropicTextProvider
 from app.providers.text.base import ProviderError, TextCompletion, TextProvider
 from app.providers.text.fake import FakeTextProvider
 from app.providers.text.openai import OpenAITextProvider
@@ -79,6 +90,36 @@ class Route(NamedTuple):
     model: str
 
 
+Kind = Literal["text", "image"]
+
+
+@dataclass(frozen=True)
+class Choices:
+    """What a workspace can choose from for one kind of call (FR-E7)."""
+
+    default: Route
+    options: list[Route]
+
+
+def choices(settings: Settings) -> dict[Kind, Choices]:
+    """The routes of this instance: every priced model of a provider it has a key for."""
+    if settings.providers == "fake":
+        fake = Route("fake", "fake")
+        return {"text": Choices(fake, [fake]), "image": Choices(fake, [fake])}
+
+    def options(prices: Mapping[tuple[str, str], object]) -> list[Route]:
+        return [
+            Route(p, m) for p, m in prices if p != "fake" and getattr(settings, PROVIDER_KEYS[p])
+        ]
+
+    return {
+        "text": Choices(Route(settings.text_provider, settings.text_model), options(PRICES)),
+        "image": Choices(
+            Route(settings.image_provider, settings.image_model), options(IMAGE_PRICES)
+        ),
+    }
+
+
 @dataclass(frozen=True)
 class ImageBatch:
     provider: str
@@ -97,6 +138,8 @@ class ProviderRegistry:
         fallback: Route | None = None,
         image_providers: Mapping[str, ImageProvider] | None = None,
         image_route: Route | None = None,
+        image_fallback: Route | None = None,
+        edit_route: Route | None = None,
         image_workspace_limit: int = 2,
         image_provider_limit: int = 4,
         moderation: ModerationProvider | None = None,
@@ -109,6 +152,8 @@ class ProviderRegistry:
         self.fallback = fallback
         self.image_providers: Mapping[str, ImageProvider] = image_providers or {}
         self.image_route = image_route
+        self.image_fallback = image_fallback
+        self.edit_route = edit_route or image_route  # for photos when no other route edits them
         self.image_workspace_limit = image_workspace_limit
         self.image_provider_limit = image_provider_limit
         self.moderation = moderation
@@ -129,7 +174,7 @@ class ProviderRegistry:
     ) -> T:
         """Validated `output` from the LLM, about `image` (a JPEG) when there is one; one retry on
         invalid output, never a partial object."""
-        route = self._route(provider, model)
+        route = await self._route(workspace_id, provider, model)
         args = (
             output,
             workspace_id,
@@ -155,9 +200,38 @@ class ProviderRegistry:
             "The text provider returned output that does not match the expected format, twice.",
         )
 
-    def _route(self, provider: str | None, model: str | None) -> Route:
+    async def _chosen(
+        self,
+        workspace_id: UUID,
+        kind: Kind,
+        providers: Mapping[str, object],
+        prices: Mapping[tuple[str, str], object],
+    ) -> Route | None:
+        """The workspace's own route; None without one, or when this instance no longer has it."""
+        columns = (
+            (Workspace.text_provider, Workspace.text_model)
+            if kind == "text"
+            else (Workspace.image_provider, Workspace.image_model)
+        )
+        async with self.engine.connect() as conn:
+            row = (await conn.execute(select(*columns).where(Workspace.id == workspace_id))).first()
+        if row is None or row[0] is None or row[1] is None:
+            return None
+        route = Route(row[0], row[1])
+        if route.provider in providers and route in prices:
+            return route
+        log.warning(
+            "provider_choice_unavailable",
+            workspace_id=str(workspace_id),
+            provider=route.provider,
+            model=route.model,
+        )
+        return None
+
+    async def _route(self, workspace_id: UUID, provider: str | None, model: str | None) -> Route:
         if provider is None:
-            route = self.default
+            chosen = await self._chosen(workspace_id, "text", self.text_providers, PRICES)
+            route = chosen or self.default
         elif model is None and provider == self.default.provider:
             route = Route(provider, self.default.model)
         else:
@@ -191,16 +265,9 @@ class ProviderRegistry:
             )
         except ProviderError as exc:
             error = exc
-        fallback = self.fallback
-        if error.retryable and fallback is not None and fallback != route:
-            log.warning(
-                "provider_fallback",
-                from_provider=route.provider,
-                from_model=route.model,
-                to_provider=fallback.provider,
-                to_model=fallback.model,
-                error=error.code,
-            )
+        fallback = _next(route, self.fallback, self.default)
+        if error.retryable and fallback is not None:
+            _log_fallback(route, fallback, error)
             try:
                 return fallback, await self._text_call(
                     fallback, output, workspace_id, job_id, system, prompt, image
@@ -234,8 +301,9 @@ class ProviderRegistry:
     async def images(
         self, spec: PromptSpec, *, workspace_id: UUID, job_id: UUID | None = None
     ) -> ImageBatch:
-        """`spec.n` images from the image route."""
+        """`spec.n` images from the workspace's image route."""
         return await self._image_call(
+            await self._image_routes(workspace_id, edit=False),
             build_prompt(spec),
             lambda provider, model, prompt: provider.generate(
                 model=model, prompt=prompt, aspect=spec.aspect, n=spec.n, seed=spec.seed
@@ -256,6 +324,7 @@ class ProviderRegistry:
     ) -> ImageBatch:
         """One image: `image` changed as `instruction` says (FR-C4)."""
         return await self._image_call(
+            await self._image_routes(workspace_id, edit=True),
             build_edit_prompt(instruction, masked=mask is not None),
             lambda provider, model, prompt: provider.edit(
                 model=model, prompt=prompt, image=image, mask=mask, size=size
@@ -264,19 +333,40 @@ class ProviderRegistry:
             job_id=job_id,
         )
 
+    async def _image_routes(self, workspace_id: UUID, *, edit: bool) -> list[Route]:
+        """The route to call, then the one to fail over to, if any. For an edit, only routes that
+        can edit a photo, else the edit route."""
+        route = (
+            await self._chosen(workspace_id, "image", self.image_providers, IMAGE_PRICES)
+            or self.image_route
+        )
+        if route is None:
+            return []
+        routes = [r for r in (route, _next(route, self.image_fallback, self.image_route)) if r]
+        if not edit:
+            return routes
+        able = [
+            r
+            for r in routes
+            if r.provider in self.image_providers and self.image_providers[r.provider].edits
+        ]
+        return able or ([self.edit_route] if self.edit_route else [])
+
     async def _image_call(
         self,
+        routes: list[Route],
         prompt: str,
         ask: Callable[[ImageProvider, str, str], Awaitable[ImageResult]],
         *,
         workspace_id: UUID,
         job_id: UUID | None,
     ) -> ImageBatch:
-        """Moderates the prompt, then calls the image route. A workspace slot and then a provider
-        slot are held for the whole call; they are Postgres advisory locks, so the limits hold
-        across processes."""
-        route = self.image_route
-        if route is None or route.provider not in self.image_providers or route not in IMAGE_PRICES:
+        """Moderates the prompt, then calls the first route, and the second after a retryable error.
+        A workspace slot and then a provider slot are held for each whole call; they are Postgres
+        advisory locks, so the limits hold across processes."""
+        if not routes or any(
+            r.provider not in self.image_providers or r not in IMAGE_PRICES for r in routes
+        ):
             raise AppError("unsupported_provider", 422, "Unsupported image provider or model.")
         try:
             verdict = await self.moderate(text=prompt)
@@ -294,7 +384,30 @@ class ProviderRegistry:
                 "The image prompt was rejected by content moderation.",
                 {"categories": verdict.categories},
             )
-        provider = self.image_providers[route.provider]
+        for i, route in enumerate(routes):
+            try:
+                result = await self._image_attempt(route, prompt, ask, workspace_id, job_id)
+                return ImageBatch(route.provider, route.model, prompt, result.images)
+            except ProviderError as exc:
+                error = exc
+            if not error.retryable or i + 1 == len(routes):
+                break
+            _log_fallback(route, routes[i + 1], error)
+        raise AppError(
+            "provider_error",
+            502,
+            f"The image provider failed ({error.code}).",
+            {"provider": route.provider, "model": route.model, "error": error.code},
+        )
+
+    async def _image_attempt(
+        self,
+        route: Route,
+        prompt: str,
+        ask: Callable[[ImageProvider, str, str], Awaitable[ImageResult]],
+        workspace_id: UUID,
+        job_id: UUID | None,
+    ) -> ImageResult:
         async with self.engine.connect() as conn:
             await conn.execution_options(isolation_level="AUTOCOMMIT")
             try:
@@ -303,20 +416,10 @@ class ProviderRegistry:
                     conn, f"image:provider:{route.provider}", self.image_provider_limit
                 )
                 await self._admit(workspace_id)
-                request = ask(provider, route.model, prompt)
-                result = await self._call(route, workspace_id, job_id, request, IMAGE_PRICES)
-            except ProviderError as exc:
-                error = exc
-            else:
-                return ImageBatch(route.provider, route.model, prompt, result.images)
+                request = ask(self.image_providers[route.provider], route.model, prompt)
+                return await self._call(route, workspace_id, job_id, request, IMAGE_PRICES)
             finally:
                 await _release_slots(conn)
-        raise AppError(
-            "provider_error",
-            502,
-            f"The image provider failed ({error.code}).",
-            {"provider": route.provider, "model": route.model, "error": error.code},
-        )
 
     async def moderate(
         self, *, text: str | None = None, image: bytes | None = None
@@ -407,6 +510,25 @@ class ProviderRegistry:
         return result
 
 
+def _next(route: Route, fallback: Route | None, default: Route | None) -> Route | None:
+    """Where a failed call on `route` goes: nowhere unless a fallback is configured (NFR-R4). A
+    workspace that chose the fallback itself fails over to the instance's own route."""
+    if fallback is None:
+        return None
+    return next((r for r in (fallback, default) if r is not None and r != route), None)
+
+
+def _log_fallback(route: Route, to: Route, error: ProviderError) -> None:
+    log.warning(
+        "provider_fallback",
+        from_provider=route.provider,
+        from_model=route.model,
+        to_provider=to.provider,
+        to_model=to.model,
+        error=error.code,
+    )
+
+
 async def _take_slot(conn: AsyncConnection, prefix: str, limit: int) -> None:
     """Locks one of the keys `prefix:0..limit-1`, polling until one is free."""
     while True:
@@ -446,16 +568,35 @@ def build_registry(settings: Settings, engine: AsyncEngine) -> ProviderRegistry:
     client = openai.AsyncOpenAI(
         api_key=key.get_secret_value() if key else None, max_retries=2, timeout=60.0
     )
-    fallback = None
+    text_providers: dict[str, TextProvider] = {"openai": OpenAITextProvider(client)}
+    if settings.anthropic_api_key:
+        text_providers["anthropic"] = AnthropicTextProvider(
+            anthropic.AsyncAnthropic(
+                api_key=settings.anthropic_api_key.get_secret_value(), max_retries=2, timeout=60.0
+            )
+        )
+    image_providers: dict[str, ImageProvider] = {"openai": OpenAIImageProvider(client)}
+    if settings.stability_api_key:
+        image_providers["stability"] = StabilityImageProvider(settings.stability_api_key)
+    found = choices(settings)
+    fallback = image_fallback = None
     if settings.text_fallback_provider and settings.text_fallback_model:
         fallback = Route(settings.text_fallback_provider, settings.text_fallback_model)
+    if settings.image_fallback_provider and settings.image_fallback_model:
+        image_fallback = Route(settings.image_fallback_provider, settings.image_fallback_model)
+    image_route = found["image"].default
     return ProviderRegistry(
         engine,
-        text_providers={"openai": OpenAITextProvider(client)},
-        default=Route(settings.text_provider, settings.text_model),
+        text_providers=text_providers,
+        default=found["text"].default,
         fallback=fallback,
-        image_providers={"openai": OpenAIImageProvider(client)},
-        image_route=Route("openai", settings.image_model),
+        image_providers=image_providers,
+        image_route=image_route,
+        image_fallback=image_fallback,
+        # OPENAI_API_KEY is always there with PROVIDERS=real, and only OpenAI edits photos.
+        edit_route=image_route
+        if image_providers[image_route.provider].edits
+        else Route("openai", IMAGE_MODEL_DEFAULT),
         moderation=OpenAIModerationProvider(client),
         requests_per_day=settings.cap_requests_per_day,
         budget_usd_per_month=settings.cap_budget_usd_per_month,

@@ -28,6 +28,16 @@ CAP_MAX = 100000
 # The most a workspace may spend on providers in a UTC month (FR-L3); its own budget only lowers it.
 CAP_BUDGET_DEFAULT = Decimal(50)
 
+# The providers a route may name (FR-E7), and the setting that holds each one's key.
+TextProviderName = Literal["openai", "anthropic"]
+ImageProviderName = Literal["openai", "stability"]
+IMAGE_MODEL_DEFAULT = "gpt-image-2.6-flare"
+PROVIDER_KEYS = {
+    "openai": "openai_api_key",
+    "anthropic": "anthropic_api_key",
+    "stability": "stability_api_key",
+}
+
 
 class ConfigError(Exception):
     """Bad environment configuration. The message names env vars, never their values."""
@@ -50,11 +60,17 @@ class Settings(BaseSettings):
     s3_endpoint_url: str | None = None
     s3_region: str = "us-east-1"
     openai_api_key: SecretStr | None = Field(None, validate_default=True)
-    text_provider: Literal["openai"] = "openai"
-    text_model: str = "gpt-6-luna"
-    text_fallback_provider: Literal["openai"] | None = None
+    # Each one's key also lets workspaces choose it (FR-E7).
+    anthropic_api_key: SecretStr | None = None
+    stability_api_key: SecretStr | None = None
+    text_provider: TextProviderName = "openai"
+    text_model: str = Field("gpt-6-luna", validate_default=True)
+    text_fallback_provider: TextProviderName | None = None
     text_fallback_model: str | None = Field(None, validate_default=True)
-    image_model: str = "gpt-image-2.6-flare"
+    image_provider: ImageProviderName = "openai"
+    image_model: str = Field(IMAGE_MODEL_DEFAULT, validate_default=True)
+    image_fallback_provider: ImageProviderName | None = None
+    image_fallback_model: str | None = Field(None, validate_default=True)
     # Open-Meteo's commercial plan (FR-D6); without it a real calendar has no weather.
     weather_api_key: SecretStr | None = None
     sentry_dsn: SecretStr | None = None
@@ -126,10 +142,14 @@ class Settings(BaseSettings):
             raise ValueError("must be 32 bytes, base64-encoded")
         return value
 
-    @field_validator("aggregator_api_key")
+    @field_validator("aggregator_api_key", "anthropic_api_key", "stability_api_key")
     @classmethod
     def _header_safe(cls, value: SecretStr | None) -> SecretStr | None:
-        if value is not None and not HEADER_TOKEN_RE.fullmatch(value.get_secret_value()):
+        if (
+            value
+            and value.get_secret_value()
+            and not HEADER_TOKEN_RE.fullmatch(value.get_secret_value())
+        ):
             raise ValueError("must be printable ASCII with no spaces or line breaks")
         return value
 
@@ -213,25 +233,47 @@ class Settings(BaseSettings):
             raise ValueError("is not priced for TEXT_PROVIDER in app/providers/pricing.py")
         return value
 
-    @field_validator("text_fallback_model")
+    @field_validator("text_fallback_model", "image_fallback_model")
     @classmethod
     def _fallback_model(cls, value: str | None, info: ValidationInfo) -> str | None:
-        if "text_fallback_provider" not in info.data:
+        kind = str(info.field_name).removesuffix("_fallback_model")
+        name = f"{kind.upper()}_FALLBACK_PROVIDER"
+        if name.lower() not in info.data:
             return value
-        provider = info.data["text_fallback_provider"]
+        provider = info.data[name.lower()]
         if provider is None and value is not None:
-            raise ValueError("needs TEXT_FALLBACK_PROVIDER")
+            raise ValueError(f"needs {name}")
         if provider is not None and value is None:
-            raise ValueError("is required when TEXT_FALLBACK_PROVIDER is set")
-        if provider is not None and (provider, value) not in PRICES:
-            raise ValueError("is not priced for TEXT_FALLBACK_PROVIDER in app/providers/pricing.py")
+            raise ValueError(f"is required when {name} is set")
+        if provider is not None and (provider, value) not in (
+            PRICES if kind == "text" else IMAGE_PRICES
+        ):
+            raise ValueError(f"is not priced for {name} in app/providers/pricing.py")
         return value
 
     @field_validator("image_model")
     @classmethod
-    def _priced_image_model(cls, value: str) -> str:
-        if ("openai", value) not in IMAGE_PRICES:
-            raise ValueError("is not in IMAGE_PRICES in app/providers/pricing.py")
+    def _priced_image_model(cls, value: str, info: ValidationInfo) -> str:
+        if "image_provider" in info.data and (
+            (info.data["image_provider"], value) not in IMAGE_PRICES
+        ):
+            raise ValueError("is not priced for IMAGE_PROVIDER in app/providers/pricing.py")
+        return value
+
+    @field_validator(
+        "text_provider", "text_fallback_provider", "image_provider", "image_fallback_provider"
+    )
+    @classmethod
+    def _provider_has_key(cls, value: str | None, info: ValidationInfo) -> str | None:
+        # A missing OPENAI_API_KEY is reported on its own line; so is a malformed key.
+        key = PROVIDER_KEYS.get(value or "openai", "")
+        if (
+            info.data.get("providers") == "real"
+            and value not in (None, "openai")
+            and key in info.data
+            and info.data[key] is None
+        ):
+            raise ValueError(f"needs {key.upper()}")
         return value
 
     @field_validator("otel_exporter_otlp_endpoint")
@@ -249,7 +291,7 @@ class Settings(BaseSettings):
             raise ValueError("must be an http(s) URL without credentials or a query")
         return value
 
-    @field_validator("weather_api_key")
+    @field_validator("weather_api_key", "anthropic_api_key", "stability_api_key")
     @classmethod
     def _empty_is_off(cls, value: SecretStr | None) -> SecretStr | None:
         return value if value and value.get_secret_value() else None

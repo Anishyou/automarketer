@@ -54,6 +54,10 @@ class Workspace(Base):
             "ai_images IN (" + ", ".join(f"'{v}'" for v in get_args(AiImages)) + ")",
             name="ai_images_valid",
         ),
+        CheckConstraint("num_nulls(text_provider, text_model) IN (0, 2)", name="text_route_whole"),
+        CheckConstraint(
+            "num_nulls(image_provider, image_model) IN (0, 2)", name="image_route_whole"
+        ),
     )
 
     name: Mapped[str] = mapped_column(Text)
@@ -66,6 +70,11 @@ class Workspace(Base):
     timezone: Mapped[str | None] = mapped_column(String(64))
     # FR-L4: words no post may use; the gate blocks a post that does (FR-E5).
     banned_words: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # FR-E7: its own route for text and for images, each with its model; NULL: the instance's.
+    text_provider: Mapped[str | None] = mapped_column(String(32))
+    text_model: Mapped[str | None] = mapped_column(String(64))
+    image_provider: Mapped[str | None] = mapped_column(String(32))
+    image_model: Mapped[str | None] = mapped_column(String(64))
     # FR-L5: set while its deletion is planned: nothing runs, only the owner gets in, to read,
     # export or cancel; after this time it is deleted for good.
     delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
