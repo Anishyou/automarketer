@@ -11,7 +11,7 @@ from pydantic import BaseModel, ValidationError
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 LIMITS = {"instagram": 2200, "facebook": 63206, "gbp": 1500, "linkedin": 3000}
-TAGS = {"instagram": (5, 15), "facebook": (5, 15), "gbp": (0, 0), "linkedin": (5, 15)}
+TAGS = {"instagram": (3, 5), "facebook": (5, 15), "gbp": (0, 0), "linkedin": (5, 15)}
 
 
 def pg() -> Any:
@@ -348,3 +348,13 @@ class TestFR_E4:
         ):
             assert needle in overlay, needle
         assert "hook_on_image" in entry("- Posts (FR-E1")
+
+
+def test_fr_e1_a_long_profile_list_leaves_room_for_the_posts_own_hashtags() -> None:
+    merge = pg().merge_hashtags
+    brand = ["#one", "not a tag", "two", "three", "four", "five", "six"]
+    assert merge("instagram", brand, ["offer", "Niche", "broad"]) == [
+        "one", "two", "offer", "Niche", "broad",
+    ]  # fmt: skip
+    assert merge("instagram", brand, ["ONE", "niche"]) == ["one", "two", "niche", "three", "four"]
+    assert merge("gbp", brand, []) == []

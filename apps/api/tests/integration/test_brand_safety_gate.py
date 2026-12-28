@@ -158,8 +158,10 @@ class TestFR_E5:
         flags = await run(committed, "Better than Sushi Co", competitors=["Sushi Co"])
         assert "warn:competitor_name" in keys(flags)
         twenty = [f"#t{i}" for i in range(20)]
-        assert "warn:hashtag_count" in keys(await run(committed, "Lunch", hashtags=twenty))
-        assert "warn:hashtag_count" not in keys(await run(committed, "Lunch", hashtags=twenty[:15]))
+        for platform, most in (("instagram", 5), ("facebook", 15)):
+            for n, warned in ((most, False), (most + 1, True)):
+                flags = await run(committed, "Lunch", platform=platform, hashtags=twenty[:n])
+                assert ("warn:hashtag_count" in keys(flags)) is warned
 
     async def test_fr_e5_7_unsupported_claim(self, committed: Committed) -> None:
         script = [

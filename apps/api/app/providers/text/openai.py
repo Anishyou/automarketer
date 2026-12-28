@@ -18,6 +18,7 @@ class OpenAITextProvider(TextProvider):
         try:
             response = await self.client.chat.completions.create(
                 model=model,
+                reasoning_effort="low",  # the default (medium) can outlast the client's timeout
                 messages=[
                     {"role": "system", "content": system},
                     {"role": "user", "content": prompt},

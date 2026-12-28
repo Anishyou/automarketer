@@ -4,17 +4,15 @@ from decimal import Decimal
 
 # (provider, model) -> USD per 1M input tokens, per 1M output tokens (OpenAI list prices).
 PRICES: dict[tuple[str, str], tuple[Decimal, Decimal]] = {
-    ("openai", "gpt-4o-mini"): (Decimal("0.15"), Decimal("0.60")),
-    ("openai", "gpt-4o"): (Decimal("2.50"), Decimal("10.00")),
-    ("openai", "gpt-4.1-mini"): (Decimal("0.40"), Decimal("1.60")),
-    ("openai", "gpt-4.1"): (Decimal("2.00"), Decimal("8.00")),
+    ("openai", "gpt-6-luna"): (Decimal("0.10"), Decimal("0.50")),
+    ("openai", "gpt-6.1-terra"): (Decimal("1.00"), Decimal("5.00")),
     ("fake", "fake"): (Decimal("0"), Decimal("0")),
 }
 
 # Image models apart, so an image model never passes as a text model: USD per 1M input text
 # tokens, per 1M output image tokens.
 IMAGE_PRICES: dict[tuple[str, str], tuple[Decimal, Decimal]] = {
-    ("openai", "gpt-image-1"): (Decimal("5.00"), Decimal("40.00")),
+    ("openai", "gpt-image-2.6-flare"): (Decimal("5.00"), Decimal("30.00")),
     ("fake", "fake"): (Decimal("0"), Decimal("0")),
 }
 

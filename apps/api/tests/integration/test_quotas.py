@@ -439,7 +439,7 @@ def text_registry(
         engine,
         text_providers=providers,
         default=mod.Route("fake", "fake"),
-        fallback=mod.Route("openai", "gpt-4o-mini") if fallback else None,
+        fallback=mod.Route("openai", "gpt-6-luna") if fallback else None,
         requests_per_day=per_day,
     )
     return registry, seen["primary"], seen["fallback"]

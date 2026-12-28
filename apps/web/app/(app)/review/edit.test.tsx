@@ -456,14 +456,14 @@ describe("FR-G2 edit panel and asset swap", () => {
     await waitFor(() => expect(count(PATCH)).toBe(1), SLOW);
   });
 
-  test("ac15_more_than_15_hashtags_are_refused", async () => {
+  test("ac15_more_than_5_hashtags_are_refused_on_instagram", async () => {
     withQueue([E1]);
     await mount();
     await ready();
     await openEdit();
-    type(field("Hashtags"), Array.from({ length: 16 }, (_, i) => `#tag${i}`).join(" "));
+    type(field("Hashtags"), Array.from({ length: 6 }, (_, i) => `#tag${i}`).join(" "));
     save();
-    await refused("Use up to 15 hashtags.");
+    await refused("Use up to 5 hashtags.");
     expect(document.activeElement).toBe(field("Hashtags"));
   });
 

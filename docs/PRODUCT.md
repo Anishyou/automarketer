@@ -331,9 +331,9 @@ Format: **FR-<Epic><n>** — requirement. *Acceptance:* how an agent proves it.
 ### Epic E — Post generation
 - **FR-E1** `generate_post(slot)` job produces a `Post` with one `PostVariant` per platform:
   primary text (platform length limits enforced: IG 2 200, FB 63 206, LinkedIn 3 000, X 280),
-  hook first line, CTA aligned with objective, 5–15 hashtags (platform-aware, mixes brand/niche/
-  broad), alt text, first-comment text (IG), link (where the platform supports it), and
-  language per strategy. Prompting uses BrandProfile + pillar + idea + vertical guide + recent
+  hook first line, CTA aligned with objective, hashtags (3–5 on Instagram, 5–15 on Facebook and
+  LinkedIn, none on Google Business Profile; mixes brand/niche/broad), alt text,
+  first-comment text (IG), link (where the platform supports it), and language per strategy. Prompting uses BrandProfile + pillar + idea + vertical guide + recent
   learnings (FR-I5). (D4)
 - **FR-E2** Visual plan per variant: choose between (a) an existing brand asset (preferred when the
   pillar is "real product/venue"), (b) a generated image, (c) a carousel of 3–5, (d) a video

@@ -172,7 +172,7 @@ class TestFR_E3:
             assert set(registry.image_providers) == {"openai"}
             provider = registry.image_providers["openai"]
             assert isinstance(provider, imod("openai").OpenAIImageProvider)
-            assert registry.image_route == mod.Route("openai", "gpt-image-1")
+            assert registry.image_route == mod.Route("openai", "gpt-image-2.6-flare")
             image_clients = [
                 v for v in vars(provider).values() if isinstance(v, openai.AsyncOpenAI)
             ]

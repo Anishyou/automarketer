@@ -59,7 +59,7 @@ def make_registry(
     secondary: Any = None,
     fallback: bool = False,
 ) -> Any:
-    """Primary fake is fake/fake. With `fallback`, a second fake is openai/gpt-4o-mini."""
+    """Primary fake is fake/fake. With `fallback`, a second fake is openai/gpt-6-luna."""
     mod = registry_mod()
     providers = {"fake": primary}
     if secondary is not None:
@@ -68,7 +68,7 @@ def make_registry(
         engine,
         text_providers=providers,
         default=mod.Route("fake", "fake"),
-        fallback=mod.Route("openai", "gpt-4o-mini") if fallback else None,
+        fallback=mod.Route("openai", "gpt-6-luna") if fallback else None,
     )
 
 
@@ -190,14 +190,14 @@ class TestFR_L2:
             system="s",
             prompt="x" * 4000,
             provider="openai",
-            model="gpt-4o-mini",
+            model="gpt-6-luna",
         )
         assert result.name == "Nori"
         (row,) = await usage_rows(committed.engine, committed.workspace_id)
-        assert (row["provider"], row["model"]) == ("openai", "gpt-4o-mini")
+        assert (row["provider"], row["model"]) == ("openai", "gpt-6-luna")
         assert row["input_tokens"] == (1 + 4000) // 4
         assert row["cost_usd"] == pricing().cost_usd(
-            "openai", "gpt-4o-mini", row["input_tokens"], row["output_tokens"]
+            "openai", "gpt-6-luna", row["input_tokens"], row["output_tokens"]
         )
         assert row["cost_usd"] > Decimal(0)
 
@@ -221,7 +221,7 @@ class TestFR_L2:
                 "id": "c1",
                 "object": "chat.completion",
                 "created": 0,
-                "model": "gpt-4o-mini",
+                "model": "gpt-6-luna",
                 "choices": [
                     {
                         "index": 0,
@@ -243,7 +243,7 @@ class TestFR_L2:
         registry = mod.ProviderRegistry(
             committed.engine,
             text_providers={"openai": provider},
-            default=mod.Route("openai", "gpt-4o-mini"),
+            default=mod.Route("openai", "gpt-6-luna"),
         )
         job_id = await add_job(committed.engine, committed.workspace_id)
 
@@ -252,12 +252,12 @@ class TestFR_L2:
         out = capsys.readouterr().out
         (line,) = events(out, "provider_call")
         assert line["provider"] == "openai"
-        assert line["model"] == "gpt-4o-mini"
+        assert line["model"] == "gpt-6-luna"
         assert str(committed.workspace_id) in str(line["workspace_id"])
         assert str(job_id) in str(line["job_id"])
         assert line["input_tokens"] == 12
         assert line["output_tokens"] == 5
-        assert Decimal(str(line["cost_usd"])) == pricing().cost_usd("openai", "gpt-4o-mini", 12, 5)
+        assert Decimal(str(line["cost_usd"])) == pricing().cost_usd("openai", "gpt-6-luna", 12, 5)
         assert line["duration_ms"] >= 0
         assert "error" in line
         assert line["error"] is None
@@ -280,7 +280,7 @@ class TestFR_L2:
         registry = mod.ProviderRegistry(
             committed.engine,
             text_providers={"openai": provider},
-            default=mod.Route("openai", "gpt-4o-mini"),
+            default=mod.Route("openai", "gpt-6-luna"),
         )
 
         with pytest.raises(app_error_cls()):
@@ -332,7 +332,7 @@ class TestFR_E7:
                 settings(
                     _env_file=None,
                     text_fallback_provider="openai",
-                    text_fallback_model="gpt-4.1-mini",
+                    text_fallback_model="gpt-6.1-terra",
                 ),
                 engine,
             )
@@ -356,7 +356,7 @@ class TestFR_E7:
             registry = mod.build_registry(
                 real_settings(
                     text_fallback_provider="openai",
-                    text_fallback_model="gpt-4.1-mini",
+                    text_fallback_model="gpt-6.1-terra",
                 ),
                 engine,
             )
@@ -364,8 +364,8 @@ class TestFR_E7:
             provider = registry.text_providers["openai"]
             oai_mod = importlib.import_module("app.providers.text.openai")
             assert isinstance(provider, oai_mod.OpenAITextProvider)
-            assert registry.default == mod.Route("openai", "gpt-4o-mini")
-            assert registry.fallback == mod.Route("openai", "gpt-4.1-mini")
+            assert registry.default == mod.Route("openai", "gpt-6-luna")
+            assert registry.fallback == mod.Route("openai", "gpt-6.1-terra")
             clients = [v for v in vars(provider).values() if isinstance(v, openai.AsyncOpenAI)]
             assert len(clients) == 1
             assert clients[0].max_retries == 2
@@ -434,17 +434,17 @@ class TestNFR_R4:
             (r["provider"], r["model"]): r
             for r in await usage_rows(committed.engine, committed.workspace_id)
         }
-        assert set(rows) == {("fake", "fake"), ("openai", "gpt-4o-mini")}
+        assert set(rows) == {("fake", "fake"), ("openai", "gpt-6-luna")}
         failed = rows[("fake", "fake")]
         assert failed["error"] == "http_503"
         assert (failed["input_tokens"], failed["output_tokens"]) == (0, 0)
         assert failed["cost_usd"] == 0
-        assert rows[("openai", "gpt-4o-mini")]["error"] is None
+        assert rows[("openai", "gpt-6-luna")]["error"] is None
         (warning,) = events(capsys.readouterr().out, "provider_fallback")
         assert warning["from_provider"] == "fake"
         assert warning["from_model"] == "fake"
         assert warning["to_provider"] == "openai"
-        assert warning["to_model"] == "gpt-4o-mini"
+        assert warning["to_model"] == "gpt-6-luna"
         assert warning["error"] == "http_503"
 
     async def test_nfr_r4_14_retryable_error_without_a_fallback_is_502(

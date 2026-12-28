@@ -76,7 +76,7 @@ class PlatformRule:
 
 
 PLATFORM_RULES: dict[Platform, PlatformRule] = {
-    "instagram": PlatformRule(2200, 5, 15, link=False, first_comment=True, aspect="4:5"),
+    "instagram": PlatformRule(2200, 3, 5, link=False, first_comment=True, aspect="4:5"),
     "facebook": PlatformRule(63206, 5, 15, link=True, first_comment=False, aspect="1:1"),
     "gbp": PlatformRule(1500, 0, 0, link=True, first_comment=False, aspect="1:1"),
     "linkedin": PlatformRule(3000, 5, 15, link=True, first_comment=False, aspect="1:1"),
@@ -196,14 +196,18 @@ def compose(platform: Platform, text: str, hashtags: list[str]) -> str:
 
 def merge_hashtags(platform: Platform, profile_tags: list[str], llm_tags: list[str]) -> list[str]:
     """The profile's valid hashtags first, then the LLM's, once each by casefold, up to the
-    platform's maximum."""
+    platform's maximum. A long profile list leaves the LLM's tags the platform's minimum, so the
+    posts don't all carry the same ones."""
+    rule = PLATFORM_RULES[platform]
+    own = [t for t in (t.removeprefix("#") for t in profile_tags) if re.fullmatch(HASHTAG, t)]
+    keep = rule.max_tags - rule.min_tags
     seen: set[str] = set()
     out: list[str] = []
-    for tag in [*(t.removeprefix("#") for t in profile_tags), *llm_tags]:
+    for tag in [*own[:keep], *llm_tags, *own[keep:]]:
         if re.fullmatch(HASHTAG, tag) and tag.casefold() not in seen:
             seen.add(tag.casefold())
             out.append(tag)
-    return out[: PLATFORM_RULES[platform].max_tags]
+    return out[: rule.max_tags]
 
 
 def plan_visual(

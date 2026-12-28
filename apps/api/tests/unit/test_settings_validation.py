@@ -29,6 +29,7 @@ ENV_VARS = (
     "TEXT_MODEL",
     "TEXT_FALLBACK_PROVIDER",
     "TEXT_FALLBACK_MODEL",
+    "IMAGE_MODEL",
     "PUBLIC_WEB_URL",
     "EMAIL_FROM",
     "SMTP_HOST",
@@ -137,9 +138,12 @@ class TestFR_L1_Providers:
         [
             ({"PROVIDERS": "real"}, "OPENAI_API_KEY"),
             ({"TEXT_MODEL": "gpt-nope"}, "TEXT_MODEL"),
+            ({"TEXT_MODEL": "gpt-4o-mini"}, "TEXT_MODEL"),  # retired
+            ({"IMAGE_MODEL": "gpt-image-1"}, "IMAGE_MODEL"),  # retired
+            ({"IMAGE_MODEL": "gpt-6-luna"}, "IMAGE_MODEL"),  # a text model
             ({"TEXT_PROVIDER": "anthropic"}, "TEXT_PROVIDER"),
             ({"TEXT_FALLBACK_PROVIDER": "openai"}, "TEXT_FALLBACK_MODEL"),
-            ({"TEXT_FALLBACK_MODEL": "gpt-4o"}, "TEXT_FALLBACK_MODEL"),
+            ({"TEXT_FALLBACK_MODEL": "gpt-6.1-terra"}, "TEXT_FALLBACK_MODEL"),
         ],
     )
     def test_fr_l1_16_bad_provider_env_is_named_without_leaking_the_secret(
@@ -157,11 +161,12 @@ class TestFR_L1_Providers:
         assert any(line.strip().startswith(f"{named}:") for line in message.splitlines())
         assert SECRET not in message
 
+    @pytest.mark.parametrize("model", ["gpt-nope", "gpt-4.1-mini"])
     def test_fr_l1_16_unpriced_fallback_model_is_named(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, model: str
     ) -> None:
         monkeypatch.setenv("TEXT_FALLBACK_PROVIDER", "openai")
-        monkeypatch.setenv("TEXT_FALLBACK_MODEL", "gpt-nope")
+        monkeypatch.setenv("TEXT_FALLBACK_MODEL", model)
         with pytest.raises(config_error()) as exc:
             get_settings()
         assert "TEXT_FALLBACK_MODEL" in str(exc.value)
@@ -177,7 +182,8 @@ class TestFR_L1_Providers:
         assert s.openai_api_key is not None
         assert s.openai_api_key.get_secret_value() == SECRET
         assert s.text_provider == "openai"
-        assert s.text_model == "gpt-4o-mini"
+        assert s.text_model == "gpt-6-luna"
+        assert s.image_model == "gpt-image-2.6-flare"
         assert s.text_fallback_provider is None
         assert s.text_fallback_model is None
         assert SECRET not in repr(s)

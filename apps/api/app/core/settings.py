@@ -11,7 +11,7 @@ from pydantic import Field, SecretStr, ValidationError, ValidationInfo, field_va
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sentry_sdk.utils import BadDsn, Dsn
 
-from app.providers.pricing import PRICES
+from app.providers.pricing import IMAGE_PRICES, PRICES
 
 # scheme://host[:port] with nothing after it: no path, trailing slash, query or wildcard.
 ORIGIN_RE = re.compile(r"https?://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*(:\d{1,5})?")
@@ -48,9 +48,10 @@ class Settings(BaseSettings):
     s3_region: str = "us-east-1"
     openai_api_key: SecretStr | None = Field(None, validate_default=True)
     text_provider: Literal["openai"] = "openai"
-    text_model: str = "gpt-4o-mini"
+    text_model: str = "gpt-6-luna"
     text_fallback_provider: Literal["openai"] | None = None
     text_fallback_model: str | None = Field(None, validate_default=True)
+    image_model: str = "gpt-image-2.6-flare"
     sentry_dsn: SecretStr | None = None
     metrics_token: SecretStr | None = Field(None, min_length=32)
     # Photo request email (FR-N1); PROVIDERS=fake ignores everything here but PUBLIC_WEB_URL.
@@ -214,6 +215,13 @@ class Settings(BaseSettings):
             raise ValueError("is required when TEXT_FALLBACK_PROVIDER is set")
         if provider is not None and (provider, value) not in PRICES:
             raise ValueError("is not priced for TEXT_FALLBACK_PROVIDER in app/providers/pricing.py")
+        return value
+
+    @field_validator("image_model")
+    @classmethod
+    def _priced_image_model(cls, value: str) -> str:
+        if ("openai", value) not in IMAGE_PRICES:
+            raise ValueError("is not in IMAGE_PRICES in app/providers/pricing.py")
         return value
 
     @field_validator("sentry_dsn")

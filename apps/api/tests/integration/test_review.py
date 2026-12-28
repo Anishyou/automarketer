@@ -735,7 +735,7 @@ class TestFR_G2:
         ("change", "want"),
         [
             ({"text": "x" * 2193, "hashtags": ["#ramen"]}, "caption_too_long"),
-            ({"hashtags": [f"tag{i}" for i in range(16)]}, "too_many_hashtags"),
+            ({"hashtags": [f"tag{i}" for i in range(6)]}, "too_many_hashtags"),
             ({"hashtags": ["Ramen", "ramen"]}, "validation_error"),
             ({"hashtags": ["ramen", "ra​men"]}, "validation_error"),
             ({"hashtags": ["ra​men"]}, "validation_error"),
@@ -781,7 +781,7 @@ class TestFR_G2:
         assert r.status_code == 200, r.text
         assert (await variant(env, post))["first_comment"] is None
         r = await edit(
-            env, post, ig(text="Short.", hashtags=[f"t{i}" for i in range(15)]), version=4
+            env, post, ig(text="Short.", hashtags=[f"t{i}" for i in range(5)]), version=4
         )
         assert r.status_code == 200, r.text
         r = await edit(env, post, ig(first_comment="Line one\nline two\ttab"), version=5)
@@ -1884,7 +1884,7 @@ class TestFR_E4:
         await ready(env)
         await photo(env, rig, source="owner", alt=OLD_ALT)
         post, comp = await gen_post(env, rig)
-        tags = ["one", "two", "three", "four", "five", "six"]
+        tags = ["one", "two", "three", "four", "five"]
         r = await edit(
             env, post, ig(hashtags=tags, first_comment="New comment", alt_text="New alt")
         )
@@ -1898,7 +1898,7 @@ class TestFR_E4:
         await ready(env)
         await photo(env, rig, source="owner", alt=OLD_ALT)
         post, comp = await gen_post(env, rig)
-        tags = ["one", "two", "three", "four", "five", "six"]
+        tags = ["one", "two", "three", "four", "five"]
         r = await edit(env, post, ig(asset_id=str(comp["id"]), hashtags=tags))
         assert r.status_code == 200, r.text
         assert (await variant(env, post))["asset_id"] == comp["id"]
