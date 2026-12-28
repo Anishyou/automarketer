@@ -4,6 +4,7 @@ from app.domain import (  # noqa: F401
     analytics,
     approvals,
     assets,
+    audit,
     brands,
     calendar,
     jobs,

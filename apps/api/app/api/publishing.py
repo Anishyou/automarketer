@@ -116,7 +116,7 @@ async def publish_post_now(
     body: Annotated[PublishNowIn | None, Body()] = None,
 ) -> PublishNowOut:
     confirm = body.confirm_unknown if body is not None else False
-    post = await publish_now.publish_now(db, member.workspace_id, post_id, confirm)
+    post = await publish_now.publish_now(db, member.workspace_id, post_id, confirm, member.user_id)
     return PublishNowOut.model_validate(post, from_attributes=True)
 
 

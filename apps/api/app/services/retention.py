@@ -1,6 +1,7 @@
 """Retention cleanup (NFR-S8): raw crawl pages, finished jobs, soft-deleted assets past their
-restore window and expired rate-limit counters. The worker tick runs it once per UTC day
-(`run_daily`); every batch skips rows another purge holds, so workers can purge side by side."""
+restore window, expired rate-limit counters and year-old audit events. The worker tick runs it once
+per UTC day (`run_daily`); every batch skips rows another purge holds, so workers can purge side by
+side."""
 
 import time
 import uuid
@@ -11,10 +12,12 @@ from datetime import datetime, timedelta
 import structlog
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 
+from app.db.base import Base
 from app.domain.accounts import RateLimit
 from app.domain.assets import Asset
+from app.domain.audit import AuditEvent
 from app.domain.jobs import FINISHED, Job
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
@@ -26,6 +29,7 @@ log = structlog.get_logger()
 
 JOB_RETENTION = timedelta(days=30)
 RATE_LIMIT_RETENTION = timedelta(days=7)
+AUDIT_RETENTION = timedelta(days=365)
 ROW_BATCH = 500
 ASSET_BATCH = 100  # originals per batch: their row locks are held across the storage calls
 DAILY_KEY = "retention:daily"
@@ -59,14 +63,19 @@ async def purge(
     `budget` seconds. An asset whose bytes failed to delete is logged and touched, so it is tried
     once per pass; the pass covers assets last touched before `before` (default: now)."""
     deadline = time.monotonic() + budget
-    counts = dict.fromkeys(("crawl_pages", "jobs", "assets", "rate_limits"), 0)
+    counts = dict.fromkeys(("crawl_pages", "jobs", "assets", "rate_limits", "audit_events"), 0)
     async with AsyncSession(engine) as db:
         counts["crawl_pages"] = await crawl.purge_expired_pages(db)
         await db.commit()
         start = before or (await db.execute(select(func.now()))).scalar_one()
     run = _Pass(storage, start, deadline)
     done = True
-    batches: dict[str, Batch] = {"jobs": _jobs, "assets": _assets, "rate_limits": _rate_limits}
+    batches: dict[str, Batch] = {
+        "jobs": _jobs,
+        "assets": _assets,
+        "rate_limits": _rate_limits,
+        "audit_events": _audit_events,
+    }
     for kind, batch in batches.items():
         short = False
         for _ in range(max_batches):
@@ -115,18 +124,31 @@ async def _jobs(engine: AsyncEngine, run: _Pass) -> tuple[int, bool]:
 
 
 async def _rate_limits(engine: AsyncEngine, run: _Pass) -> tuple[int, bool]:
+    return await _older(engine, RateLimit, RateLimit.window_start, RATE_LIMIT_RETENTION)
+
+
+async def _audit_events(engine: AsyncEngine, run: _Pass) -> tuple[int, bool]:
+    return await _older(engine, AuditEvent, AuditEvent.created_at, AUDIT_RETENTION)
+
+
+async def _older(
+    engine: AsyncEngine,
+    model: type[Base],
+    at: InstrumentedAttribute[datetime],
+    keep: timedelta,
+) -> tuple[int, bool]:
     async with AsyncSession(engine) as db, db.begin():
         ids = (
             await db.scalars(
-                select(RateLimit.id)
-                .where(RateLimit.window_start < func.now() - RATE_LIMIT_RETENTION)
-                .order_by(RateLimit.id)
+                select(model.id)
+                .where(at < func.now() - keep)
+                .order_by(model.id)
                 .limit(ROW_BATCH)
                 .with_for_update(skip_locked=True)
             )
         ).all()
         if ids:
-            await db.execute(delete(RateLimit).where(RateLimit.id.in_(ids)))
+            await db.execute(delete(model).where(model.id.in_(ids)))
     return len(ids), len(ids) < ROW_BATCH
 
 

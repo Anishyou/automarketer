@@ -18,7 +18,7 @@ from app.domain.strategy import PLATFORM_NAMES, Platform
 from app.providers.publishers.aggregator import MESSAGES, UNPUBLISHABLE
 from app.providers.publishers.base import Publisher, PublishError
 from app.providers.registry import _release_slots
-from app.services import social_accounts
+from app.services import audit, social_accounts
 from app.services.publishing import lock_key
 
 log = structlog.get_logger()
@@ -116,6 +116,15 @@ async def _unpublish(
         .values(unpublished_at=func.now())
         .returning(PublishAttempt.unpublished_at)
     )
+    if stamped is not None:
+        audit.record(
+            db,
+            workspace_id,
+            "post.unpublished",
+            user_id,
+            post_id=str(post_id),
+            platform=platform,
+        )
     await db.commit()
     if stamped is None:  # removed meanwhile, or the attempt is gone
         stamped = await db.scalar(

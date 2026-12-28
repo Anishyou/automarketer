@@ -12,6 +12,7 @@ from app.api import (
     api_keys,
     approval_links,
     assets,
+    audit,
     auth,
     brand_profile,
     brands,
@@ -19,6 +20,7 @@ from app.api import (
     health,
     jobs,
     links,
+    members,
     metrics,
     photo_requests,
     posts,
@@ -93,6 +95,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(metrics.router)
     app.include_router(auth.router)
     app.include_router(workspaces.router)
+    app.include_router(members.workspace_router)
+    app.include_router(members.member_router)
+    app.include_router(members.invite_router)
+    app.include_router(members.link_router)
+    app.include_router(audit.router)
     app.include_router(api_keys.workspace_router)
     app.include_router(api_keys.router)
     app.include_router(jobs.router)

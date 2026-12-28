@@ -18,10 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_token
 from app.db.base import Base
-from app.domain.accounts import ApiKey, Membership, Role, User, UserSession, Workspace
+from app.domain.accounts import ApiKey, Invite, Membership, Role, User, UserSession, Workspace
 from app.domain.analytics import MetricSnapshot
 from app.domain.approvals import ApprovalLink
 from app.domain.assets import Asset
+from app.domain.audit import AuditEvent
 from app.domain.brands import Brand, BrandProfileVersion, CrawlPage
 from app.domain.calendar import CalendarSlot
 from app.domain.jobs import Job
@@ -44,6 +45,7 @@ TABLES = [table for table in Base.metadata.sorted_tables if "workspace_id" in ta
 
 # Every place outside the path where a request names an object by id, each with its own test below.
 ID_FIELDS = {
+    ("GET", "/v1/workspaces/{workspace_id}/audit", "cursor"),
     ("GET", "/v1/brands/{brand_id}/assets", "cursor"),
     ("GET", "/v1/brands/{brand_id}/posts", "cursor"),
     ("GET", "/v1/workspaces/{workspace_id}/brands", "cursor"),
@@ -70,7 +72,7 @@ class Tenant:
 
     name: str  # in every free text of its rows, so a leak shows even without an id
     token: str
-    ids: dict[str, uuid.UUID]  # by path parameter
+    ids: dict[str, uuid.UUID]  # by path parameter; audit_event_id is in no path
 
     def path(self, template: str) -> str:
         return template.format(**self.ids)
@@ -86,7 +88,24 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
 
     ws = (await add(Workspace(name=name))).id
     user = (await add(User(email=f"{name}@example.com".lower()))).id
-    await add(Membership(workspace_id=ws, user_id=user, role=Role.owner))
+    membership = (await add(Membership(workspace_id=ws, user_id=user, role=Role.owner))).id
+    invite = (
+        await add(
+            Invite(
+                workspace_id=ws,
+                email=f"{name}@invited.example".lower(),
+                role=Role.viewer,
+                invited_by=user,
+                token_hash=hash_token(f"invite-{name}"),
+                expires_at=at + timedelta(days=7),
+            )
+        )
+    ).id
+    event = (
+        await add(
+            AuditEvent(workspace_id=ws, action="login", actor_id=user, details={"member": name})
+        )
+    ).id
     token = f"session-{name}"
     await add(
         UserSession(user_id=user, token_hash=hash_token(token), expires_at=at + timedelta(days=1))
@@ -243,6 +262,9 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
             "post_id": post,
             "job_id": job,
             "api_key_id": api_key,
+            "membership_id": membership,
+            "invite_id": invite,
+            "audit_event_id": event,
         },
     )
 
@@ -360,6 +382,7 @@ class TestNFR_S5_IdsInRequests:
         [
             ("/v1/brands/{brand_id}/assets", "asset_id"),
             ("/v1/brands/{brand_id}/posts", "post_id"),
+            ("/v1/workspaces/{workspace_id}/audit", "audit_event_id"),
             ("/v1/workspaces/{workspace_id}/brands", "brand_id"),
             ("/v1/workspaces/{workspace_id}/review-queue", "post_id"),
         ],

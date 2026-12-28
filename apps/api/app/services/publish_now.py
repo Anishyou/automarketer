@@ -14,6 +14,7 @@ from app.core.errors import AppError
 from app.domain.posts import Post, PostVariant
 from app.domain.publishing import PublishAttempt
 from app.domain.strategy import Platform
+from app.services import audit
 from app.services.publishing import possibly_live, requeue
 
 log = structlog.get_logger()
@@ -22,7 +23,11 @@ PUBLISHABLE = ("failed", "scheduled")
 
 
 async def publish_now(
-    db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID, confirm_unknown: bool
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    post_id: uuid.UUID,
+    confirm_unknown: bool,
+    user_id: uuid.UUID | None = None,
 ) -> Post:
     post = await db.scalar(
         select(Post)
@@ -72,6 +77,7 @@ async def publish_now(
         post.status = "scheduled"
         post.publish_at = await db.scalar(select(func.now()))
         post.publish_job_id = None
+    audit.record(db, workspace_id, "post.publish_requested", user_id, post_id=str(post_id))
     await db.commit()
     log.info("post_publish_now", post_id=str(post_id), status=post.status, round=post.publish_round)
     return post
