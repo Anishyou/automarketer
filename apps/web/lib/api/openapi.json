@@ -277,6 +277,54 @@
         }
       }
     },
+    "/v1/workspaces/{workspace_id}/usage": {
+      "get": {
+        "summary": "Get Usage",
+        "operationId": "get_usage_v1_workspaces__workspace_id__usage_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces/{workspace_id}/members": {
       "get": {
         "summary": "List Members",
@@ -3871,6 +3919,54 @@
         }
       }
     },
+    "/v1/posts/{post_id}/cost": {
+      "get": {
+        "summary": "Post Cost",
+        "operationId": "post_cost_v1_posts__post_id__cost_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "post_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Post Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostCostOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brands/{brand_id}/analytics/overview": {
       "get": {
         "summary": "Overview",
@@ -5763,6 +5859,35 @@
         "title": "BrandSummaryOut",
         "description": "Profile fields are null until the brand has a saved profile; covers are signed URLs."
       },
+      "BudgetOut": {
+        "properties": {
+          "used_usd": {
+            "type": "number",
+            "title": "Used Usd"
+          },
+          "limit_usd": {
+            "type": "number",
+            "title": "Limit Usd"
+          },
+          "max_usd": {
+            "type": "number",
+            "title": "Max Usd"
+          },
+          "resets_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Resets At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "used_usd",
+          "limit_usd",
+          "max_usd",
+          "resets_at"
+        ],
+        "title": "BudgetOut"
+      },
       "BulkApproveEntryIn": {
         "properties": {
           "post_id": {
@@ -5941,6 +6066,24 @@
           "slots"
         ],
         "title": "CalendarOut"
+      },
+      "CapOut": {
+        "properties": {
+          "used": {
+            "type": "integer",
+            "title": "Used"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "used",
+          "limit"
+        ],
+        "title": "CapOut"
       },
       "CitesOut": {
         "properties": {
@@ -6677,6 +6820,11 @@
             "type": "integer",
             "title": "Link Clicks",
             "description": "Short-link clicks made in the window on any of the brand's posts, a count."
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd",
+            "description": "What the AI providers charged for the posts of posts_published, in USD, whenever it was spent (FR-L6); divide it by posts_published or link_clicks."
           }
         },
         "type": "object",
@@ -6690,7 +6838,8 @@
           "reach",
           "engagements",
           "engagement_rate",
-          "link_clicks"
+          "link_clicks",
+          "cost_usd"
         ],
         "title": "OverviewOut"
       },
@@ -6962,6 +7111,27 @@
           "platforms"
         ],
         "title": "PostClicksOut"
+      },
+      "PostCostOut": {
+        "properties": {
+          "post_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Post Id",
+            "description": "The post's id."
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd",
+            "description": "What the AI providers charged to write, check and rewrite the post, in USD."
+          }
+        },
+        "type": "object",
+        "required": [
+          "post_id",
+          "cost_usd"
+        ],
+        "title": "PostCostOut"
       },
       "PostCountOut": {
         "properties": {
@@ -8617,6 +8787,32 @@
         "type": "array",
         "maxItems": 30
       },
+      "TodayOut": {
+        "properties": {
+          "posts": {
+            "$ref": "#/components/schemas/CapOut"
+          },
+          "renders": {
+            "$ref": "#/components/schemas/CapOut"
+          },
+          "requests": {
+            "$ref": "#/components/schemas/CapOut"
+          },
+          "resets_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Resets At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "posts",
+          "renders",
+          "requests",
+          "resets_at"
+        ],
+        "title": "TodayOut"
+      },
       "Tone": {
         "properties": {
           "words": {
@@ -8681,6 +8877,23 @@
           "unpublished_at"
         ],
         "title": "UnpublishOut"
+      },
+      "UsageOut": {
+        "properties": {
+          "budget": {
+            "$ref": "#/components/schemas/BudgetOut"
+          },
+          "today": {
+            "$ref": "#/components/schemas/TodayOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "budget",
+          "today"
+        ],
+        "title": "UsageOut",
+        "description": "What the workspace used of each limit; months and days are UTC."
       },
       "ValidationError": {
         "properties": {
@@ -9135,6 +9348,22 @@
               }
             ],
             "title": "Auto Write"
+          },
+          "monthly_budget_usd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Budget Usd"
           }
         },
         "additionalProperties": false,
@@ -9164,6 +9393,17 @@
           "auto_write": {
             "type": "boolean",
             "title": "Auto Write"
+          },
+          "monthly_budget_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Budget Usd"
           }
         },
         "type": "object",
@@ -9171,7 +9411,8 @@
           "id",
           "name",
           "ai_images",
-          "auto_write"
+          "auto_write",
+          "monthly_budget_usd"
         ],
         "title": "WorkspaceOut"
       },

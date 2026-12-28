@@ -26,11 +26,11 @@ from tests.integration.test_review import (  # noqa: F401  (env and rig are fixt
 async def spend(
     c: Committed, usd: str, *, slot_id: Any = None, at: str = "now()", ws: Any = None
 ) -> None:
+    columns = "id, workspace_id, slot_id, provider, model, input_tokens, output_tokens, cost_usd"
     await sql(
         c.engine,
-        "INSERT INTO usage_records (id, workspace_id, slot_id, provider, model, input_tokens,"
-        f" output_tokens, cost_usd, duration_ms, created_at) VALUES (:i, :w, :s, 'fake', 'fake',"
-        f" 1, 1, :c, 1, {at})",
+        f"INSERT INTO usage_records ({columns}, duration_ms, created_at)"  # noqa: S608
+        f" VALUES (:i, :w, :s, 'fake', 'fake', 1, 1, :c, 1, {at})",
         i=uuid.uuid4(),
         w=ws or c.workspace_id,
         s=slot_id,

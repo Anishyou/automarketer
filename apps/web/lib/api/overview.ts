@@ -44,13 +44,18 @@ function tile(
   };
 }
 
-// The four minimal tiles (FR-I2); `prev` null when the previous window couldn't be read.
+// The minimal tiles (FR-I2) and what a post and a click cost (FR-L6); `prev` null when the previous window couldn't be read.
 export function overviewTiles(cur: OverviewOut, prev: OverviewOut | null): KpiTile[] {
   const pct = (r: number | null | undefined) => (r === null || r === undefined ? null : r * 100);
+  // Nothing went out, or nobody clicked: there is nothing to divide by.
+  const each = (o: OverviewOut | null, n: "posts_published" | "link_clicks") =>
+    o && o[n] > 0 ? o.cost_usd / o[n] : null;
   return [
     tile("Posts published", cur.posts_published, prev?.posts_published ?? null, "count"),
     tile("Reach", cur.reach, prev?.reach ?? null, "count"),
     tile("Engagement rate", pct(cur.engagement_rate), pct(prev?.engagement_rate), "percent"),
     tile("Link clicks", cur.link_clicks, prev?.link_clicks ?? null, "count"),
+    tile("Cost per post", each(cur, "posts_published"), each(prev, "posts_published"), "money"),
+    tile("Cost per click", each(cur, "link_clicks"), each(prev, "link_clicks"), "money"),
   ];
 }

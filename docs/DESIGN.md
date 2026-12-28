@@ -1329,8 +1329,8 @@ numbers, no data yet (says when numbers arrive), a platform not connected (warni
 Reconnect).
 
 Real app (`/brands/[id]/analytics`): only the period chips (28 days by default), the caption "Last n
-days" and four tiles: Posts published, Reach, Engagement rate and Link clicks, each against the n days
-before. A number the API doesn't have reads "—" (hidden "No data"); "No earlier numbers" when there is
+days" and six tiles: Posts published, Reach, Engagement rate, Link clicks, Cost per post and Cost per
+click (US dollars; "under $0.01" for less than a cent), each against the n days before. A number the API doesn't have reads "—" (hidden "No data"); "No earlier numbers" when there is
 nothing to compare with. Tiles are Skeletons until both periods arrive; on a period change the old
 tiles stay dimmed under `aria-busy`. No trend, What works best, Top posts, platform Select or Export
 CSV yet. The empty state shows when the brand has no published and no exported post and the 28-day
@@ -1364,10 +1364,11 @@ webhooks with Send test) and Export and delete (delete needs the workspace name 
 grace with Cancel deletion).
 
 Real app (`/settings`): title "Settings · AutoMarketer", the h1 "Settings" and the phone's section
-list at every width (bordered, descriptions and chevrons shown) with three sections: Social accounts /
+list at every width (bordered, descriptions and chevrons shown) with four sections: Social accounts /
 "The accounts we post to", linked for the shell's current brand (the switcher's, which keeps the
 brand last opened) or without `?brand=` when there is none, Members / "Who can see this
-workspace, and what they can do", and API keys / "Keys for your own tools"; while the brands load, one Skeleton row
+workspace, and what they can do", API keys / "Keys for your own tools", and Usage / "What you've used,
+and the monthly budget"; while the brands load, one Skeleton row
 in an `aria-busy` block. The other sections come with V1-23.
 
 Real app (`/settings/social-accounts?brand={id}`): one brand from `?brand=` with its name and mark,
@@ -1380,6 +1381,12 @@ check with our publishing partner" says why (a warning `TryAgainBanner` when it 
 focuses the h1 once the sync works and mounts again on a repeat failure). While a connect
 runs, the pressed button loads and the others are disabled; a viewer sees them disabled inside
 `DisabledReason` "Ask an owner, admin or editor to connect accounts".
+
+Real app (`/settings/usage`): the prototype's meters in two lists, "Usage this month" (Spend against the
+monthly budget) and "Usage today" (Posts written, Videos made, AI requests), each with its own Banner near
+or at a limit saying when it starts again; no plan and no "Ask for a higher limit". Owners and admins get a
+bordered form, "Monthly budget in US dollars" with Save budget, checked from $1 to the instance's cap.
+The post page's facts end with "Cost to make".
 
 Real app (`/settings/api-keys`): the prototype's screen for the workspace of the shell's current brand
 (else the first), times in the browser's zone and the creator's email instead of a name. Someone in

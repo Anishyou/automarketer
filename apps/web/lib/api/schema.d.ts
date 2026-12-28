@@ -141,6 +141,23 @@ export interface paths {
         patch: operations["update_workspace_v1_workspaces__workspace_id__patch"];
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Usage */
+        get: operations["get_usage_v1_workspaces__workspace_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/members": {
         parameters: {
             query?: never;
@@ -1088,6 +1105,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/posts/{post_id}/cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Post Cost */
+        get: operations["post_cost_v1_posts__post_id__cost_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/analytics/overview": {
         parameters: {
             query?: never;
@@ -1688,6 +1722,20 @@ export interface components {
             /** Covers */
             covers: string[];
         };
+        /** BudgetOut */
+        BudgetOut: {
+            /** Used Usd */
+            used_usd: number;
+            /** Limit Usd */
+            limit_usd: number;
+            /** Max Usd */
+            max_usd: number;
+            /**
+             * Resets At
+             * Format: date-time
+             */
+            resets_at: string;
+        };
         /** BulkApproveEntryIn */
         BulkApproveEntryIn: {
             /**
@@ -1751,6 +1799,13 @@ export interface components {
             default_weeks: number;
             /** Slots */
             slots: components["schemas"]["SlotOut"][];
+        };
+        /** CapOut */
+        CapOut: {
+            /** Used */
+            used: number;
+            /** Limit */
+            limit: number;
         };
         /** CitesOut */
         CitesOut: {
@@ -2090,6 +2145,11 @@ export interface components {
              * @description Short-link clicks made in the window on any of the brand's posts, a count.
              */
             link_clicks: number;
+            /**
+             * Cost Usd
+             * @description What the AI providers charged for the posts of posts_published, in USD, whenever it was spent (FR-L6); divide it by posts_published or link_clicks.
+             */
+            cost_usd: number;
         };
         /**
          * PhotoRequestCreatedOut
@@ -2208,6 +2268,20 @@ export interface components {
             total: number;
             /** Platforms */
             platforms: components["schemas"]["PlatformLinksOut"][];
+        };
+        /** PostCostOut */
+        PostCostOut: {
+            /**
+             * Post Id
+             * Format: uuid
+             * @description The post's id.
+             */
+            post_id: string;
+            /**
+             * Cost Usd
+             * @description What the AI providers charged to write, check and rewrite the post, in USD.
+             */
+            cost_usd: number;
         };
         /** PostCountOut */
         PostCountOut: {
@@ -2759,6 +2833,17 @@ export interface components {
             country: string | null;
         };
         Strs: string[];
+        /** TodayOut */
+        TodayOut: {
+            posts: components["schemas"]["CapOut"];
+            renders: components["schemas"]["CapOut"];
+            requests: components["schemas"]["CapOut"];
+            /**
+             * Resets At
+             * Format: date-time
+             */
+            resets_at: string;
+        };
         /** Tone */
         Tone: {
             words: components["schemas"]["Strs"];
@@ -2785,6 +2870,14 @@ export interface components {
              * Format: date-time
              */
             unpublished_at: string;
+        };
+        /**
+         * UsageOut
+         * @description What the workspace used of each limit; months and days are UTC.
+         */
+        UsageOut: {
+            budget: components["schemas"]["BudgetOut"];
+            today: components["schemas"]["TodayOut"];
         };
         /** ValidationError */
         ValidationError: {
@@ -2935,6 +3028,8 @@ export interface components {
             ai_images?: ("allowed" | "fallback_only" | "never") | null;
             /** Auto Write */
             auto_write?: boolean | null;
+            /** Monthly Budget Usd */
+            monthly_budget_usd?: number | string | null;
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -2952,6 +3047,8 @@ export interface components {
             ai_images: "allowed" | "fallback_only" | "never";
             /** Auto Write */
             auto_write: boolean;
+            /** Monthly Budget Usd */
+            monthly_budget_usd: number | null;
         };
         /** WritePostsOut */
         WritePostsOut: {
@@ -3193,6 +3290,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkspaceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_usage_v1_workspaces__workspace_id__usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageOut"];
                 };
             };
             /** @description Validation Error */
@@ -5379,6 +5507,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PostMetricsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_cost_v1_posts__post_id__cost_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostCostOut"];
                 };
             };
             /** @description Validation Error */

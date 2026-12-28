@@ -60,7 +60,8 @@ required with `PROVIDERS=real` and format-checked whenever set. `fake` publishes
 `STORAGE_BACKEND=local` the aggregator fetches media from signed URLs, so `STORAGE_SIGNING_KEY` is required and
 `PUBLIC_API_URL` must be a public https origin (not `localhost`, `127.0.0.1` or `[::1]`).
 Daily caps per workspace per UTC day (FR-L3), each 1 to 100000: `CAP_POSTS_PER_DAY` (default 50),
-`CAP_RENDERS_PER_DAY` (20), `CAP_REQUESTS_PER_DAY` (1000).
+`CAP_RENDERS_PER_DAY` (20), `CAP_REQUESTS_PER_DAY` (1000). Monthly budget per workspace: `CAP_BUDGET_USD_PER_MONTH`
+(default 50); a workspace's own `monthly_budget_usd` only lowers it.
 
 How a human runs it (design sign-off): `docker compose up web` → http://localhost:5111/prototype
 (hot reload from the worktree; no API needed).
@@ -215,10 +216,12 @@ make build       # docker build api + next build
   lists and syncs on every arrival; its Connect opens a new window, calls connect and points the window at the partner,
   and each return to the tab sends one sync until that account is connected; `apps/web/app/(app)/settings/` — the `/settings` index (`settings-index.tsx`: `SectionList` from
   `components/settings/section.tsx` with Social accounts for the shell's brand, `useShellBrand()` from
-  `components/shell/app-shell.tsx`, Members and API keys)
+  `components/shell/app-shell.tsx`, Members, API keys and Usage)
 - `apps/web/app/(app)/settings/api-keys/` — API keys for the workspace of the shell's brand (`ApiKeysSettings` in
   `components/settings/api-keys-settings.tsx`; the prototype passes fixtures); `apps/web/lib/api/api-keys.ts` —
   `apiKeysQuery`
+- `apps/web/app/(app)/settings/usage/` — usage and the monthly budget (`UsageSettings` in
+  `components/settings/usage-settings.tsx`, `usageQuery` in `lib/api/usage.ts`)
 - `apps/web/app/(app)/settings/members/` — members and invites (`MembersSettings` in
   `components/settings/members-settings.tsx`, `membersQuery` in `lib/api/members.ts`);
   `apps/web/app/(public)/invite/[token]/` — the public invite page (`AuthScreen` with `invite` and `onDecline`)
@@ -252,7 +255,7 @@ make build       # docker build api + next build
   written at most once a minute), `apps/api/app/api/api_keys.py` (`GET/POST /v1/workspaces/{workspace_id}/api-keys`,
   `DELETE /v1/api-keys/{api_key_id}`)
 - Members and invites (FR-A3/A5): `Invite` in `app/domain/accounts.py` (`invites`, one open per (workspace, email), the
-  SHA-256 of its token only; the row is deleted on accept, decline, cancel or a new invite), `apps/api/app/services/invites.py` and `members.py` (the owner's row is fixed: 409 `owner_fixed`; removing a member revokes their keys),
+  SHA-256 of its token only; the row is deleted on accept, decline, cancel or a new invite), `apps/api/app/services/invites.py` and `members.py` (the owner's row is fixed: 409 `owner_fixed`; removing a member revokes their keys and cancels the invites they sent),
   router `apps/api/app/api/members.py` (`GET /v1/workspaces/{workspace_id}/members`, `POST …/invites`, `PATCH`/`DELETE
   /v1/memberships/{membership_id}` and `/v1/invites/{invite_id}`, and the public `/v1/invite-links/{token}`,
   `…/accept`, `…/decline`; no API keys)
@@ -315,6 +318,11 @@ make build       # docker build api + next build
 - `apps/api/app/services/quotas.py` — daily caps (`charge`, `Kind`, `QUOTA_EXCEEDED`: 429 `quota_exceeded`) on
   `rate_limit.take_daily`/`daily_count` (keys `quota:{kind}:{workspace_id}` in `rate_limits`, UTC day); charged in
   `post_generation.draft` (posts) and in the registry before each text or image call (requests)
+  Monthly budget: `check_budget` (the sum of the month's `usage_records`, before each text or image call, in
+  `ProviderRegistry._admit`) and `usage` (`GET /v1/workspaces/{workspace_id}/usage`)
+- Cost per post (FR-L6): work done for one post runs inside `registry.serving(slot_id)`, which puts the calendar slot on
+  each `UsageRecord`; a new job that calls a provider for a post must do the same. `analytics.post_cost`
+  (`GET /v1/posts/{post_id}/cost`) and the overview's `cost_usd`; `apps/web/lib/money.ts` — `usd`
 - `apps/api/app/services/retention.py` — NFR-S8 cleanup: `purge` (crawl pages, finished jobs and soft-deleted assets
   after 30 d, rate limits after 7 d; `SKIP LOCKED` batches within `TICK_BUDGET` seconds; an asset whose bytes fail
   waits for the next day's pass) and `run_daily` (once per UTC day, marker
