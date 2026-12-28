@@ -12,11 +12,12 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_token
-from app.domain.accounts import ApiKey, Membership, Role
+from app.domain.accounts import ApiKey, Membership, Role, Workspace
 from app.main import app
 from app.services import api_keys, rate_limit
 from tests.api.test_route_protection import MUTATING, PUBLIC, SESSION_ONLY, operations
 from tests.helpers import SignIn, as_
+from tests.integration.test_permissions import SCOPED, WRITES, fill, id_of, row_of, target_of
 
 KEY_ROUTES = {
     ("GET", "/v1/workspaces/{workspace_id}/api-keys"),
@@ -154,19 +155,33 @@ class TestFR_A4:
         gone = await keys.client.get(keys.workspace, headers=headers)
         assert code(gone) == (404, "workspace_not_found")
 
-    async def test_fr_a4_a_viewer_key_gets_403_on_every_write(self, keys: Keys) -> None:
+    @pytest.mark.parametrize(("method", "path"), WRITES)
+    async def test_fr_a4_a_viewer_key_gets_403_on_every_write(
+        self, method: str, path: str, keys: Keys, db_session: AsyncSession, workspace: Any
+    ) -> None:
         headers = bearer((await keys.create("viewer"))["key"])
-        workspace_id = keys.workspace.rsplit("/", 1)[1]
-        writes = [
-            (method, path)
-            for method, path in set(operations(app)) - PUBLIC - SESSION_ONLY
-            if method in MUTATING and "{workspace_id}" in path
-        ]
-        assert writes
-        for method, path in writes:
-            url = path.format(workspace_id=workspace_id)
-            response = await keys.client.request(method, url, json={}, headers=headers)
-            assert code(response) == (403, "forbidden"), (method, path)
+        ids, table = await target_of(db_session, workspace, path)
+        before = await row_of(db_session, table, id_of(ids, table))
+        response = await keys.client.request(method, fill(path, ids), json={}, headers=headers)
+        assert code(response) == (403, "forbidden")
+        assert await row_of(db_session, table, id_of(ids, table)) == before
+
+    @pytest.mark.parametrize(("method", "path"), sorted(set(SCOPED) - KEY_ROUTES))
+    async def test_fr_a4_a_key_gets_404_on_every_route_of_another_workspace(
+        self, method: str, path: str, keys: Keys, db_session: AsyncSession
+    ) -> None:
+        headers = bearer((await keys.create("admin"))["key"])
+        other = Workspace(name="Other")
+        db_session.add(other)
+        await db_session.flush()
+        ids, table = await target_of(db_session, other, path)
+        response = await keys.client.request(
+            method,
+            fill(path, ids),
+            json={} if method in MUTATING else None,
+            headers=headers,
+        )
+        assert code(response) == (404, table.removesuffix("s") + "_not_found")
 
     async def test_fr_a4_a_key_reaches_only_its_own_workspace(
         self, keys: Keys, db_session: AsyncSession

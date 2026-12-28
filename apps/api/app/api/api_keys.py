@@ -3,14 +3,14 @@ Signed-in owners and admins only: a key can't list, create or revoke keys."""
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.api.deps import Db, authorize
 from app.api.validation import CONTROL, refuse
-from app.core.permissions import Permission
+from app.core.permissions import Assignable, Permission
 from app.domain.accounts import ApiKey, Membership, Role
 from app.services import api_keys
 
@@ -33,7 +33,7 @@ class ApiKeyIn(BaseModel):
         StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
         refuse(CONTROL),
     ]
-    role: Literal[Role.admin, Role.editor, Role.viewer]
+    role: Assignable
 
 
 class ApiKeyOut(BaseModel):
