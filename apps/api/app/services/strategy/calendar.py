@@ -60,7 +60,15 @@ WINDOWS: dict[Platform, str] = {
     "gbp": "12:00",
     "linkedin": "08:30",
 }
-SOUTHERN = {"AR", "AU", "BR", "CL", "NZ", "PY", "UY", "ZA"}
+# Countries whose land lies mostly south of about 10 degrees south; nearer the equator the seasons
+# barely differ.
+# fmt: off
+SOUTHERN = {
+    "AO", "AR", "AS", "AU", "BO", "BR", "BW", "CC", "CK", "CL", "CX", "FJ", "FK", "GS",
+    "KM", "LS", "MG", "MU", "MW", "MZ", "NA", "NC", "NF", "NU", "NZ", "PE", "PF", "PN",
+    "PY", "RE", "SH", "SZ", "TF", "TO", "UY", "VU", "WF", "WS", "YT", "ZA", "ZM", "ZW",
+}
+# fmt: on
 HAS_POST = exists().where(Post.slot_id == CalendarSlot.id)
 GAP = timedelta(hours=2)  # the least time between two slots of one platform
 # Date bounds: dateutil's bundled zones end in 2037, and dates near year 1 or 9999 overflow.

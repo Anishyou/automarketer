@@ -305,7 +305,7 @@ over `SettingsHeader` and `Rows` in `components/settings/section.tsx`.
 | `StrategyForm` | `brand/strategy-form.tsx` | Live summary line, RadioGroup goal, platforms with ToggleGroup days, pillars, language, mix bar, autopilot |
 | `PhotoRequestForm` | `brand/photo-request-form.tsx` | Who to send the photo link to, optional PIN, the shot list |
 | `PhotoRequestScreen` | `brand/photo-request-screen.tsx` | The public photo request page (see Photo request page): request, gone flag, sender, already-received count, an uploads controller and an async PIN check in as props; used by `/prototype/p/[token]` and `/p/[token]` |
-| `CalendarPreview` | `brand/calendar-preview.tsx` | The first four weeks as an agenda with a date block |
+| `CalendarPreview` | `brand/calendar-preview.tsx` | The first weeks as an agenda with a date block |
 | `AddPostSheet` | `brand/add-post-sheet.tsx` | The calendar's "Add a post" form, with the `SlotEditing` callbacks and `refusalCopy` (see [Calendar](#calendar-prototypebrandsidcalendar)) |
 | `UploadQueue` | `assets/upload-queue.tsx` | Per-file progress; `layout="list"` (asset library) or `"grid"` (photo request page) |
 | `AssetTile`, `AssetSheet` | `assets/asset-tile.tsx`, `asset-sheet.tsx` | The library tile and the detail sheet |

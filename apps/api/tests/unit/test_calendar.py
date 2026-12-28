@@ -187,6 +187,7 @@ class TestFR_D6:
         jan = date(2027, 1, 11)
         assert {s.season for s in plan(f, jan, 1, country="GB")} == {"winter"}
         assert {s.season for s in plan(f, jan, 1, "Australia/Sydney", country="AU")} == {"summer"}
+        assert {s.season for s in plan(f, jan, 1, "Africa/Windhoek", country="NA")} == {"summer"}
 
     def test_fr_d6_season_boundaries(self) -> None:
         f = fields({"instagram": auto(7)})
