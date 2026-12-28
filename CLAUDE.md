@@ -41,7 +41,7 @@ credentials come from the standard `AWS_*` env vars.
 Provider env: `PROVIDERS` (`fake` default, or `real`), `OPENAI_API_KEY` (required with `real`),
 `TEXT_PROVIDER` (`openai`), `TEXT_MODEL` (default `gpt-6-luna`, must be priced),
 `TEXT_FALLBACK_PROVIDER` and `TEXT_FALLBACK_MODEL` (set both or neither), `IMAGE_MODEL` (default
-`gpt-image-2.6-flare`, must be in `IMAGE_PRICES`); `fake` ignores the `TEXT_*` variables and `IMAGE_MODEL`.
+`gpt-image-2.6-flare`, must be in `IMAGE_PRICES`); `fake` checks the `TEXT_*` variables and `IMAGE_MODEL` at startup but doesn't use them.
 Email env (photo requests): `PUBLIC_WEB_URL` (default `http://localhost:5111`, an exact origin; the
 links point there), `EMAIL_FROM` and `SMTP_HOST` (both required with `PROVIDERS=real`), `SMTP_PORT`
 (default 587, STARTTLS), `SMTP_USERNAME`, `SMTP_PASSWORD`; `fake` ignores all but `PUBLIC_WEB_URL`.
