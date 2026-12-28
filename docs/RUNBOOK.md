@@ -85,9 +85,10 @@ fits the partner's per-profile limits.
 | `S3_REGION` | `us-east-1` | no | S3 region; credentials come from the standard `AWS_*` variables |
 | `OPENAI_API_KEY` | none | with `PROVIDERS=real` | text, image and moderation calls |
 | `TEXT_PROVIDER` | `openai` | no | text provider |
-| `TEXT_MODEL` | `gpt-4o-mini` | no | text model; must be priced |
+| `TEXT_MODEL` | `gpt-6-luna` | no | text model; must be priced |
 | `TEXT_FALLBACK_PROVIDER` | none | with `TEXT_FALLBACK_MODEL` | fallback text provider (FR-L2) |
 | `TEXT_FALLBACK_MODEL` | none | with `TEXT_FALLBACK_PROVIDER` | fallback text model; must be priced |
+| `IMAGE_MODEL` | `gpt-image-2.6-flare` | no | image model; must be in `IMAGE_PRICES` |
 | `SENTRY_DSN` | unset (off) | no | Sentry for api and worker |
 | `METRICS_TOKEN` | unset (`/metrics` is 404) | no | bearer token for `GET /metrics`, at least 32 characters |
 | `PUBLIC_WEB_URL` | `http://localhost:5111` | no | the web origin that emailed links point to |

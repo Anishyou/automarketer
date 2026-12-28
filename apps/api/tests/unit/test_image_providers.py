@@ -57,7 +57,9 @@ def make_provider(handler: Callable[[httpx2.Request], httpx2.Response]) -> Any:
 
 
 async def gen(provider: Any, *, n: int = 1, aspect: str = "1:1") -> Any:
-    return await provider.generate(model="gpt-image-1", prompt="P", aspect=aspect, n=n, seed=5)
+    return await provider.generate(
+        model="gpt-image-2.6-flare", prompt="P", aspect=aspect, n=n, seed=5
+    )
 
 
 def assert_clean(exc: BaseException, code: str) -> None:
@@ -180,7 +182,7 @@ class TestFR_E3:
         assert seen[0].url.path.endswith("/images/generations")
         body = json.loads(seen[0].content)
         assert (body["model"], body["prompt"], body["n"], body["size"]) == (
-            "gpt-image-1",
+            "gpt-image-2.6-flare",
             "P",
             2,
             size,
@@ -239,10 +241,10 @@ class TestFR_E3:
     def test_fr_e3_6_image_prices_and_text_isolation(self) -> None:
         p = pricing()
         assert p.cost_usd(
-            "openai", "gpt-image-1", 1_000_000, 1_000_000, prices=p.IMAGE_PRICES
-        ) == Decimal("45.00000000")
-        assert ("openai", "gpt-image-1") not in p.PRICES
+            "openai", "gpt-image-2.6-flare", 1_000_000, 1_000_000, prices=p.IMAGE_PRICES
+        ) == Decimal("35.00000000")
+        assert ("openai", "gpt-image-2.6-flare") not in p.PRICES
         with pytest.raises(ValidationError):
             importlib.import_module("app.core.settings").Settings(
-                _env_file=None, text_model="gpt-image-1"
+                _env_file=None, text_model="gpt-image-2.6-flare"
             )

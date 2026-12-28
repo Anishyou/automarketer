@@ -35,7 +35,7 @@ def completion(content: str | None, usage: dict[str, int] | None = None) -> dict
         "id": "chatcmpl-1",
         "object": "chat.completion",
         "created": 0,
-        "model": "gpt-4o-mini",
+        "model": "gpt-6-luna",
         "choices": [
             {
                 "index": 0,
@@ -60,7 +60,7 @@ def make_provider(handler: Callable[[httpx2.Request], httpx2.Response]) -> Any:
 
 async def call(provider: Any) -> Any:
     return await provider.complete_json(
-        model="gpt-4o-mini", system="SYS TEXT", prompt="PROMPT TEXT", output=Dish
+        model="gpt-6-luna", system="SYS TEXT", prompt="PROMPT TEXT", output=Dish
     )
 
 
@@ -75,14 +75,15 @@ class TestFR_E7:
 
         provider = make_provider(handler)
         result = await provider.complete_json(
-            model="gpt-4.1-mini", system="SYS TEXT", prompt="PROMPT TEXT", output=Dish
+            model="gpt-6.1-terra", system="SYS TEXT", prompt="PROMPT TEXT", output=Dish
         )
 
         assert len(seen) == 1
         assert seen[0].method == "POST"
         assert seen[0].url.path.endswith("/chat/completions")
         body = json.loads(seen[0].content)
-        assert body["model"] == "gpt-4.1-mini"
+        assert body["model"] == "gpt-6.1-terra"
+        assert body["reasoning_effort"] == "low"
         assert body["messages"] == [
             {"role": "system", "content": "SYS TEXT"},
             {"role": "user", "content": "PROMPT TEXT"},

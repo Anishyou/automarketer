@@ -1,4 +1,4 @@
-"""OpenAIImageProvider: the Images API (gpt-image-1), base64 output, no seed."""
+"""OpenAIImageProvider: the Images API (IMAGE_MODEL), base64 output, no seed."""
 
 import base64
 import binascii

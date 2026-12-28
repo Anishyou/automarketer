@@ -361,7 +361,7 @@ def build_registry(settings: Settings, engine: AsyncEngine) -> ProviderRegistry:
         default=Route(settings.text_provider, settings.text_model),
         fallback=fallback,
         image_providers={"openai": OpenAIImageProvider(client)},
-        image_route=Route("openai", "gpt-image-1"),
+        image_route=Route("openai", settings.image_model),
         moderation=OpenAIModerationProvider(client),
         requests_per_day=settings.cap_requests_per_day,
     )
