@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.core.errors import AppError
 from app.core.security import SecretBox, SecretUnreadable
 from app.domain.brands import Brand, Strs
-from app.domain.jobs import Job
+from app.domain.jobs import Job, JobStatus
 from app.domain.social_accounts import SocialAccount, read_profile_key
 from app.domain.voice import EmojiUse, VoicePost, VoiceProfile, VoiceReading, VoiceTheme
 from app.providers.aggregator import AggregatorClient, AggregatorError
@@ -73,7 +73,7 @@ SAMPLES_SYSTEM = (
     "differ clearly in tone, for example warm, playful and matter-of-fact. idea says the idea in "
     "a few words. tone names each caption's tone in one or two words, in English. Write the "
     "captions in the profile's first language. Don't write links or hashtags, and don't invent "
-    "prices, offers or facts the profile lacks."
+    "prices, offers or facts the profile lacks. If the object has previous_idea, choose another."
 )
 SAMPLES_HEADER = "Brand profile:\n"
 PROMPT_HEADER = "Instagram posts, newest first:\n"
@@ -369,7 +369,20 @@ async def samples(
     """The `voice_samples` job. Nothing but its result is stored until the user picks one."""
     async with AsyncSession(engine) as db:
         current = await brand_profile.get(db, ctx.workspace_id, brand_id)
+        last = await db.scalar(  # "Show three others" must not come back with the same idea
+            select(Job.result["idea"].astext)
+            .where(
+                Job.workspace_id == ctx.workspace_id,
+                Job.type == SAMPLES,
+                Job.status == JobStatus.succeeded,
+                Job.payload["brand_id"].astext == str(brand_id),
+            )
+            .order_by(Job.created_at.desc())
+            .limit(1)
+        )
     values = {name: field["value"] for name, field in current.fields.items()}
+    if last:
+        values["previous_idea"] = last
     found = await registry.structured(
         VoiceSamples,
         workspace_id=ctx.workspace_id,
@@ -381,8 +394,8 @@ async def samples(
         {"tone": _line(c.tone)[:40], "caption": _text(c.caption)[:EXAMPLE_MAX_CHARS].strip()}
         for c in found.captions
     ]
-    if not all(c["caption"] for c in captions):
-        raise AppError("invalid_provider_output", 502, "The captions came back empty.")
+    if len({c["caption"] for c in captions if c["caption"]}) < len(captions):
+        raise AppError("invalid_provider_output", 502, "A caption came back empty or twice.")
     return {"idea": _line(found.idea), "captions": captions}
 
 

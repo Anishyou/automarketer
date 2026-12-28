@@ -310,7 +310,7 @@ export function OnboardingWizard({
   const cancelButton = React.useRef<HTMLButtonElement>(null);
   const skipButton = React.useRef<HTMLButtonElement>(null);
   const skipInFlight = React.useRef(false);
-  const photosVisit = React.useRef(0);
+  const stepVisit = React.useRef(0);
   const focusUrl = React.useRef(false);
   const mounted = React.useRef(false);
   const returnFocus = useReturnFocus();
@@ -343,9 +343,9 @@ export function OnboardingWizard({
     if (step === "accounts" && openAccounts) return openAccounts();
   }, [step, openAccounts]);
 
-  // Leaving Photos ends the visit too, so a skip that answers later moves nothing.
+  // Leaving a step ends the visit, so a skip or a save that answers later moves nothing.
   React.useEffect(() => {
-    photosVisit.current += 1;
+    stepVisit.current += 1;
   }, [step]);
 
   // Focus the step heading on every step change (or the address, after a failed crawl). While
@@ -475,10 +475,12 @@ export function OnboardingWizard({
     if (step === "voice") {
       const caption = pick?.text.trim();
       if (!caption) return;
+      const visit = stepVisit.current;
       setBusy(true);
       const ok = await voice.save(caption);
       setBusy(false);
-      return ok ? setStep("accounts") : undefined;
+      if (ok && visit === stepVisit.current) setStep("accounts");
+      return;
     }
     if (step === "accounts") return setStep("photos");
     if (step === "photos") return setStep("calendar");
@@ -490,13 +492,13 @@ export function OnboardingWizard({
     if (!skipPhotos) return setStep("calendar");
     if (skipInFlight.current) return;
     skipInFlight.current = true;
-    const visit = photosVisit.current;
+    const visit = stepVisit.current;
     setSkipping(true);
     const ok = await skipPhotos(path);
     skipInFlight.current = false;
     // Rendered at once, so the button is enabled again before it gets focus back.
     flushSync(() => setSkipping(false));
-    if (visit !== photosVisit.current) return;
+    if (visit !== stepVisit.current) return;
     if (ok) setStep("calendar");
     else skipButton.current?.focus();
   };
@@ -1303,7 +1305,7 @@ export function OnboardingWizard({
     }
   }
 
-  const skipBusy = step === "photos" && skipping;
+  const skipBusy = (step === "photos" && skipping) || (step === "voice" && busy);
   const hasBack = Boolean(back[step]) || step === "strategy";
   const hasFooter = view !== "failed";
   const column = wide.includes(step) ? "max-w-4xl" : "max-w-2xl";

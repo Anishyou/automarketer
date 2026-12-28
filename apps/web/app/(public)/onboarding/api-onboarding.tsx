@@ -173,16 +173,19 @@ function usePlan(brandId: string | null, ready: boolean, zone: string, autoWrite
 // later ones show the same until "Show three others".
 function useVoiceSamples(brandId: string | null, ready: boolean): WizardVoice {
   const { show: toast } = useToast();
-  const [opened, setOpened] = React.useState(false);
-  const [run, setRun] = React.useState<{ brandId: string; jobId: string | null } | null>(null);
+  const [opened, setOpened] = React.useState<string | null>(null); // the brand it was opened for
+  const [run, setRun] = React.useState<{
+    brandId: string;
+    jobId: string | null;
+    failed?: boolean;
+  } | null>(null);
   const asked = run !== null && run.brandId === brandId;
   const jobId = (asked && run.jobId) || null; // null: the request runs, or failed
-  const [failed, setFailed] = React.useState(false);
+  const failed = asked && run.failed;
   const job = useJob(jobId);
 
   const write = React.useCallback(async () => {
     if (!brandId) return;
-    setFailed(false);
     setRun({ brandId, jobId: null });
     try {
       const { data } = await api.POST("/v1/brands/{brand_id}/voice/samples", {
@@ -190,11 +193,11 @@ function useVoiceSamples(brandId: string | null, ready: boolean): WizardVoice {
       });
       if (data) return setRun({ brandId, jobId: data.job_id });
     } catch {}
-    setFailed(true);
+    setRun({ brandId, jobId: null, failed: true });
   }, [brandId]);
   React.useEffect(() => {
-    if (opened && ready && !asked) void write();
-  }, [opened, ready, asked, write]);
+    if (opened !== null && opened === brandId && ready && !asked) void write();
+  }, [opened, brandId, ready, asked, write]);
 
   const status = job.data?.status;
   const result = job.data?.result as Pick<WizardVoice, "idea" | "captions"> | null | undefined;
@@ -207,7 +210,7 @@ function useVoiceSamples(brandId: string | null, ready: boolean): WizardVoice {
         : "loading",
     idea: done?.idea ?? "",
     captions: done?.captions ?? [],
-    onOpen: React.useCallback(() => setOpened(true), []),
+    onOpen: React.useCallback(() => setOpened(brandId), [brandId]),
     onMore: () => void write(),
     save: async (caption) => {
       try {

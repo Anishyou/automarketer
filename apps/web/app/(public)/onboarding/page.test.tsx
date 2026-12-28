@@ -1765,6 +1765,24 @@ describe("FR-N4 onboarding voice step", { timeout: 25000 }, () => {
     expect(count("POST /v1/brands/b1/voice/samples")).toBe(1);
   });
 
+  test("fr_n4_a_save_answered_after_leaving_moves_nothing", async () => {
+    written(1);
+    await toVoice();
+    let answer = () => {};
+    routes["PATCH /v1/brands/b1"] = () =>
+      new Promise<Response>((r) => (answer = () => r(json(200, { id: "b1" }))));
+    fireEvent.click(await radio(/^Warm/));
+    click("Continue");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Skip for now" })).toBeDisabled(),
+    );
+    click("Strategy, done, go back");
+    await h1("Choose how you'll post");
+    answer();
+    await settle();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Choose how you'll post");
+  });
+
   test("fr_n4_three_others_replace_the_captions_and_the_pick", async () => {
     written(1);
     await toVoice();

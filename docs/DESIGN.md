@@ -464,7 +464,8 @@ provider and viewport once.
   "Couldn't read your Instagram posts". Last, "A caption that sounds like you" (FR-N4): the caption
   picked during setup, or "None yet. Write one, and new posts take their tone from it.", with "Edit
   caption" / "Write a caption", which opens a Textarea ("New posts take their tone from it. Leave it
-  empty for none.") with "Save caption" and "Cancel". A viewer sees no buttons or switches, and this
+  empty for none.") with "Save caption" and "Cancel". Closing it returns focus to the
+  button. A viewer sees no buttons or switches, and this
   part only when there is a caption.
 - `/brands/[id]/assets` (in the shell, title "Assets · AutoMarketer", no pill): the Asset library
   on the API, the brand name from its profile and no website line. Pages of 100 with a secondary
@@ -893,7 +894,8 @@ Steps:
   "Your version" holding it to edit; link-button "Show three others" replaces the three and clears
   the pick. While they are written: three Skeleton cards ("Writing three captions"). Failed: Banner
   danger "Couldn't write the captions" / "Try again, or skip this for now." with "Try again".
-  "Continue" needs a caption; "Skip for now" always goes on and saves nothing.
+  "Continue" needs a caption; while it saves, Back and "Skip for now" wait. "Skip for now" saves
+  nothing.
 - **Accounts (FR-H8):** "Connect your accounts", "We post through our publishing partner. You can
   do this later in settings." A list (no card, 64 px rows, 16 px apart) of the platforms chosen
   in Strategy: icon in a 40 px `rounded-md` `bg-secondary` tile, the name, "Not connected" and a

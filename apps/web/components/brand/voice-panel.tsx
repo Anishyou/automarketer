@@ -227,6 +227,11 @@ function Example({
   const id = React.useId();
   const [text, setText] = React.useState<string | null>(null); // null: not editing
   const [saving, setSaving] = React.useState(false);
+  const [closed, setClosed] = React.useState(false); // focus then goes back to the button
+  const close = () => {
+    setText(null);
+    setClosed(true);
+  };
   return (
     <div className="flex flex-col items-start gap-2">
       <h3 id={id} className="text-headline">
@@ -238,7 +243,12 @@ function Example({
             {example ?? "None yet. Write one, and new posts take their tone from it."}
           </p>
           {onSave && (
-            <Button variant="secondary" size="sm" onClick={() => setText(example ?? "")}>
+            <Button
+              variant="secondary"
+              size="sm"
+              autoFocus={closed}
+              onClick={() => setText(example ?? "")}
+            >
               {example ? "Edit caption" : "Write a caption"}
             </Button>
           )}
@@ -266,12 +276,12 @@ function Example({
                 setSaving(true);
                 const ok = await onSave!(text.trim() || null);
                 setSaving(false);
-                if (ok) setText(null);
+                if (ok) close();
               }}
             >
               Save caption
             </Button>
-            <Button variant="ghost" size="sm" disabled={saving} onClick={() => setText(null)}>
+            <Button variant="ghost" size="sm" disabled={saving} onClick={close}>
               Cancel
             </Button>
           </div>

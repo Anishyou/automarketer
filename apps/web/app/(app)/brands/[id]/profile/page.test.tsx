@@ -545,7 +545,8 @@ describe("FR-N3 the voice from Instagram", () => {
     const field = () => screen.getByLabelText("A caption that sounds like you");
     fireEvent.change(field(), { target: { value: " Broth on. " } });
     click("Save caption");
-    expect(await screen.findByText("Broth on.", {}, SLOW)).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Edit caption" }, SLOW)).toHaveFocus();
+    expect(screen.getByText("Broth on.")).toBeVisible();
     expect(find("PATCH /v1/brands/b1")?.body).toEqual({ voice_example: "Broth on." });
     click("Edit caption");
     fireEvent.change(field(), { target: { value: "" } });

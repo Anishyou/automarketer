@@ -486,13 +486,24 @@ class TestCalibration:
             return (await self._run(rig, str(job.id), *script))[0]
 
         odd = {"tone": "War\x00m\n", "caption": "One\x00\nTwo 👩\u200d🍳 " + "x" * 900}
-        job = await run(json.dumps({"idea": "An\tidea", "captions": [odd] * 3}))
+        rest = [{"tone": "Dry", "caption": c} for c in ("Two", "Three")]
+        job = await run(json.dumps({"idea": "An\tidea", "captions": [odd, *rest]}))
         assert job["result"]["idea"] == "An idea"
         (first, *_) = job["result"]["captions"]
         assert first["tone"] == "War m"
         assert first["caption"].startswith("One\nTwo 👩\u200d🍳 x")
         assert len(first["caption"]) == 600
         assert (await run(ProviderError("boom", retryable=True)))["status"] == "dead"
+        twice = json.dumps({"idea": "Two", "captions": [*rest, rest[0]]})
+        assert (await run(twice))["status"] == "dead"
+
+    async def test_fr_n4_three_others_come_from_another_idea(self, rig: Rig) -> None:
+        for previous in (False, True):
+            async with AsyncSession(rig.c.engine, expire_on_commit=False) as db:
+                job = await voice.request_samples(db, rig.c.workspace_id, rig.brand_id)
+            row, text_provider = await self._run(rig, str(job.id))
+            sent = f'"previous_idea": "{row["result"]["idea"]}"'
+            assert (sent in text_provider.calls[0]["prompt"]) is previous
 
     async def test_fr_n4_without_a_profile_there_is_nothing_to_write_from(
         self, rig: Rig, http: AsyncClient
