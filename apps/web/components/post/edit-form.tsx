@@ -304,7 +304,8 @@ export function EditForm({
               <ol className="flex flex-wrap gap-3" aria-label="More photos">
                 {slides.map((src, i) => (
                   <li key={edit.slideIds[i]} className="flex flex-col items-center gap-1">
-                    <span className="size-14 overflow-hidden rounded-lg bg-muted">
+                    <span className="grid size-14 place-items-center overflow-hidden rounded-lg bg-muted text-caption text-muted-foreground">
+                      {src === null && "Deleted"}
                       {src && (
                         // eslint-disable-next-line @next/next/no-img-element -- a signed URL or a fixture
                         <img src={src} alt="" className="size-full object-cover" />

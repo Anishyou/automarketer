@@ -50,6 +50,10 @@ async def carousel(env: Env, rig: Rig, n: int = 4, **kw: Any) -> tuple[uuid.UUID
     return post, photos
 
 
+class NoCancel:
+    async def raise_if_cancelled(self) -> None: ...
+
+
 async def slides_of(engine: AsyncEngine, post: uuid.UUID, ids: list[uuid.UUID]) -> None:
     await sql(
         engine,
@@ -150,17 +154,40 @@ class TestReview:
         (v,) = r.json()["post"]["variants"]
         assert (v["asset_id"], v["slide_ids"]) == (str(two), [str(one), str(three)])
 
-    async def test_fr_e2_a_deleted_photo_leaves_the_carousel(self, env: Env, rig: Rig) -> None:
+    async def test_fr_e2_a_deleted_photo_blocks_until_it_is_taken_out_or_restored(
+        self, env: Env, rig: Rig
+    ) -> None:
         await ready(env)
         post, (_, one, two, three) = await carousel(env, rig)
-        await sql(env.c.engine, "UPDATE assets SET deleted_at = now() WHERE id = :i", i=two)
-        r = await call(env, "GET", f"/v1/posts/{post}")
-        assert r.json()["variants"][0]["slide_ids"] == [str(one), str(three)]
-        # A deleted photo that is still in the post doesn't block other changes.
+        assert (await call(env, "DELETE", f"/v1/assets/{two}")).status_code == 204
+        r = await approve(env, post)
+        assert code(r) == (409, "post_blocked")
+        assert r.json()["error"]["details"]["flags"] == ["block:slide_deleted"]
+        # Other changes stay possible, and the check covers the deleted photo: it can come back.
         r = await edit(env, post, ig(slide_ids=[str(three), str(two)]))
-        assert r.json()["post"]["variants"][0]["slide_ids"] == [str(three)]
         await run_jobs(env, rig, uuid.UUID(r.json()["job_id"]))
-        assert (await approve(env, post, 2)).status_code == 200
+        assert len(rig.mod.calls) == 4
+        assert code(await approve(env, post, 2)) == (409, "post_blocked")
+        r = await edit(env, post, ig(slide_ids=[str(three)]), version=2)
+        await run_jobs(env, rig, uuid.UUID(r.json()["job_id"]))
+        assert (await approve(env, post, 3)).status_code == 200
+        assert (await call(env, "POST", f"/v1/assets/{two}/restore")).status_code == 200
+        r = await call(env, "GET", f"/v1/posts/{post}")
+        assert r.json()["variants"][0]["slide_ids"] == [str(three)]
+
+    async def test_fr_e2_an_owner_photo_leaves_slides_the_reviewer_picked(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        post, (cover, one, two, _) = await carousel(env, rig, source="crawled")
+        r = await edit(env, post, ig(slide_ids=[str(two), str(one)]))
+        await run_jobs(env, rig, uuid.UUID(r.json()["job_id"]))
+        await photo(env, rig, source="owner")
+        review = mod("app.services.review")
+        done = await review.repick(env.c.engine, env.c.workspace_id, env.brand_id, NoCancel())
+        assert done["posts"] == 0
+        v = await variant(env, post)
+        assert (v["asset_id"], v["slides"]) == (cover, [str(two), str(one)])
 
     async def test_fr_e2_what_a_carousel_cannot_hold_is_refused(self, env: Env, rig: Rig) -> None:
         post, (cover, one, *_) = await carousel(env, rig)
@@ -284,6 +311,18 @@ class TestPublishing:
         urls = json.loads(request.content)["mediaUrls"]
         assert len(urls) == 3
         assert [str(i) in url for i, url in zip(ids, urls[1:], strict=True)] == [True, True]
+
+    async def test_fr_e2_a_carousel_with_a_deleted_photo_is_not_sent(
+        self, committed: Committed, storage: Any
+    ) -> None:
+        r = Publish(committed, storage)
+        a = Agg(r)
+        s, ids = await self.post(r)
+        await sql(r.engine, "UPDATE assets SET deleted_at = now() WHERE id = :i", i=ids[1])
+        await a.link(s.brand_id)
+        await r.run_once()
+        assert a.sent() == []
+        assert (await post_row(r.engine, s.post_id))["status"] == "failed"
 
     async def test_fr_e2_one_photo_the_platform_refuses_exports_the_carousel(
         self, committed: Committed, storage: Any

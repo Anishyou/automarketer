@@ -1003,8 +1003,9 @@ async def _post_on(
     return {"outcome": "generated" if row.job_id == job_id else "exists", "post_id": str(row.id)}
 
 
-async def live_slides(db: AsyncSession, variant: PostVariant) -> list[Asset]:
-    """The variant's slides that still exist, in order."""
+async def slides_of(db: AsyncSession, variant: PostVariant) -> list[Asset]:
+    """The variant's slides in order, deleted ones too: a deleted slide can be restored, so the
+    gate checks it as well."""
     if not variant.slides:
         return []
     ids = [uuid.UUID(i) for i in variant.slides]
@@ -1014,7 +1015,6 @@ async def live_slides(db: AsyncSession, variant: PostVariant) -> list[Asset]:
             select(Asset).where(
                 Asset.id.in_(ids),
                 Asset.workspace_id == variant.workspace_id,
-                Asset.deleted_at.is_(None),
             )
         )
     }

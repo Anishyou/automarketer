@@ -1187,7 +1187,9 @@ Purpose: approve, edit or reject each post waiting for you, fastest path first.
   changes" / "Approve it when the check is done." (info) while an edit is checked; "We couldn't
   check your changes" with "Check again" (danger) when the check ended without clearing; a failed
   safety check has "Check again"; a missing photo has "Change photo"; a deleted photo reads "This
-  photo was deleted" / "Choose another photo before approving." with "Change photo", which opens
+  photo was deleted" / "Choose another photo before approving." (for a carousel's other photo "A
+  photo in this carousel was deleted" / "Remove it before approving." with "Edit photos", which
+  opens the form, where that photo reads "Deleted") with "Change photo", which opens
   the edit form with the photo picker (with the form already open, it opens the picker and keeps
   the draft). Any block disables Approve inside `DisabledReason` "Fix the blocking flags before
   approving.".

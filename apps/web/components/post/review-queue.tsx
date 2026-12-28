@@ -59,7 +59,7 @@ type BannerSpec = {
   variant: "info" | "warning" | "danger";
   title: string;
   description?: string;
-  action?: "retry" | "photo";
+  action?: "retry" | "photo" | "slides";
 };
 
 const UNDO_MS = 10 * 60 * 1000; // the API's UNDO_WINDOW
@@ -281,9 +281,14 @@ export function ReviewQueue(props: ReviewQueueProps) {
     v.visualSource !== "none" &&
     v.assetId !== null &&
     (photos[v.assetId] === null || Boolean(gone[v.assetId]));
+  // A carousel's other photo; `gone` holds the set of them after a refused approve.
+  const goneSlide = (v: ReviewVariant) =>
+    v.slideIds.some((id) => photos[id] === null) || Boolean(gone[v.slideIds.join()]);
   const checking = (p: ReviewPost) => p.pendingJobId !== null && !settled[p.pendingJobId];
   const blockedOf = (p: ReviewPost) =>
-    p.variants.some((v) => goneAsset(v) || v.flags.some((f) => f.level === "block"));
+    p.variants.some(
+      (v) => goneAsset(v) || goneSlide(v) || v.flags.some((f) => f.level === "block"),
+    );
   // One Banner per distinct flag across the post's platforms; one that only some platforms carry
   // names them.
   const bannersOf = (p: ReviewPost): BannerSpec[] => {
@@ -302,6 +307,14 @@ export function ReviewQueue(props: ReviewQueueProps) {
           title: "This photo was deleted",
           description: "Choose another photo before approving.",
           action: "photo",
+        });
+      if (goneSlide(v))
+        add(v, {
+          key: "gone-slide",
+          variant: "danger",
+          title: "A photo in this carousel was deleted",
+          description: "Remove it before approving.",
+          action: "slides",
         });
       v.flags.forEach((f) => {
         if (f.code === "recheck_pending")
@@ -492,6 +505,13 @@ export function ReviewQueue(props: ReviewQueueProps) {
     if (r.ok) return decided(p, r.value);
     if (r.code === "post_blocked") {
       toast({ variant: "error", title: r.message ?? BLOCKED });
+      if (flagsOf(r.details).includes("block:slide_deleted"))
+        setGone((g) => ({
+          ...g,
+          ...Object.fromEntries(
+            p.variants.flatMap((v) => (v.slideIds.length ? [[v.slideIds.join(), true]] : [])),
+          ),
+        }));
       if (flagsOf(r.details).includes("block:no_visual"))
         setGone((g) => ({
           ...g,
@@ -708,7 +728,9 @@ export function ReviewQueue(props: ReviewQueueProps) {
             slides={
               video || !assetId
                 ? undefined
-                : (editing ?? v).slideIds.map((id) => photos[id] ?? undefined)
+                : (editing ?? v).slideIds
+                    .filter((id) => photos[id] !== null)
+                    .map((id) => photos[id] ?? undefined)
             }
             video={video}
             text={text}
@@ -860,6 +882,10 @@ export function ReviewQueue(props: ReviewQueueProps) {
                     ) : b.action === "photo" ? (
                       <Button variant="secondary" size="sm" onClick={() => startEdit(p, true)}>
                         Change photo
+                      </Button>
+                    ) : b.action === "slides" && !editing ? (
+                      <Button variant="secondary" size="sm" onClick={() => startEdit(p)}>
+                        Edit photos
                       </Button>
                     ) : undefined
                   }

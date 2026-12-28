@@ -84,11 +84,11 @@ def video_note(asset: Asset | None, media: Media | None) -> str | None:
 
 
 async def slide_media(db: AsyncSession, v: PostVariant) -> list[tuple[Media, str]]:
-    """A carousel's photos after the first, each with its own alt text."""
+    """A carousel's photos after the first that weren't deleted, each with its own alt text."""
     platform = cast(Platform, v.platform)
     found = [
         (await publishing.media_for(db, a.id, platform), a.alt_text)
-        for a in await post_generation.live_slides(db, v)
+        for a in await post_generation.slides_of(db, v)
     ]
     return [(m, alt) for m, alt in found if m is not None]
 

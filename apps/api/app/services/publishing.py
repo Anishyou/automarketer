@@ -448,10 +448,10 @@ def _asset_ids(v: PostVariant) -> list[uuid.UUID]:
 async def media_for_all(
     s: AsyncSession, asset_ids: Sequence[uuid.UUID], platform: Platform
 ) -> list[Media]:
-    """The media of a cover and its slides; none without the cover, and without the slides that
-    were deleted."""
-    found = [await media_for(s, i, platform) for i in asset_ids]
-    return [m for m in found if m is not None] if found and found[0] is not None else []
+    """The media of a cover and its slides; none once any of them was deleted: a post goes out
+    with exactly the photos that were approved, or not at all."""
+    found = [m for i in asset_ids if (m := await media_for(s, i, platform)) is not None]
+    return found if len(found) == len(asset_ids) else []
 
 
 async def _media(s: AsyncSession, v: PostVariant) -> Media | None:

@@ -105,11 +105,7 @@ class PostOut(BaseModel):
                         "caption": post_generation.compose(
                             cast(Platform, v.platform), v.text, v.hashtags
                         ),
-                        "slide_ids": [
-                            i
-                            for i in map(uuid.UUID, v.slides)
-                            if i in found and found[i].deleted_at is None
-                        ],
+                        "slide_ids": v.slides,
                         **_video(found.get(v.asset_id) if v.asset_id is not None else None),
                     }
                     for v in post.variants
@@ -131,7 +127,6 @@ async def post_outs(db: AsyncSession, posts: list[Post]) -> list[PostOut]:
     and `poster_asset_id` follow the current `asset_id`."""
     variants = [v for p in posts for v in p.variants]
     ids = {v.asset_id for v in variants if v.asset_id is not None}
-    ids |= {uuid.UUID(i) for v in variants for i in v.slides}
     found = (
         {
             a.id: a

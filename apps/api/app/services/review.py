@@ -433,7 +433,7 @@ async def recheck(
         waiting = [v for v in post.variants if _holds(v, gate.RECHECK_PENDING)]
         brand_id, starts_at, slot_id = post.brand_id, post.slot.starts_at, post.slot_id
         current = await brand_profile.get(db, workspace_id, post.brand_id)
-        slides = {v.id: await post_generation.live_slides(db, v) for v in waiting}
+        slides = {v.id: await post_generation.slides_of(db, v) for v in waiting}
         ids = [v.asset_id for v in waiting if v.asset_id is not None]
         assets = {
             a.id: a
@@ -703,8 +703,11 @@ async def _approve(
 
 
 async def _blocks(db: AsyncSession, post: Post) -> list[str]:
-    """The block flags, plus block:no_visual for a visual that has gone."""
+    """The block flags, plus block:no_visual for a visual that has gone and block:slide_deleted
+    for a carousel's other photo."""
+    slides = {v.id: [uuid.UUID(i) for i in v.slides] for v in post.variants}
     ids = [v.asset_id for v in post.variants if v.asset_id is not None]
+    ids += [i for s in slides.values() for i in s]
     live = set(
         await db.scalars(select(Asset.id).where(Asset.id.in_(ids), Asset.deleted_at.is_(None)))
     )
@@ -713,6 +716,8 @@ async def _blocks(db: AsyncSession, post: Post) -> list[str]:
         keys += [f"block:{f['code']}" for f in v.review_flags if f["level"] == "block"]
         if v.visual_source != "none" and v.asset_id not in live:
             keys.append(f"block:{gate.NO_VISUAL}")
+        if not live.issuperset(slides[v.id]):
+            keys.append("block:slide_deleted")
     return list(dict.fromkeys(keys))
 
 
@@ -884,7 +889,9 @@ async def _slide_values(
         else:
             slide = await _usable_asset(db, post, uuid.UUID(i))
         generated |= slide is not None and slide.source == "generated"
-    return {"slides": ids, "ai_generated": generated}
+    # Slides the reviewer picked are theirs, like a photo they picked: repick leaves them alone.
+    chosen = {} if ids == variant.slides else {"visual_reason": CHOSEN_BY_REVIEWER}
+    return {"slides": ids, "ai_generated": generated, **chosen}
 
 
 async def _usable_asset(db: AsyncSession, post: Post, asset_id: uuid.UUID) -> Asset:
