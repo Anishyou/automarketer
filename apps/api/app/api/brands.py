@@ -9,7 +9,6 @@ from datetime import datetime, time
 from typing import Annotated, Self, cast
 
 import holidays
-from dateutil.zoneinfo import get_zonefile_instance
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import (
     AfterValidator,
@@ -26,9 +25,9 @@ from pydantic.json_schema import SkipJsonSchema
 
 from app.api.brand_profile import BrandAccess, brand_access
 from app.api.deps import Db, authorize
-from app.api.validation import CONTROL, TEXT_CONTROL, refuse
+from app.api.validation import CONTROL, TEXT_CONTROL, ZoneName, refuse
 from app.core.permissions import Permission
-from app.domain.brands import Digest
+from app.domain.brands import Brand, Digest
 from app.domain.social_accounts import SocialPlatform
 from app.domain.strategy import Platform
 from app.providers.storage.base import Storage
@@ -81,12 +80,6 @@ class BrandManualIn(BaseModel):
     vertical: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 
 
-def _zone_name(name: str) -> str:
-    if name not in get_zonefile_instance().zones:
-        raise ValueError("must be an IANA time zone name, such as Europe/London")
-    return name
-
-
 def _holiday_country(code: str) -> str:
     if code not in holidays.list_supported_countries():
         raise ValueError("must be a country with a public holiday calendar")
@@ -117,7 +110,7 @@ class BrandSettingsIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    timezone: Annotated[str, AfterValidator(_zone_name)] | SkipJsonSchema[None] = None
+    timezone: ZoneName | SkipJsonSchema[None] = None
     digest: Digest | SkipJsonSchema[None] = None
     quiet_hours: QuietHours | None = None
     country: (
@@ -214,18 +207,7 @@ async def create_manual_brand(
     return BrandCreatedOut(brand_id=brand.id, job_id=job.id)
 
 
-@brand_router.patch("/{brand_id}")
-async def update_brand(
-    brand_id: uuid.UUID, body: BrandSettingsIn, db: Db, member: BrandAccess
-) -> BrandOut:
-    changes = body.model_dump(exclude_unset=True)
-    if "country" in changes:
-        changes.setdefault("region", None)
-    if "quiet_hours" in changes:
-        quiet = changes.pop("quiet_hours")
-        changes["quiet_start"] = time.fromisoformat(quiet["start"]) if quiet else None
-        changes["quiet_end"] = time.fromisoformat(quiet["end"]) if quiet else None
-    brand = await brands.update_settings(db, member.workspace_id, brand_id, changes)
+def _brand(brand: Brand) -> BrandOut:
     start, end = brand.quiet_start, brand.quiet_end
     return BrandOut(
         id=brand.id,
@@ -239,3 +221,23 @@ async def update_brand(
         else QuietHours(start=f"{start:%H:%M}", end=f"{end:%H:%M}"),
         brand_bar=brand.brand_bar,
     )
+
+
+@brand_router.get("/{brand_id}")
+async def get_brand(brand_id: uuid.UUID, db: Db, member: BrandAccess) -> BrandOut:
+    return _brand(await brands.get(db, member.workspace_id, brand_id))
+
+
+@brand_router.patch("/{brand_id}")
+async def update_brand(
+    brand_id: uuid.UUID, body: BrandSettingsIn, db: Db, member: BrandAccess
+) -> BrandOut:
+    changes = body.model_dump(exclude_unset=True)
+    if "country" in changes:
+        changes.setdefault("region", None)
+    if "quiet_hours" in changes:
+        quiet = changes.pop("quiet_hours")
+        changes["quiet_start"] = time.fromisoformat(quiet["start"]) if quiet else None
+        changes["quiet_end"] = time.fromisoformat(quiet["end"]) if quiet else None
+    brand = await brands.update_settings(db, member.workspace_id, brand_id, changes)
+    return _brand(brand)

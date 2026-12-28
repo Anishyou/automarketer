@@ -433,8 +433,8 @@
     },
     "/v1/memberships/{membership_id}": {
       "patch": {
-        "summary": "Change Member Role",
-        "operationId": "change_member_role_v1_memberships__membership_id__patch",
+        "summary": "Update Member",
+        "operationId": "update_member_v1_memberships__membership_id__patch",
         "security": [
           {
             "APIKeyCookie": []
@@ -460,7 +460,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RoleIn"
+                "$ref": "#/components/schemas/MemberIn"
               }
             }
           }
@@ -1255,6 +1255,52 @@
       }
     },
     "/v1/brands/{brand_id}": {
+      "get": {
+        "summary": "Get Brand",
+        "operationId": "get_brand_v1_brands__brand_id__get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "summary": "Update Brand",
         "operationId": "update_brand_v1_brands__brand_id__patch",
@@ -6572,6 +6618,40 @@
         ],
         "title": "MeOut"
       },
+      "MemberIn": {
+        "properties": {
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "admin",
+                  "editor",
+                  "viewer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "approval_emails": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Emails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MemberIn"
+      },
       "MemberOut": {
         "properties": {
           "id": {
@@ -6591,6 +6671,10 @@
           "role": {
             "$ref": "#/components/schemas/Role"
           },
+          "approval_emails": {
+            "type": "boolean",
+            "title": "Approval Emails"
+          },
           "joined_at": {
             "type": "string",
             "format": "date-time",
@@ -6603,6 +6687,7 @@
           "user_id",
           "email",
           "role",
+          "approval_emails",
           "joined_at"
         ],
         "title": "MemberOut"
@@ -9364,6 +9449,34 @@
               }
             ],
             "title": "Monthly Budget Usd"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "banned_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 60,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Banned Words"
           }
         },
         "additionalProperties": false,
@@ -9404,6 +9517,24 @@
               }
             ],
             "title": "Monthly Budget Usd"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "banned_words": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Banned Words"
           }
         },
         "type": "object",
@@ -9412,7 +9543,9 @@
           "name",
           "ai_images",
           "auto_write",
-          "monthly_budget_usd"
+          "monthly_budget_usd",
+          "timezone",
+          "banned_words"
         ],
         "title": "WorkspaceOut"
       },

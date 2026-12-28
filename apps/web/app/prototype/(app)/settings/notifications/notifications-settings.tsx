@@ -3,10 +3,9 @@
 import * as React from "react";
 import { formatInTimeZone } from "date-fns-tz";
 import { Trash2 } from "lucide-react";
+import { digestToast, EmailSettings } from "@/components/settings/email-settings";
 import {
-  roleLabel,
   webhookEvents,
-  type Digest,
   type Member,
   type NotificationPrefs,
   type Webhook,
@@ -24,25 +23,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldError } from "@/components/ui/field";
+import { Field, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { Rows, SettingsHeader } from "../settings-frame";
 
-const digests: { value: Digest; label: string; toast: string }[] = [
-  { value: "daily", label: "Every morning", toast: "We'll send the digest every morning" },
-  { value: "weekly", label: "Monday mornings", toast: "We'll send the digest on Monday mornings" },
-  { value: "off", label: "Off", toast: "Digest turned off" },
-];
 const eventLabel = (e: WebhookEvent) => webhookEvents.find((x) => x.value === e)!.label;
 const isHttps = (s: string) => {
   try {
@@ -124,61 +110,18 @@ export function NotificationsSettings({
         lead="How we tell you and your tools that posts need you."
       />
 
-      <section aria-labelledby="email-title" className="flex flex-col gap-3">
-        <h2 id="email-title" className="text-headline">
-          Email
-        </h2>
-        <div className="flex flex-col gap-6 rounded-2xl border p-5 lg:p-7">
-          <Field>
-            <Label htmlFor="digest">Review digest</Label>
-            <Select
-              value={digest}
-              onValueChange={(v) => {
-                setDigest(v as Digest);
-                toast({ title: digests.find((d) => d.value === v)!.toast });
-              }}
-            >
-              <SelectTrigger id="digest" aria-describedby="digest-help">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {digests.map((d) => (
-                  <SelectItem key={d.value} value={d.value}>
-                    {d.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <FieldDescription id="digest-help">
-              One email listing every post waiting for review, with Approve and Skip buttons.
-            </FieldDescription>
-          </Field>
-
-          <fieldset className="flex flex-col gap-1">
-            <legend className="text-caption font-medium">Approval emails</legend>
-            <p className="mb-2 text-caption text-muted-foreground">
-              Who gets an email as soon as a post needs approval.
-            </p>
-            {members.map((m) => (
-              <div key={m.id} className="flex min-h-11 items-center justify-between gap-3">
-                <Label htmlFor={`approver-${m.id}`} className="flex flex-col items-start gap-0">
-                  <span className="text-body font-medium">{m.name}</span>
-                  <span className="text-caption font-normal text-muted-foreground">
-                    {`${roleLabel(m.role)}, ${m.email}`}
-                  </span>
-                </Label>
-                <Switch
-                  id={`approver-${m.id}`}
-                  checked={approvers.includes(m.id)}
-                  onCheckedChange={(on) =>
-                    setApprovers((ids) => (on ? [...ids, m.id] : ids.filter((x) => x !== m.id)))
-                  }
-                />
-              </div>
-            ))}
-          </fieldset>
-        </div>
-      </section>
+      <EmailSettings
+        digest={digest}
+        onDigest={(d) => {
+          setDigest(d);
+          toast({ title: digestToast[d] });
+        }}
+        members={members}
+        approvers={approvers}
+        onApprover={(m, on) =>
+          setApprovers((ids) => (on ? [...ids, m.id] : ids.filter((x) => x !== m.id)))
+        }
+      />
 
       <section aria-labelledby="webhooks-title" className="flex flex-col gap-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

@@ -222,6 +222,9 @@ make build       # docker build api + next build
   `apiKeysQuery`
 - `apps/web/app/(app)/settings/usage/` — usage and the monthly budget (`UsageSettings` in
   `components/settings/usage-settings.tsx`, `usageQuery` in `lib/api/usage.ts`)
+- `apps/web/app/(app)/settings/workspace/` — name, default time zone, AI images and banned words (`WorkspaceSettings` in
+  `components/settings/workspace-settings.tsx`); `apps/web/app/(app)/settings/notifications/` — the digest of the
+  shell's brand and who gets it (`EmailSettings` in `components/settings/email-settings.tsx`)
 - `apps/web/app/(app)/settings/members/` — members and invites (`MembersSettings` in
   `components/settings/members-settings.tsx`, `membersQuery` in `lib/api/members.ts`);
   `apps/web/app/(public)/invite/[token]/` — the public invite page (`AuthScreen` with `invite` and `onDecline`)
@@ -254,6 +257,10 @@ make build       # docker build api + next build
   (`create`, `list_active`, `revoke`, `authenticate`; at most `MAX_KEYS` (25) active per workspace, `last_used_at`
   written at most once a minute), `apps/api/app/api/api_keys.py` (`GET/POST /v1/workspaces/{workspace_id}/api-keys`,
   `DELETE /v1/api-keys/{api_key_id}`)
+- Workspace settings (FR-L4): `Workspace.timezone` (NULL = none; what a new brand starts in, else UTC) and
+  `Workspace.banned_words` (checked by the gate in `check_variant` and named in the post prompt, for posts written or
+  edited from then on), set by `PATCH /v1/workspaces/{workspace_id}`; `Membership.approval_emails` (default true: gets
+  the digest), set by `PATCH /v1/memberships/{membership_id}`, the owner's too; `GET /v1/brands/{brand_id}` reads a brand's settings
 - Members and invites (FR-A3/A5): `Invite` in `app/domain/accounts.py` (`invites`, one open per (workspace, email), the
   SHA-256 of its token only; the row is deleted on accept, decline, cancel or a new invite), `apps/api/app/services/invites.py` and `members.py` (the owner's row is fixed: 409 `owner_fixed`; removing a member revokes their keys and cancels the invites they sent),
   router `apps/api/app/api/members.py` (`GET /v1/workspaces/{workspace_id}/members`, `POST …/invites`, `PATCH`/`DELETE

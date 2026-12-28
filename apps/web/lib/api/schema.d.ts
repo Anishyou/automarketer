@@ -206,8 +206,8 @@ export interface paths {
         delete: operations["remove_member_v1_memberships__membership_id__delete"];
         options?: never;
         head?: never;
-        /** Change Member Role */
-        patch: operations["change_member_role_v1_memberships__membership_id__patch"];
+        /** Update Member */
+        patch: operations["update_member_v1_memberships__membership_id__patch"];
         trace?: never;
     };
     "/v1/invites/{invite_id}": {
@@ -407,7 +407,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Get Brand */
+        get: operations["get_brand_v1_brands__brand_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2020,6 +2021,13 @@ export interface components {
             /** Memberships */
             memberships: components["schemas"]["MembershipOut"][];
         };
+        /** MemberIn */
+        MemberIn: {
+            /** Role */
+            role?: ("admin" | "editor" | "viewer") | null;
+            /** Approval Emails */
+            approval_emails?: boolean | null;
+        };
         /** MemberOut */
         MemberOut: {
             /**
@@ -2035,6 +2043,8 @@ export interface components {
             /** Email */
             email: string;
             role: components["schemas"]["Role"];
+            /** Approval Emails */
+            approval_emails: boolean;
             /**
              * Joined At
              * Format: date-time
@@ -3030,6 +3040,10 @@ export interface components {
             auto_write?: boolean | null;
             /** Monthly Budget Usd */
             monthly_budget_usd?: number | string | null;
+            /** Timezone */
+            timezone?: string | null;
+            /** Banned Words */
+            banned_words?: string[] | null;
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -3049,6 +3063,10 @@ export interface components {
             auto_write: boolean;
             /** Monthly Budget Usd */
             monthly_budget_usd: number | null;
+            /** Timezone */
+            timezone: string | null;
+            /** Banned Words */
+            banned_words: string[];
         };
         /** WritePostsOut */
         WritePostsOut: {
@@ -3429,7 +3447,7 @@ export interface operations {
             };
         };
     };
-    change_member_role_v1_memberships__membership_id__patch: {
+    update_member_v1_memberships__membership_id__patch: {
         parameters: {
             query?: never;
             header?: never;
@@ -3440,7 +3458,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RoleIn"];
+                "application/json": components["schemas"]["MemberIn"];
             };
         };
         responses: {
@@ -3905,6 +3923,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrandCreatedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_brand_v1_brands__brand_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandOut"];
                 };
             };
             /** @description Validation Error */

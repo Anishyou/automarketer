@@ -128,7 +128,7 @@ POST_SYSTEM = (
     "plain letters, digits and basic punctuation (no accents, emoji, currency signs or dashes). "
     "When there is a first_comment, it adds one short thought to the post. When the data has "
     "rejected, a reviewer turned down the previous version of this post for those reasons, and "
-    "the new post must avoid them."
+    "the new post must avoid them. When the data has banned_words, never use any of them."
 )
 
 POST_PROMPT_HEADER = "Brand profile, vertical guide, post, objective and language:\n"
@@ -272,6 +272,7 @@ def build_post_prompt(
     slot: CalendarSlot,
     tz: tzinfo,
     feedback: dict[str, Any] | None = None,
+    banned_words: Sequence[str] = (),
 ) -> str:
     """The profile's values (no confidence, no evidence: snippets are crawl text), the guide, the
     slot, the objective and the language; with `feedback` ({"reasons", "note"}), why a reviewer
@@ -279,7 +280,7 @@ def build_post_prompt(
     values = {name: field["value"] for name, field in profile.model_dump(mode="json").items()}
     local = slot.starts_at.astimezone(tz)
     angles = next((p.angles for p in fields.pillars if p.name == slot.pillar), [])
-    data = {
+    data: dict[str, Any] = {
         "profile": values,
         "guide": guide.model_dump(mode="json"),
         "post": {
@@ -298,6 +299,8 @@ def build_post_prompt(
     }
     if feedback is not None:
         data["rejected"] = feedback
+    if banned_words:
+        data["banned_words"] = list(banned_words)
     return POST_PROMPT_HEADER + json.dumps(data, ensure_ascii=False)
 
 
@@ -598,6 +601,13 @@ async def _overlay(
     return made
 
 
+async def _banned_words(db: AsyncSession, workspace_id: uuid.UUID) -> list[str]:
+    found: list[str] | None = await db.scalar(
+        select(Workspace.banned_words).where(Workspace.id == workspace_id)
+    )
+    return found or []
+
+
 async def check_variant(
     registry: ProviderRegistry,
     http: SafeHttpClient,
@@ -631,6 +641,7 @@ async def check_variant(
         media, profile_key = await publishing.route_for(
             db, brand_id=brand_id, platform=platform, asset_id=asset.id if asset else None
         )
+        banned = await _banned_words(db, workspace_id)
     problems = await publishers[platform].validate(
         PostSpec(
             workspace_id=workspace_id,
@@ -666,7 +677,7 @@ async def check_variant(
         hashtags=hashtags,
         link=link,
         images=images,
-        banned_words=(),
+        banned_words=banned,
         job_id=job_id,
     )
     if asset is None:
@@ -714,6 +725,7 @@ async def draft(
             AiImages,
             await db.scalar(select(Workspace.ai_images).where(Workspace.id == workspace_id)),
         )
+        banned = await _banned_words(db, workspace_id)
         photos = await _real_photos(db, workspace_id, brand_id, avoid_assets, MIN_SCENES)
     photo = photos[0] if photos else None
     profile = BrandProfile.model_validate(current.fields)
@@ -725,7 +737,7 @@ async def draft(
         workspace_id=workspace_id,
         job_id=job_id,
         system=POST_SYSTEM,
-        prompt=build_post_prompt(profile, guide, fields, slot, tz, feedback),
+        prompt=build_post_prompt(profile, guide, fields, slot, tz, feedback, banned),
     )
     await ctx.raise_if_cancelled()
     text = f"{copy.hook}\n\n{copy.body}\n\n{copy.cta}"

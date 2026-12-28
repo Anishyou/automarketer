@@ -18,6 +18,7 @@ from sqlalchemy import (
     text,
     true,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, WorkspaceScoped
@@ -59,6 +60,10 @@ class Workspace(Base):
     auto_write: Mapped[bool] = mapped_column(Boolean, server_default=true())
     # FR-L3: provider spend per UTC month; NULL, or more than the instance allows, means its cap.
     monthly_budget_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    # FR-L4: the IANA zone new brands start in; NULL: UTC, until the browser that adds one says.
+    timezone: Mapped[str | None] = mapped_column(String(64))
+    # FR-L4: words no post may use; the gate blocks a post that does (FR-E5).
+    banned_words: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
 
 
 class User(Base):
@@ -86,6 +91,8 @@ class Membership(WorkspaceScoped, Base):
     )
     # varchar + CHECK, not a native enum: native enums are awkward in forward-only migrations.
     role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False, length=16))
+    # FR-L4: whether they get the approval emails; only for a role that may approve.
+    approval_emails: Mapped[bool] = mapped_column(Boolean, server_default=true())
 
 
 class UserSession(Base):

@@ -22,6 +22,7 @@ export const membersQuery = (workspaceId: string | undefined) =>
           email: m.email,
           role: m.role,
           invited: false,
+          approvalEmails: m.approval_emails,
         })),
         ...data.invites.map((i) => ({
           id: i.id,

@@ -31,7 +31,9 @@ async def list_all(
     return [(member, email) for member, email in members], list(invites)
 
 
-async def _lock(db: AsyncSession, membership_id: uuid.UUID) -> tuple[Membership, str]:
+async def _lock(
+    db: AsyncSession, membership_id: uuid.UUID, *, owner_too: bool = False
+) -> tuple[Membership, str]:
     """The member, locked so concurrent changes come one after the other, and their email."""
     row = (
         await db.execute(
@@ -45,16 +47,23 @@ async def _lock(db: AsyncSession, membership_id: uuid.UUID) -> tuple[Membership,
     if row is None:  # removed after authorize
         raise AppError("membership_not_found", 404, "Membership not found")
     member, email = row
-    if allows(member.role, Permission.own):
+    if not owner_too and allows(member.role, Permission.own):
         raise AppError("owner_fixed", 409, "The owner can't be changed or removed.")
     return member, email
 
 
-async def change_role(
-    db: AsyncSession, membership_id: uuid.UUID, actor_id: uuid.UUID, role: Role
+async def update(
+    db: AsyncSession,
+    membership_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    role: Role | None,
+    approval_emails: bool | None,
 ) -> tuple[Membership, str]:
-    member, email = await _lock(db, membership_id)
-    if member.role != role:
+    """Sets what is not None; the owner's approval emails can change, their role can't."""
+    member, email = await _lock(db, membership_id, owner_too=role is None)
+    if approval_emails is not None:
+        member.approval_emails = approval_emails
+    if role is not None and member.role != role:
         audit.record(
             db,
             member.workspace_id,

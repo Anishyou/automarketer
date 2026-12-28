@@ -1,15 +1,16 @@
-"""GET and PATCH /v1/workspaces/{workspace_id}: the name (FR-A3), AI images (FR-N2), automatic
-post writing (FR-E1) and the monthly budget (FR-L3); GET …/usage, what was used of each limit."""
+"""GET and PATCH /v1/workspaces/{workspace_id}: its settings (FR-A3, FR-E1, FR-L3, FR-L4, FR-N2);
+GET …/usage, what was used of each limit (FR-L3)."""
 
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 from app.api.deps import Db, authorize
+from app.api.validation import CONTROL, ZoneName, refuse
 from app.core.permissions import Permission
 from app.core.settings import CAP_MAX, get_settings
 from app.domain.accounts import AiImages, Workspace
@@ -19,6 +20,12 @@ router = APIRouter(
     prefix="/v1/workspaces",
     dependencies=[Depends(authorize(read=Permission.view, write=Permission.manage))],
 )
+
+
+Word = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60), refuse(CONTROL)
+]
+NULLABLE = {"monthly_budget_usd", "timezone"}
 
 
 class WorkspaceIn(BaseModel):
@@ -33,11 +40,22 @@ class WorkspaceIn(BaseModel):
     # null: the instance's own cap. A budget above that cap counts as the cap.
     monthly_budget_usd: Annotated[Decimal, Field(ge=1, le=CAP_MAX, decimal_places=2)] | None = None
 
+    # The zone new brands start in; null: UTC until the browser that adds one says.
+    timezone: ZoneName | None = None
+    # Words no post may use, checked in new and edited posts (FR-E5).
+    banned_words: Annotated[list[Word], Field(max_length=200)] | None = None
+
+    def changes(self) -> dict[str, Any]:
+        """What to set: null means something only for the columns that can be empty."""
+        sent = self.model_dump(exclude_unset=True)
+        return {k: v for k, v in sent.items() if v is not None or k in NULLABLE}
+
     @model_validator(mode="after")
-    def _not_empty(self) -> Self:
-        values = (self.name, self.ai_images, self.auto_write)
-        if all(v is None for v in values) and "monthly_budget_usd" not in self.model_fields_set:
-            raise ValueError("send name, ai_images, auto_write or monthly_budget_usd")
+    def _check(self) -> Self:
+        if not self.changes():
+            raise ValueError("send at least one setting")
+        if self.banned_words is not None:
+            self.banned_words = list({w.casefold(): w for w in self.banned_words}.values())
         return self
 
 
@@ -47,6 +65,8 @@ class WorkspaceOut(BaseModel):
     ai_images: AiImages
     auto_write: bool
     monthly_budget_usd: float | None
+    timezone: str | None
+    banned_words: list[str]
 
 
 class BudgetOut(BaseModel):
@@ -83,6 +103,8 @@ def _out(workspace: Workspace) -> WorkspaceOut:
             "ai_images": workspace.ai_images,
             "auto_write": workspace.auto_write,
             "monthly_budget_usd": workspace.monthly_budget_usd,
+            "timezone": workspace.timezone,
+            "banned_words": workspace.banned_words,
         }
     )
 
@@ -94,17 +116,7 @@ async def get_workspace(workspace_id: uuid.UUID, db: Db) -> WorkspaceOut:
 
 @router.patch("/{workspace_id}")
 async def update_workspace(workspace_id: uuid.UUID, body: WorkspaceIn, db: Db) -> WorkspaceOut:
-    workspace = await workspaces.update(
-        db,
-        workspace_id,
-        name=body.name,
-        ai_images=body.ai_images,
-        auto_write=body.auto_write,
-        budget=(
-            (body.monthly_budget_usd,) if "monthly_budget_usd" in body.model_fields_set else None
-        ),
-    )
-    return _out(workspace)
+    return _out(await workspaces.update(db, workspace_id, body.changes()))
 
 
 @router.get("/{workspace_id}/usage")
