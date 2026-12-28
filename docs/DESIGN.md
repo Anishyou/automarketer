@@ -386,7 +386,11 @@ provider and viewport once.
   the pillar suggestion Banners of the strategy screen below and no save action; the three pillar
   errors and limits of the strategy screen apply, and "Continue" with an error focuses the first
   invalid field (or scrolls to the section's error). The form is locked while it saves. Until the
-  strategy has loaded the primary is "Skip for now". "Continue" sends `PUT …/strategy` (a failure
+  strategy has loaded the primary is "Skip for now". A brand without a country starts with the one of
+  the browser's language ("de-AT" is Austria), shown in the Country Select to keep, change or clear;
+  a language without one leaves "Choose a country", which stops nothing, and a saved country is
+  never replaced by the guess. "Continue" sends the country when it changed (`PATCH
+  /v1/brands/{id}`), then `PUT …/strategy` (a failure of either
   toasts the strategy screen's save failure and stays), then `POST …/calendar/generate` `{}`, and goes on
   even when that POST fails. Accounts (FR-H8) has the designed h1, lead and rows on the brand's
   social accounts: each arrival lists them again (`GET …/social-accounts`, Skeleton rows in an
@@ -404,11 +408,12 @@ provider and viewport once.
   danger "Couldn't load social accounts" / "Check your connection and try again." with "Try
   again"; a failed check shows the settings page's partner warning above the rows. Leaving the step
   drops every late answer. "Continue" needs one listed account Connected; "Skip for now" always
-  goes on. First calendar: while the job runs, "Planning posts" with "{n} %" and a Progress
+  goes on. First calendar ("Your first weeks", because a held brand's plan covers 5 and others 4): while the
+  job runs, "Planning posts" with "{n} %" and a Progress
   "Planning posts"; when it is done, the designed lead, "Times in {zone}." ("UTC" for UTC, else
   the zone's last part, `_` as spaces, and "time") and `CalendarPreview` from tomorrow in the
-  brand zone (`GET …/calendar` 28 days); a failed job or POST shows Banner danger "Couldn't plan
-  your first 4 weeks" / "Try again, or plan it later from the calendar." with "Try again" (plans
+  brand zone (`GET …/calendar` for the `weeks` the generate answered); a failed job or POST shows
+  Banner danger "Couldn't plan your first weeks" / "Try again, or plan it later from the calendar." with "Try again" (plans
   again). A plan that ends skipped (the strategy was saved again while it ran, for example after
   Back and Continue) is planned again at once and shows "Planning posts" meanwhile; an earlier
   plan never shows while a new one runs. A skipped Strategy shows Banner "Nothing planned yet" / "Save your strategy, then plan
@@ -459,13 +464,16 @@ provider and viewport once.
   whole number from 0 to 100 shows "Use whole numbers from 0 to 100." The form is locked while it
   saves. A failed save toasts "Couldn't save the strategy" with "Some of it is outside what we can
   plan. Check each section and try again." for a 422, else "Check your connection and try
-  again.", and keeps the form.
+  again.", and keeps the form. Saving sends a changed country first (`PATCH /v1/brands/{id}`), then
+  the strategy; a country that saved stays saved when the strategy then fails. For a viewer the whole
+  form is disabled, there is no "Save strategy" and a Banner says "You can't change this strategy" /
+  "Ask someone who can edit it."
 - `/brands/[id]/calendar` (in the shell, title "Calendar · AutoMarketer", no pill): the Calendar
   screen on the API, showing the planned slots (a written post shows as its slot, locked), every date
   and time in the brand zone from `GET …/calendar`. It opens on the Month
   view on a desktop and on the Week view below `lg` (month cells are too small for text cards); the Week view starts on today's week in
-  the brand zone. The caption counts everything planned from today through today + 28, the last
-  day a generation plans; each grid loads its
+  the brand zone. The caption counts everything planned from today through the next 92 days,
+  the longest range the API lists; each grid loads its
   own days, a Skeleton card per day with `aria-busy` while it loads; a failure (including a range
   too far ahead) shows Banner danger "Couldn't load the calendar" / "Check your connection and try
   again." with "Try again". Cards are text cards: the time and platform icon over the idea as
@@ -507,7 +515,10 @@ provider and viewport once.
   post" / "Check your connection and try again.". When two moves of one slot overlap, only the
   latest one's answer shows a toast, and the calendar is read again once none is in flight. After a
   move, an Undo or a refusal, focus goes to the slot's card on its day, or to the period heading
-  when the card is gone. "Generate the next 4 weeks" follows its job:
+  when the card is gone. "Generate the next 4 weeks" says 5 while the brand's drafts wait for its
+  photos (the API's `default_weeks`; the progress and the toast name the weeks its job plans), as does
+  the empty state's "We write 4 weeks of posts from your strategy. Nothing goes out until you approve
+  it." It follows its job:
   "Planning the next 4 weeks" with "{n} %" (a status region) and a Progress "Planning posts"
   (cards from tomorrow on are Skeletons; when the button that started it is gone, focus moves to
   the progress), then toasts "Next 4 weeks planned" / "{n} posts planned. Nothing is posted until
@@ -1028,6 +1039,11 @@ primary "Save strategy" beside the title (phone: a bar above the tab bar). Then 
   of pillar Cards: "Pillar name", "Example angle" rows, "Add angle", Remove (disabled at 4, Tooltip
   "Keep at least 4 pillars").
 - Language: Checkbox rows.
+- Country: a Select under its `h2` of every country with a public holiday calendar, by English name
+  ("Choose a country" while there is none, "No country" first to clear it; typing jumps to a name).
+  Under it "We plan around its public holidays and seasons." or, without one, "Without a country, we
+  plan no public holidays and use the northern hemisphere's seasons.", then "Posts already planned
+  stay as they are until you generate the calendar again."
 - Content mix: a 24 px capsule bar of segments `--chart-1` / `--chart-2` / `--chart-4` that follows
   the numbers, a text legend ("Images 60 %"), then the Images, Carousels and Videos inputs and
   "Total 100 %".
@@ -1192,7 +1208,7 @@ a slot that can still change; a written or past one keeps its line ("This post i
 
 - **Add post:** a secondary Button with `Plus` at the end of the Month / Week row (its own row below
   `sm`), not in the empty state. It opens a Sheet "Add a post" / "We write it from your idea. Until
-  it's written, generating the next 4 weeks again replaces it.": Idea (Textarea, 120 characters, line
+  it's written, generating the calendar again replaces it.": Idea (Textarea, 120 characters, line
   breaks become spaces), Platform and Pillar (Selects of the saved strategy's), Format (ToggleGroup;
   for Google Business only Image, with "Google Business Profile posts are images."), Date and Time
   with the zone under them. Focus starts in Idea. The date is the first empty day shown from tomorrow

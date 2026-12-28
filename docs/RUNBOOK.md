@@ -180,6 +180,12 @@ Owner photos re-pick the visuals of unapproved drafts 10 minutes after they arri
 `photo_repick` job): those drafts go back through the check and still need an approval. While the hold
 is on, the calendar says until when under "Write posts automatically".
 
+A calendar generated without `weeks` covers 4 weeks from tomorrow, and 5 while the brand's drafts are
+held, so waiting for photos costs none of the 4 weeks. Its public holidays are the national ones of
+the brand's country, set in onboarding or on the strategy page (a region only through `PATCH
+/v1/brands/{brand_id}`); without a country there are none and the seasons are northern. A changed
+country counts from the next generation on; slots already planned stay.
+
 Retention (NFR-S8), enforced by the worker:
 
 - raw crawl pages (`crawl_pages`): 30 days;

@@ -175,9 +175,11 @@ make build       # docker build api + next build
   `components/brand/add-post-sheet.tsx`, not passed for a viewer; a slot's post links to Review or, past review, to
   its page; a line says until when the drafts are held);
   `apps/web/lib/api/strategy.ts` — `toStrategy`/`toStrategyIn`/`toSlot` between the API and the view
-  types, `useStrategy` (load, edits, one pillar suggestion per visit, PUT) shared by the strategy page
-  and the onboarding wizard, `strategyQuery`, `useBrandHeader` (masthead from the profile);
-  `apps/web/lib/api/workspace.ts` — `workspaceQuery` (`auto_write`)
+  types, `useStrategy` (load, edits, one pillar suggestion per visit; a save PATCHes a changed brand country, then
+  PUTs) shared by the strategy page and the onboarding wizard (which passes the browser's country as the guess), `strategyQuery`, `useBrandHeader` (masthead from the profile);
+  `apps/web/lib/api/workspace.ts` — `workspaceQuery` (`auto_write`);
+  `apps/web/lib/countries.ts` — `countries` (the codes of the API's `holidays` library, kept equal by
+  `tests/unit/test_countries.py`) and `browserCountry`
 - `apps/web/app/(app)/posts/[id]/` — the post page (`PostDetail` in `components/post/post-detail.tsx`, with
   `BackLink` and `TryAgainBanner`): `GET /v1/posts/{post_id}` and `…/attempts`, then the brand header and zone
   (`GET …/calendar`), and `GET /v1/posts/{post_id}/metrics` (034) and `…/clicks` (033) only once a variant is live;
@@ -317,6 +319,7 @@ make build       # docker build api + next build
   NULL = proposed; `Platform` lives here), service `app/services/strategy/strategies.py` (`propose(profile)` reads
   only the current BrandProfile: objective by vertical, cadence, languages, mix), router `app/api/strategy.py`
   (`GET/PUT /v1/brands/{brand_id}/strategy`; GET without a row returns the defaults and writes nothing;
+  `StrategyOut.country` is the brand's country, read only here and set by `PATCH /v1/brands/{brand_id}`;
   `POST …/strategy/pillars` queues the `strategy_pillars` job, 409 `strategy_saved` once saved, because the job
   only fills a proposed strategy); control-character checks for JSONB text in `app/api/validation.py`
 - Calendar (FR-D3/D6/H7): model `CalendarSlot` in `app/domain/calendar.py` (`calendar_slots`, UTC `starts_at`, the
@@ -324,9 +327,10 @@ make build       # docker build api + next build
   holiday pull and season are code, the LLM writes only ideas via `ideas_model(n)`; local times become UTC only
   through dateutil's bundled zones, `get_zonefile_instance()` + `resolve_imaginary`, never `zoneinfo`), router
   `app/api/calendar.py` (`POST /v1/brands/{brand_id}/calendar/generate` queues `calendar_generation`, 409
-  `strategy_not_saved` without a saved strategy; `GET …/calendar?from=&to=` in local dates, by default
-  tomorrow through tomorrow + 27 in the brand zone, the default generation window (the window a default generate
-  requested now would plan); each `SlotOut` has `post_id` and `post_status`, the slot's post or null, and
+  `strategy_not_saved` without a saved strategy; without `weeks` it plans `calendar.default_weeks`: 5 while
+  `Brand.drafts_held_until` is in the future, else 4, and the answer's `weeks` is what the job plans; `GET …/calendar?from=&to=` in local dates, by default
+  `default_weeks` (also in the answer) from tomorrow in the brand zone, the default generation window (the window a
+  default generate requested now would plan); each `SlotOut` has `post_id` and `post_status`, the slot's post or null, and
   `drafts_held_until` is the brand's draft hold, which may be past); the job in
   `app/workers/handlers/calendar_generation.py` replaces only the brand's slots inside its window that have no post
   and writes nothing when the strategy was saved again meanwhile. Slot editing (FR-D4): a slot is editable when it
