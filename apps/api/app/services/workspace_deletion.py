@@ -23,6 +23,7 @@ from app.providers.aggregator import AggregatorClient, AggregatorError
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key, workspace_export_key
 from app.services import audit, workspace_export
+from app.services.publishing import MAYBE_LIVE
 
 log = structlog.get_logger()
 
@@ -65,12 +66,19 @@ async def cancel(db: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID) 
     missed = select(CalendarSlot.id).where(
         CalendarSlot.id == Post.slot_id, CalendarSlot.starts_at <= func.now()
     )
+    # A post already handed to its publish job, unless part of it is or may be live: that goes on.
+    waiting = select(Job.id).where(Job.id == Post.publish_job_id, Job.status == JobStatus.queued)
+    live = select(PublishAttempt.id).where(
+        PublishAttempt.post_id == Post.id,
+        PublishAttempt.status.in_(MAYBE_LIVE),
+    )
     await db.execute(
         update(Post)
         .where(
             Post.workspace_id == workspace_id,
             ((Post.status == "approved") & missed.exists())
-            | ((Post.status == "scheduled") & (Post.publish_at <= func.now())),
+            | ((Post.status == "scheduled") & (Post.publish_at <= func.now()))
+            | ((Post.status == "publishing") & waiting.exists() & ~live.exists()),
         )
         .values(status="failed", failure_reason=MISSED)
         .execution_options(synchronize_session=False)
@@ -84,14 +92,13 @@ async def _locked(db: AsyncSession, workspace_id: uuid.UUID) -> Workspace:
     """The workspace, unless its time to cancel ended while the request waited for the lock."""
     workspace = await db.scalar(
         select(Workspace)
-        .where(
-            Workspace.id == workspace_id,
-            Workspace.delete_after.is_(None) | (Workspace.delete_after > func.now()),
-        )
+        .where(Workspace.id == workspace_id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if workspace is None:
+    # Read after the wait, on the clock that moves: now() is when the request's transaction began.
+    now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+    if workspace is None or (workspace.delete_after is not None and workspace.delete_after <= now):
         raise AppError("workspace_not_found", 404, "Workspace not found")
     return workspace
 
@@ -113,7 +120,8 @@ async def run_due(
             await db.scalars(
                 select(Workspace.id)
                 .where(Workspace.delete_after <= func.now())
-                .order_by(Workspace.delete_after, Workspace.id)
+                # In any order, so one that keeps failing slowly is not always ahead of the rest.
+                .order_by(func.random())
             )
         )
     count = 0
@@ -144,7 +152,9 @@ async def _delete(
             workspace = await db.scalar(
                 select(Workspace)
                 .where(Workspace.id == workspace_id, Workspace.delete_after <= func.now())
-                .with_for_update(skip_locked=True)
+                # key_share: a click on a published short link, which names the workspace, never
+                # waits for the storage or the partner.
+                .with_for_update(skip_locked=True, key_share=True)
             )
             if workspace is None:  # another worker has it
                 return False

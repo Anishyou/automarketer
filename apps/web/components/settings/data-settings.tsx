@@ -188,7 +188,7 @@ export function DataSettings({
           <AlertDialogHeader>
             <AlertDialogTitle>{`Delete ${workspaceName}?`}</AlertDialogTitle>
             <AlertDialogDescription>
-              {`Everyone but you loses access straight away and nothing more is posted. After ${GRACE_DAYS} days we can't bring anything back.`}
+              {`Everyone but you loses access straight away and nothing more is posted. After ${GRACE_DAYS} days we can't bring anything back. If you're in no other workspace, your sign-in is deleted too, and the same goes for everyone else here.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <Field className="max-w-none">

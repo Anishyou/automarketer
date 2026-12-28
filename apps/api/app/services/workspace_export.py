@@ -35,7 +35,7 @@ from app.domain.social_accounts import AggregatorProfile, SocialAccount
 from app.domain.strategy import Strategy
 from app.domain.usage import UsageRecord
 from app.domain.webhooks import Webhook
-from app.providers.email.base import Email, EmailProvider
+from app.providers.email.base import Email, EmailError, EmailProvider
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key, workspace_export_key
 from app.services import audit
@@ -178,7 +178,10 @@ async def run(
             f"The copy of your workspace is ready. Sign in to download it: {url}\n\n"
             f"You can download it until {expires_at.day} {expires_at:%b}.\n"
         )
-        await email.send(Email(to=to, subject="Your AutoMarketer export is ready", text=text))
+        try:
+            await email.send(Email(to=to, subject="Your AutoMarketer export is ready", text=text))
+        except EmailError:  # the page offers the file all the same
+            log.warning("workspace_export_email_failed", workspace_id=str(ctx.workspace_id))
     return {"outcome": "stored", "expires_at": expires_at.isoformat(), "size_bytes": len(data)}
 
 

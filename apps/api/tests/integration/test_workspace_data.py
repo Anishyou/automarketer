@@ -1,5 +1,6 @@
 """Export and deletion of a workspace (FR-L5, NFR-C4)."""
 
+import asyncio
 import io
 import json
 import re
@@ -16,15 +17,18 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app import worker
+from app.core.errors import AppError
 from app.core.security import hash_token, secret_box
 from app.core.settings import get_settings
 from app.db.base import Base
 from app.domain.accounts import ApiKey, Membership, Role, User
 from app.domain.assets import Asset
 from app.domain.jobs import Job, JobStatus
+from app.domain.posts import PostVariant
 from app.domain.publishing import PublishAttempt
 from app.domain.social_accounts import AggregatorProfile, profile_key_aad
 from app.providers.aggregator import AggregatorClient, build_aggregator
+from app.providers.email.base import Email, EmailError
 from app.providers.email.fake import FakeEmailProvider
 from app.providers.storage.base import ObjectNotFound
 from app.providers.storage.keys import asset_key, export_key, workspace_export_key
@@ -254,6 +258,45 @@ class TestPause:
         assert (await rig.tick())["scheduled"] == 1
         assert await status_of(c, later.post_id) == ("scheduled", None)
 
+    @pytest.mark.parametrize("live", [False, True])
+    async def test_fr_l5_a_post_handed_to_its_job_does_not_go_out_days_late(
+        self, committed: Committed, storage: LocalDiskStorage, live: bool
+    ) -> None:
+        c = committed
+        rig = Publishing(c, storage)
+        post = await seed_post(
+            c.engine, c.workspace_id, starts_in=timedelta(minutes=-1), storage=storage
+        )
+        await rig.tick()
+        assert await status_of(c, post.post_id) == ("publishing", None)
+        if live:  # one channel is out already, so the others follow
+            async with AsyncSession(c.engine) as db, db.begin():
+                variant = await db.scalar(
+                    select(PostVariant).where(PostVariant.post_id == post.post_id)
+                )
+                assert variant is not None
+                db.add(
+                    PublishAttempt(
+                        workspace_id=c.workspace_id,
+                        post_id=post.post_id,
+                        post_variant_id=variant.id,
+                        platform=variant.platform,
+                        attempt_no=1,
+                        round=1,
+                        idempotency_key=f"{variant.id}:1",
+                        status="unknown",
+                    )
+                )
+        await sql(
+            c.engine,
+            "UPDATE workspaces SET delete_after = now() + interval '1 day' WHERE id = :i",
+            i=c.workspace_id,
+        )
+        async with AsyncSession(c.engine) as db:
+            await workspace_deletion.cancel(db, c.workspace_id, await owner_of(c))
+        want = ("publishing", None) if live else ("failed", workspace_deletion.MISSED)
+        assert await status_of(c, post.post_id) == want
+
     async def test_fr_l5_an_export_still_runs(self, committed: Committed) -> None:
         c = committed
         await sql(
@@ -269,6 +312,12 @@ class TestPause:
 
         assert await make_worker(c.engine, handlers={"workspace_export": run}).run_once()
         assert ran == [job]
+        # Once the deletion is due nobody could download it, and its file would be left behind.
+        await add_job(c.engine, c.workspace_id, "workspace_export")
+        await sql(
+            c.engine, "UPDATE workspaces SET delete_after = now() WHERE id = :i", i=c.workspace_id
+        )
+        assert not await make_worker(c.engine, handlers={"workspace_export": run}).run_once()
 
 
 async def owner_of(c: Committed) -> uuid.UUID:
@@ -358,6 +407,56 @@ class TestDelete:
             assert await workspace_deletion.run_due(a.engine, storage, aggregator, box) == 0
         assert (await a.snapshot())["assets"]  # still named, so still found next time
         assert await workspace_deletion.run_due(a.engine, storage, aggregator, box) == 1
+
+    async def test_fr_l5_a_cancel_that_waited_past_the_end_is_refused(
+        self,
+        pair: tuple[Stored, Stored],
+        storage: LocalDiskStorage,
+        aggregator: AggregatorClient,
+    ) -> None:
+        a, _ = pair
+        user_id = await owner_of(Committed(a.engine, a.workspace_id))
+        await sql(
+            a.engine,
+            "UPDATE workspaces SET delete_after = now() + interval '300 ms' WHERE id = :i",
+            i=a.workspace_id,
+        )
+        async with AsyncSession(a.engine) as db:
+            await db.execute(select(func.now()))  # the request's transaction starts in time
+            await asyncio.sleep(0.4)
+            with pytest.raises(AppError, match="Workspace not found"):
+                await workspace_deletion.cancel(db, a.workspace_id, user_id)
+        box = secret_box(get_settings())
+        assert await workspace_deletion.run_due(a.engine, storage, aggregator, box) == 1
+
+    async def test_fr_l5_a_short_link_click_never_waits_for_a_deletion(
+        self,
+        pair: tuple[Stored, Stored],
+        storage: LocalDiskStorage,
+        aggregator: AggregatorClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        a, _ = pair
+        await a.due()
+        clicked = 0
+
+        async def slow(self: Any, key: str) -> None:
+            nonlocal clicked
+            if clicked == 0:
+                await sql(
+                    a.engine,
+                    "INSERT INTO link_clicks SELECT (jsonb_populate_record(c, "
+                    "jsonb_build_object('id', gen_random_uuid()))).* FROM link_clicks c "
+                    "WHERE workspace_id = :i LIMIT 1",
+                    i=a.workspace_id,
+                )
+            clicked += 1
+
+        monkeypatch.setattr(LocalDiskStorage, "delete", slow)
+        box = secret_box(get_settings())
+        async with asyncio.timeout(20):
+            assert await workspace_deletion.run_due(a.engine, storage, aggregator, box) == 1
+        assert clicked
 
     async def test_fr_l5_a_running_job_is_waited_for(
         self,
@@ -486,6 +585,16 @@ class TestExport:
         async with AsyncSession(a.engine) as db:
             found = await workspace_export.view(db, storage, a.workspace_id)
         assert found is not None and found.status == "ready" and found.url
+
+    async def test_fr_l5_a_failed_email_does_not_lose_the_file(
+        self, pair: tuple[Stored, Stored]
+    ) -> None:
+        class Down(FakeEmailProvider):
+            async def send(self, email: Email) -> None:
+                raise EmailError("down")
+
+        _, job = await self._run(pair[0], Down())
+        assert (job["status"], job["result"]["outcome"]) == ("succeeded", "stored")
 
     async def test_fr_l5_the_file_is_deleted_after_a_week(
         self, pair: tuple[Stored, Stored], storage: LocalDiskStorage
