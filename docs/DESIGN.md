@@ -419,9 +419,10 @@ provider and viewport once.
   link. Check your connection and try again." On Photos, "Skip for now" tells the API and moves on
   when it answers; while it runs, it, "Back", "Exit" and "Send link" are disabled, and it is disabled
   while "Send link" runs. A failed skip toasts "Something went wrong" / "Check your connection and
-  try again." and stays, with focus back on "Skip for now". After a link was sent, the First calendar
-  lead adds "We'll write the drafts once the photos arrive, or when the link expires." Exit goes to
-  `/brands`.
+  try again." and stays, with focus back on "Skip for now". While the server holds the brand's
+  drafts for its photos and automatic writing is on, the First calendar lead adds "We'll write the
+  drafts once the photos arrive, or when the link expires."; so not after a skip, even when a link is
+  sent afterwards. Exit goes to `/brands`.
 - `/brands/[id]/profile` (in the shell, title "Brand profile · AutoMarketer", no pill): the Brand
   profile editor on the API. Masthead: the profile's name and first colour, no logo and no website
   line (no API gives a brand's website). Caption "Version {n}, saved {d MMM}" plus " by you" for
@@ -460,8 +461,8 @@ provider and viewport once.
   plan. Check each section and try again." for a 422, else "Check your connection and try
   again.", and keeps the form.
 - `/brands/[id]/calendar` (in the shell, title "Calendar · AutoMarketer", no pill): the Calendar
-  screen on the API, showing the planned slots (written posts appear in Review, not on the
-  cards), every date and time in the brand zone from `GET …/calendar`. It opens on the Month
+  screen on the API, showing the planned slots (a written post shows as its slot, locked), every date
+  and time in the brand zone from `GET …/calendar`. It opens on the Month
   view on a desktop and on the Week view below `lg` (month cells are too small for text cards); the Week view starts on today's week in
   the brand zone. The caption counts everything planned from today through today + 28, the last
   day a generation plans; each grid loads its
@@ -471,8 +472,12 @@ provider and viewport once.
   plain text in place of the photo, the pillar, no status Badge; named "{EEE d MMM, HH:mm},
   {platform}, {pillar}". The Sheet shows the idea, "{pillar}, {format}", "Why now: …" (hidden when
   the slot's why now is empty, as for a slot the user added), When (with the zone, "Mon 26 Oct,
-  18:00 London time") and Where; no Open post, Review or failed-post state.
-  Moving works as in the prototype: the hint reads "Drag a post to another day to move it, or open
+  18:00 London time") and Where. Add post, New idea and Remove post work as in "Add, remove, new idea"
+  of the Calendar screen, on the saved strategy (without one there is no Add post); a viewer sees
+  none of the three.
+  A new idea is followed through its job; a slot moved meanwhile keeps its new day and gets the idea
+  its move asked for. Moving works as in the prototype: the hint reads "Drag a post to another day to
+  move it, or open
   it to see more." ("Open a post to see it or move it." below `lg`), and a future slot without a
   post drags to another day or moves with the Sheet's "Move to another day" and "Move post"
   (`PATCH /v1/calendar-slots/{id}`), keeping its brand-zone time. A viewer's cards don't drag and
@@ -481,8 +486,14 @@ provider and viewport once.
   planned". A day is a target only when the slot's time on it is after now and at most 366 days
   ahead: other days don't highlight, a drop there does nothing, "Move post" stays disabled, and the
   date field's `max` is that last day. A slot that is locked shows, where the move form would be,
-  "This post is written." with a secondary Button link "Change its time in Review" (`/review`) for
-  a slot with a post, or "This time has passed." for a past one; their cards don't drag and their
+  "This time has passed." for a past one, or for a slot with a post one line on its status
+  and a secondary Button link: for `needs_review`
+  "This post is written." and "Change its time in Review" (`/review`), for every other status "Open
+  post" (`/posts/{id}`) under "This post is being written." (`draft`, `generating`), "This post is
+  approved.", "This post was rejected.", "This post was skipped, so it won't go out.", "This post is
+  scheduled.", "This post is going out now." (`publishing`), "This post is published.", "This post is
+  exported for you to post by hand." or "This post couldn't be published." (`failed`); their cards
+  don't drag and their
   names end with ", post written" or ", time passed". The card moves at once and the toast shows
   only after the API answers: "Post moved" / "It's now planned for {EEE d MMM, HH:mm}." with Undo
   (a prototype post keeps "Post moved" / "It now goes out {EEE d MMM, HH:mm}."); Undo sends the old
@@ -521,7 +532,10 @@ provider and viewport once.
   "Check your connection and try again." (error). Between the title row and the generation
   progress, a 44 px Switch row: Switch `auto-write` with the Label "Write posts automatically" and
   the caption "We write each post 8 days before it goes out, for every brand in this workspace.
-  Nothing is posted until you approve it." It shows the first membership's workspace
+  Nothing is posted until you approve it." While it is on and the brand's drafts wait for its photos,
+  a second caption line says "We're waiting for photos before we write this brand's posts, until {EEE
+  d MMM, HH:mm} at the latest. Use Write posts to write them now." It shows the first membership's
+  workspace
   `auto_write`, only once `GET /v1/me` and `GET /v1/workspaces/{id}` have answered (left out when
   either fails); editors and viewers see it disabled with the Tooltip "Ask an owner or admin to
   change this". A change shows at once and PATCHes `{"auto_write": on}`; changes while it saves are
@@ -1172,8 +1186,8 @@ Review. "Generate the next 4 weeks" shows progress and skeleton cards. States: p
 nothing planned (one call to action), generating, a post that couldn't be written (Try again,
 Choose a photo). On a phone the month shows thumbnails only; Week is the full-size view.
 
-**Add, remove, new idea** (FR-D4, job 056; prototype only, through the optional `slotEditing` prop:
-without it none of this renders). To people a slot is a "post". New idea and Remove post show only on
+**Add, remove, new idea** (FR-D4, job 056; through the optional `slotEditing` prop: without it, as for
+a viewer, none of this renders). To people a slot is a "post". New idea and Remove post show only on
 a slot that can still change; a written or past one keeps its line ("This post is written.").
 
 - **Add post:** a secondary Button with `Plus` at the end of the Month / Week row (its own row below
@@ -1215,8 +1229,8 @@ a slot that can still change; a written or past one keeps its line ("This post i
   | idea job failed | "Couldn't write a new idea" / "This idea stays as it is. Try again, or come back later." |
   | anything else | "Couldn't add the post" ("remove the post", "write a new idea") / "Check your connection and try again." |
 
-- **View only, or while the calendar is planned:** all three are disabled with the move form's
-  Tooltips.
+- **View only:** none of the three. While the calendar is planned they are disabled with the move
+  form's Tooltip.
 - **Prototype states:** Show "Ideas, not written yet" (Nori Kitchen) has slots to open; "Changes"
   picks how the three end (work, take 10 seconds, or a refusal); "View only" is the viewer's
   calendar. The 2-hour rule is real there. Reference screenshots:
