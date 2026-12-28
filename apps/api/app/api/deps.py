@@ -1,5 +1,5 @@
-"""Request dependencies: the signed-in session and user, workspace authorization and the per-IP
-auth limit."""
+"""Request dependencies: the signed-in session and user (with the per-user request limit), workspace
+authorization and the per-IP auth limit."""
 
 import re
 import uuid
@@ -42,6 +42,9 @@ async def current_session(
         )
     if session is None:
         raise AppError("unauthenticated", 401, "Sign in to continue.")
+    # NFR-S7: every signed-in route comes through here. Per user, not per session, so signing in
+    # again gives no fresh allowance. API keys (FR-A4) take a bucket each, by key id.
+    await rate_limit.limit_requests(db, f"user:{session.user_id}")
     return session
 
 
