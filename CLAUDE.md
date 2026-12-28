@@ -89,6 +89,9 @@ make build       # docker build api + next build
   `PROVIDERS=fake` and a loopback `DATABASE_URL`. Locally, stop `make dev-worker` before
   `make test-e2e`, or it claims the journey's jobs without the fixture site.
 - Name tests after the acceptance criterion: `test_fr_b2_rejects_private_ip`.
+- `tests/integration/test_tenant_isolation.py` (NFR-S5) reads the routes, tables and id fields from the app and fails on
+  one it doesn't cover: a new table with a `workspace_id` needs a row in its `seed()`, and a new uuid query or body field a
+  test with another workspace's id plus an `ID_FIELDS` entry.
 
 ## Conventions
 - Routers parse and respond only; logic in `app/services`; providers behind interfaces in
