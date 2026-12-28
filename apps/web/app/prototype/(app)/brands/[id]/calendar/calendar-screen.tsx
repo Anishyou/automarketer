@@ -122,7 +122,7 @@ export function CalendarScreen({
           : code === "calendar_slot_not_found"
             ? []
             : code === "slot_has_post" && x.kind === "slot"
-              ? [{ ...x, postId: "written" }]
+              ? [{ ...x, postId: "written", postStatus: "needs_review" }]
               : [x],
       ),
     );
@@ -237,7 +237,7 @@ export function CalendarScreen({
       onGenerate={generate}
       onMove={(id, at) => setItems((cur) => cur.map((x) => (x.id === id ? { ...x, at } : x)))}
       canMove={canEdit}
-      slotEditing={slotEditing}
+      slotEditing={canEdit ? slotEditing : undefined}
       failedId={failedId}
       retrying={retrying}
       onRetryPost={retry}

@@ -60,7 +60,7 @@ export async function getClicks(postId: string) {
 }
 
 // An API call's answer: the value, or the error's code, message and details.
-async function answer<T>(
+export async function answer<T>(
   call: Promise<{ data?: T; error?: unknown; response: Response }>,
 ): Promise<Answer<T>> {
   try {

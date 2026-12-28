@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { ChevronLeft, ChevronRight, CircleAlert, Plus } from "lucide-react";
-import { statusLabel, statusVariant, type Post } from "@/components/post/types";
+import { statusLabel, statusVariant, type Post, type ReviewStatus } from "@/components/post/types";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -90,9 +90,25 @@ function shift(view: CalendarView, anchor: string, by: number) {
 
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const chip = "rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-semibold";
+// What the Sheet says of a slot's post. One waiting for review links to Review, the others to
+// their post page.
+const postLine: Record<ReviewStatus, string> = {
+  draft: "This post is being written.",
+  generating: "This post is being written.",
+  needs_review: "This post is written.",
+  approved: "This post is approved.",
+  rejected: "This post was rejected.",
+  skipped: "This post was skipped, so it won't go out.",
+  scheduled: "This post is scheduled.",
+  publishing: "This post is going out now.",
+  published: "This post is published.",
+  exported: "This post is exported for you to post by hand.",
+  failed: "This post couldn't be published.",
+};
 // The workspace's automatic post writing (FR-E1): the Switch row's value and its change.
 export type CalendarAutoWrite = {
   on: boolean;
+  heldUntil: string | null; // the brand's posts wait for its photos until then
   canChange: boolean;
   onChange: (on: boolean) => void;
 };
@@ -105,7 +121,7 @@ const platformsOf = (item: CalendarItem) =>
 // `onRange` hears the grid's days as [from, to) on every change.
 // `onWritePosts` and `autoWrite` are the real app's Write posts button and Switch row (the
 // prototype passes neither). `slotEditing` adds Add post, and New idea and Remove post on a slot
-// that can still change (FR-D4). `children` is the prototype's Prototype states pill.
+// that can still change (FR-D4); it is left out for a viewer. `children` is the prototype's Prototype states pill.
 export function CalendarScreen({
   brand,
   basePath,
@@ -243,7 +259,8 @@ export function CalendarScreen({
   // when it is gone. The items may arrive a render after the answer, so focus follows the card
   // until the user clicks or types, or puts focus somewhere else than the body (the card
   // remounting on its day drops it there).
-  const focusAfter = React.useRef<{ id: string; fresh: boolean } | null>(null);
+  // An added post's day may still have to load: focus waits on the heading (`added`).
+  const focusAfter = React.useRef<{ id: string; fresh: boolean; added?: boolean } | null>(null);
   const [focusTick, setFocusTick] = React.useState(0);
   const cardRefs = React.useRef(new Map<string, HTMLButtonElement>());
   const headingRef = React.useRef<HTMLHeadingElement>(null);
@@ -253,7 +270,8 @@ export function CalendarScreen({
     const el = cardRefs.current.get(f.id);
     const active = document.activeElement;
     if (el && active === el) return;
-    if (!f.fresh && active && active !== document.body) {
+    const waiting = f.added && active === headingRef.current;
+    if (!f.fresh && active && active !== document.body && !waiting) {
       focusAfter.current = null; // the user went on
       return;
     }
@@ -261,7 +279,7 @@ export function CalendarScreen({
     if (el) el.focus();
     else if (!items.some((p) => p.id === f.id)) {
       headingRef.current?.focus();
-      focusAfter.current = null;
+      if (!f.added) focusAfter.current = null;
     }
   }, [focusTick, items]);
   React.useEffect(() => {
@@ -322,6 +340,9 @@ export function CalendarScreen({
   // A slot that went while it was changing stays in the Sheet while it closes.
   const sheetItem = listed ?? (changing?.id === sheetId ? changing : undefined);
 
+  const sheetPost = sheetItem?.kind === "slot" ? sheetItem.postId : null;
+  const postStatus = (sheetItem?.kind === "slot" && sheetItem.postStatus) || "needs_review";
+
   // What is open and listed when an answer arrives, which may be long after the press.
   const live = React.useRef({ items, addOpen, sheet: null as string | null });
   React.useEffect(() => {
@@ -336,7 +357,8 @@ export function CalendarScreen({
       if (wasOpen) {
         setAddOpen(false);
         setAnchor(dayOf(slot.at));
-        sent(id, undefined);
+        focusAfter.current = { id, fresh: true, added: true };
+        setFocusTick((n) => n + 1);
       }
       toast({
         variant: "success",
@@ -693,6 +715,11 @@ export function CalendarScreen({
             We write each post 8 days before it goes out, for every brand in this workspace. Nothing
             is posted until you approve it.
           </FieldDescription>
+          {autoWrite.on && autoWrite.heldUntil && Date.parse(autoWrite.heldUntil) > nowMs && (
+            <p className="text-caption">
+              {`We're waiting for photos before we write this brand's posts, until ${when(autoWrite.heldUntil)} at the latest. Use Write posts to write them now.`}
+            </p>
+          )}
         </div>
       )}
 
@@ -720,7 +747,10 @@ export function CalendarScreen({
         </div>
       ) : empty ? (
         <div className="flex flex-col items-start gap-4 rounded-2xl border p-8 lg:p-12">
-          <h2 className="text-title">Nothing planned yet</h2>
+          {/* The heading that takes focus when the last post is removed. */}
+          <h2 ref={headingRef} tabIndex={-1} className="text-title focus:outline-none">
+            Nothing planned yet
+          </h2>
           <p className="max-w-prose text-body text-muted-foreground">
             We write four weeks of posts from your strategy. Nothing goes out until you approve it.
           </p>
@@ -763,7 +793,7 @@ export function CalendarScreen({
                 Today
               </Button>
             </div>
-            {slotEditing ? (
+            {slotEditing?.strategy ? (
               <div className="flex items-center justify-between gap-3 max-sm:w-full">
                 {views}
                 <DisabledReason reason={slotsBlocked}>
@@ -874,7 +904,7 @@ export function CalendarScreen({
         </Tabs>
       )}
 
-      {slotEditing && (
+      {slotEditing?.strategy && (
         <AddPostSheet
           open={addOpen}
           onOpenChange={setAddOpen}
@@ -1018,9 +1048,13 @@ export function CalendarScreen({
                   </dl>
                   {locked(sheetItem) === "written" ? (
                     <div className="flex flex-col items-start gap-2">
-                      <p className="text-body text-muted-foreground">This post is written.</p>
+                      <p className="text-body text-muted-foreground">{postLine[postStatus]}</p>
                       <Button variant="secondary" asChild>
-                        <Link href={`${basePath}/review`}>Change its time in Review</Link>
+                        {postStatus === "needs_review" ? (
+                          <Link href={`${basePath}/review`}>Change its time in Review</Link>
+                        ) : (
+                          <Link href={`${basePath}/posts/${sheetPost}`}>Open post</Link>
+                        )}
                       </Button>
                     </div>
                   ) : locked(sheetItem) === "passed" ? (

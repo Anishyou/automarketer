@@ -1473,6 +1473,8 @@ export interface components {
             brand_id: string;
             /** Timezone */
             timezone: string;
+            /** Drafts Held Until */
+            drafts_held_until: string | null;
             /** Slots */
             slots: components["schemas"]["SlotOut"][];
         };
@@ -2256,6 +2258,8 @@ export interface components {
             cites: components["schemas"]["CitesOut"];
             /** Post Id */
             post_id: string | null;
+            /** Post Status */
+            post_status: ("draft" | "generating" | "needs_review" | "approved" | "rejected" | "scheduled" | "publishing" | "published" | "exported" | "failed" | "skipped") | null;
         };
         /** SnapshotOut */
         SnapshotOut: {

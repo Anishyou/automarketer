@@ -40,7 +40,7 @@ export type NewSlot = Pick<CalendarSlot, "at" | "platform" | "pillar" | "format"
 // before they resolve, and never reject: a refusal carries the API's status and code. `onNewIdea`
 // resolves once its job ends: code "skipped" for a skipped one, "failed" for a dead one.
 export type SlotEditing = {
-  strategy: Pick<Strategy, "cadence" | "pillars">; // the saved one
+  strategy: Pick<Strategy, "cadence" | "pillars"> | null; // the saved one; null: no Add post
   onAdd: (slot: NewSlot) => Promise<Answer<string>>; // the new slot's id
   onRemove: (id: string) => Promise<Answer<null>>;
   onNewIdea: (id: string) => Promise<Answer<null>>;
@@ -102,7 +102,7 @@ export function AddPostSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus: (e: Event) => void;
-  strategy: SlotEditing["strategy"];
+  strategy: NonNullable<SlotEditing["strategy"]>;
   strategyHref: string;
   onAdd: SlotEditing["onAdd"];
   day: string;

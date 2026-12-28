@@ -470,18 +470,20 @@ async def list_slots(
     brand_id: uuid.UUID,
     from_: date | None,
     to: date | None,
-) -> tuple[str, list[tuple[CalendarSlot, uuid.UUID | None]]]:
-    """The brand's time zone and its slots, each with its post's id or None, from local midnight
-    `from_` to local midnight `to`.
+) -> tuple[str, datetime | None, list[tuple[CalendarSlot, uuid.UUID | None, str | None]]]:
+    """The brand's time zone, its drafts_held_until, and its slots, each with its post's id and
+    status or None, from local midnight `from_` to local midnight `to`.
 
     By default the window is tomorrow through tomorrow + 27 in the brand zone, the
     default generation window (the window a default generate requested now would plan).
     """
-    timezone = (
+    timezone, held_until = (
         await db.execute(
-            select(Brand.timezone).where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
+            select(Brand.timezone, Brand.drafts_held_until).where(
+                Brand.id == brand_id, Brand.workspace_id == workspace_id
+            )
         )
-    ).scalar_one()
+    ).one()
     tz = zone(timezone)
     today = now().astimezone(tz).date()
     tomorrow = today + timedelta(days=1)
@@ -494,7 +496,7 @@ async def list_slots(
             "to must be after from and at most 92 days after it, from 2000 to 2 years ahead.",
         )
     rows = await db.execute(
-        select(CalendarSlot, Post.id)
+        select(CalendarSlot, Post.id, Post.status)
         .outerjoin(Post, Post.slot_id == CalendarSlot.id)
         .where(
             CalendarSlot.workspace_id == workspace_id,
@@ -504,10 +506,11 @@ async def list_slots(
         )
     )
     order: dict[str, int] = {p: i for i, p in enumerate(PLATFORMS)}
-    slots = [(slot, post_id) for slot, post_id in rows]
-    return timezone, sorted(
-        slots, key=lambda r: (r[0].starts_at, order.get(r[0].platform, len(order)))
-    )
+    slots: list[tuple[CalendarSlot, uuid.UUID | None, str | None]] = [
+        (slot, post_id, status) for slot, post_id, status in rows
+    ]
+    slots.sort(key=lambda r: (r[0].starts_at, order.get(r[0].platform, len(order))))
+    return timezone, held_until, slots
 
 
 def post_pending() -> ColumnElement[bool]:

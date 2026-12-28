@@ -4,12 +4,22 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatInTimeZone } from "date-fns-tz";
+import type { Refusal, SlotEditing } from "@/components/brand/add-post-sheet";
 import { addDays, CalendarScreen, type CalendarItem } from "@/components/brand/calendar-screen";
+import type { Answer } from "@/components/post/types";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiError } from "@/lib/api/client";
-import { useJob } from "@/lib/api/jobs";
+import { jobQuery, useJob } from "@/lib/api/jobs";
+import { answer } from "@/lib/api/post-detail";
 import type { components } from "@/lib/api/schema";
-import { NEXT_4_WEEKS, toSlot, useBrandHeader } from "@/lib/api/strategy";
+import {
+  NEXT_4_WEEKS,
+  strategyQuery,
+  toApi,
+  toSlot,
+  toStrategy,
+  useBrandHeader,
+} from "@/lib/api/strategy";
 
 type Out = components["schemas"]["CalendarOut"];
 type SlotOut = components["schemas"]["SlotOut"];
@@ -17,6 +27,7 @@ type Written = components["schemas"]["WritePostsOut"];
 type Range = { from: string; to: string };
 
 const FINISHED = ["succeeded", "dead", "cancelled"];
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const COULD_NOT_PLAN = {
   variant: "error" as const,
   title: "Couldn't plan the calendar",
@@ -79,7 +90,9 @@ const COULD_NOT_SWITCH = {
 // The calendar on the API (FR-D4, FR-H7): the planned slots as text cards (written posts appear
 // in Review, not on the cards), in the brand's zone from GET …/calendar, and generation followed
 // through its job. A future slot without a post moves by drag or the Sheet (PATCH
-// /v1/calendar-slots/{id}): the card moves at once and goes back if the API refuses. Write posts
+// /v1/calendar-slots/{id}): the card moves at once and goes back if the API refuses. Someone who
+// may edit also adds and removes slots and asks for new ideas (followed through their job), shown
+// once the API has answered. Write posts
 // queues the posts for every open slot; the Switch row is the workspace's auto_write (FR-E1) for
 // the first membership.
 export function ApiCalendar({ brandId }: { brandId: string }) {
@@ -305,6 +318,9 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
         });
         if (data) {
           m.confirmed = data.slot.starts_at;
+          // Moving a slot whose new idea is being written asks for it again, for the new day.
+          if (data.job_id && n >= (ideaJobs.current.get(id)?.move ?? 0))
+            ideaJobs.current.set(id, { job: data.job_id, move: n });
           if (n !== m.latest) return false; // a newer move of this slot decides
           await queryClient.cancelQueries({ queryKey: calendarKey });
           writeSlot(id, () => data.slot);
@@ -320,15 +336,124 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
       return false;
     } finally {
       m.inFlight -= 1;
-      // A refetch while any slot's move is in flight could read that slot's old time.
-      if ([...moves.current.values()].every((x) => x.inFlight === 0))
-        void queryClient.invalidateQueries({ queryKey: calendarKey });
+      reread();
+    }
+  };
+  const moving = () => [...moves.current.values()].some((x) => x.inFlight > 0);
+  // A refetch while any slot's move is in flight could read that slot's old time; the last move
+  // to end reads the calendar again.
+  const reread = async () => {
+    if (!moving()) await queryClient.invalidateQueries({ queryKey: calendarKey });
+  };
+
+  const strategy = useQuery(strategyQuery(brandId));
+  const saved = React.useMemo(
+    () => (strategy.data?.saved_at ? toStrategy(strategy.data) : null),
+    [strategy.data],
+  );
+  // A slot that has gone: out of every cached range, and its moves still in flight say nothing.
+  const drop = async (id: string) => {
+    const m = moves.current.get(id);
+    if (m) m.latest += 1;
+    await queryClient.cancelQueries({ queryKey: calendarKey });
+    writeSlot(id, () => null);
+  };
+  // After a refusal the screen shows what the API has now.
+  const refused = async (refusal: Refusal, id?: string) => {
+    if (id && refusal.code === "calendar_slot_not_found") await drop(id);
+    void reread();
+    void queryClient.invalidateQueries({ queryKey: ["strategy", brandId] });
+    return refusal;
+  };
+  const addSlot: SlotEditing["onAdd"] = async ({ at, platform, format, ...slot }) => {
+    const added = await answer(
+      api.POST("/v1/brands/{brand_id}/calendar/slots", {
+        params: { path: { brand_id: brandId } },
+        body: {
+          ...slot,
+          starts_at: at,
+          platform: toApi(platform),
+          format: format.toLowerCase() as SlotOut["format"],
+        },
+      }),
+    );
+    if (!added.ok) return refused(added);
+    // Into every loaded range that holds its day; the others load it.
+    await queryClient.cancelQueries({ queryKey: calendarKey });
+    const day = formatInTimeZone(added.value.starts_at, tz!, "yyyy-MM-dd");
+    for (const [key, out] of queryClient.getQueriesData<Out>({ queryKey: calendarKey })) {
+      const [from, to] = key[2] === "planned" ? [today!, addDays(today!, 29)] : key.slice(2);
+      if (out && (from as string) <= day && day < (to as string))
+        queryClient.setQueryData<Out>(key, { ...out, slots: [...out.slots, added.value] });
+    }
+    void reread();
+    return { ok: true, value: added.value.id };
+  };
+  const removeSlot: SlotEditing["onRemove"] = async (id) => {
+    const removed = await answer(
+      api
+        .DELETE("/v1/calendar-slots/{calendar_slot_id}", {
+          params: { path: { calendar_slot_id: id } },
+        })
+        // A 204 has no data.
+        .then((r) => ({ ...r, data: r.response.ok || undefined })),
+    );
+    if (!removed.ok) return refused(removed, id);
+    await drop(id);
+    void reread();
+    return { ok: true, value: null };
+  };
+
+  // The job writing each slot's new idea, with the number of the move that asked for it, if one did.
+  const ideaJobs = React.useRef(new Map<string, { job: string; move: number }>());
+  const mounted = React.useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+  const newIdea: SlotEditing["onNewIdea"] = async (id) => {
+    const asked = await answer(
+      api.PATCH("/v1/calendar-slots/{calendar_slot_id}", {
+        params: { path: { calendar_slot_id: id } },
+        body: { regenerate_idea: true },
+      }),
+    );
+    if (!asked.ok) return refused(asked, id);
+    const move = moves.current.get(id)?.latest ?? 0;
+    ideaJobs.current.set(id, { job: asked.value.job_id!, move });
+    const outcome = await ideaOutcome(id);
+    ideaJobs.current.delete(id);
+    // The new idea (or why there is none) is on the calendar before this answers.
+    while (moving()) await wait(100);
+    await reread();
+    return outcome === "regenerated"
+      ? { ok: true, value: null }
+      : { ok: false, status: 0, code: outcome === "skipped" ? "skipped" : "failed" };
+  };
+  // Follows the slot's job until it ends, or the one a move replaced it with.
+  const ideaOutcome = async (id: string): Promise<string | undefined> => {
+    for (; ; await wait(1000)) {
+      // Off the calendar nobody hears the answer, so it never comes.
+      if (!mounted.current) return new Promise(() => {});
+      const asked = ideaJobs.current.get(id)!;
+      try {
+        const job = await queryClient.fetchQuery({ ...jobQuery(asked.job), staleTime: 0 });
+        if (!FINISHED.includes(job.status)) continue;
+        if (moves.current.get(id)?.inFlight || ideaJobs.current.get(id) !== asked) continue;
+        return job.status === "succeeded"
+          ? (job.result as { outcome?: string } | null)?.outcome
+          : undefined;
+      } catch (e) {
+        // The job is gone or not ours; anything else is tried again.
+        if (e instanceof ApiError && e.status < 500) return undefined;
+      }
     }
   };
 
   const items = (out: Out | undefined): CalendarItem[] =>
     (out?.slots ?? []).map((s) => ({ kind: "slot", id: s.id, ...toSlot(s, brandId) }));
   const progress = job.data?.progress ?? 0;
+  const canEdit = member?.role === "owner" || member?.role === "admin" || member?.role === "editor";
   return (
     <CalendarScreen
       // Mounted again once the zone is known, so today and the first range are the brand's.
@@ -364,12 +489,18 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
       onGenerate={generate}
       onWritePosts={writePosts}
       onMove={moveSlot}
-      canMove={member?.role === "owner" || member?.role === "admin" || member?.role === "editor"}
+      canMove={canEdit}
+      slotEditing={
+        canEdit
+          ? { strategy: saved, onAdd: addSlot, onRemove: removeSlot, onNewIdea: newIdea }
+          : undefined
+      }
       writing={writing}
       autoWrite={
         member && workspace.data
           ? {
               on: autoOn ?? workspace.data.auto_write,
+              heldUntil: planned.data?.drafts_held_until ?? null,
               canChange: member.role === "owner" || member.role === "admin",
               onChange: (on) => void switchAutoWrite(on),
             }

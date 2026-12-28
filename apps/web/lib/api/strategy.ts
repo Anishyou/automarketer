@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { HeaderBrand } from "@/components/brand/brand-header";
 import type {
   CalendarSlot,
@@ -87,23 +87,28 @@ export const toSlot = (s: SlotOut, brandId: string): CalendarSlot => ({
   idea: s.idea,
   whyNow: s.why_now,
   postId: s.post_id,
+  postStatus: s.post_status,
 });
+
+export const strategyQuery = (brandId: string) =>
+  queryOptions({
+    queryKey: ["strategy", brandId],
+    retry: false, // the load-error Banner's Try again is the retry
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/v1/brands/{brand_id}/strategy", {
+        params: { path: { brand_id: brandId } },
+      });
+      if (!data) throw new ApiError(response.status, error);
+      return data;
+    },
+  });
 
 // A brand's strategy as a form (FR-M1): loads it, holds the edits, suggests pillars once per visit
 // when a proposed strategy has none (FR-D2) and saves with PUT. `brandId` null waits.
 export function useStrategy(brandId: string | null) {
   const queryClient = useQueryClient();
   const path = { params: { path: { brand_id: brandId ?? "" } } };
-  const query = useQuery({
-    queryKey: ["strategy", brandId],
-    enabled: brandId !== null,
-    retry: false, // the load-error Banner's Try again is the retry
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/v1/brands/{brand_id}/strategy", path);
-      if (!data) throw new ApiError(response.status, error);
-      return data;
-    },
-  });
+  const query = useQuery({ ...strategyQuery(brandId ?? ""), enabled: brandId !== null });
   const out = query.data;
   const loaded = React.useMemo(() => out && toStrategy(out), [out]);
   // Edits belong to the strategy they were made on: language rows map to its tags by position, so
