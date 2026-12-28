@@ -100,36 +100,36 @@ export const voiceSamples: Record<string, Pick<WizardVoice, "idea" | "captions">
   ],
   "fresh-start": [
     {
-      idea: "Coming home to a clean kitchen",
+      idea: "Half an hour that is only yours",
       captions: [
         {
           tone: "Warm",
           caption:
-            "There's nothing like coming home to a kitchen that's already done. We'll see to it.",
+            "Half an hour in our chair is half an hour that's only yours. We'll put the kettle on.",
         },
         {
           tone: "Playful",
-          caption: "Your oven has seen things. We've seen worse. Leave it with us. ✨",
+          caption:
+            "Your fringe has been making its own decisions again. Let's have a word with it. ✂️",
         },
         {
           tone: "Matter-of-fact",
-          caption: "One visit. Oven, worktops, floor. You come home, it's clean.",
+          caption: "Cut, wash, dry. Half an hour in Ancoats, by appointment.",
         },
       ],
     },
     {
-      idea: "The same person every visit",
+      idea: "The same stylist every visit",
       captions: [
         {
           tone: "Friendly",
-          caption: "Same face every week, same care every time. That's how we like to clean.",
+          caption: "Same chair, same stylist, every visit. We remember how you like it.",
         },
         {
           tone: "Upbeat",
-          caption:
-            "Hello again! Your regular cleaner is on the way, and yes, they remember the cat.",
+          caption: "Hello again! Your stylist already knows about the cowlick, so just sit back.",
         },
-        { tone: "Plain", caption: "One home, one cleaner. No strangers, no surprises." },
+        { tone: "Plain", caption: "One stylist, every visit. No explaining from scratch." },
       ],
     },
   ],

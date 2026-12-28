@@ -326,7 +326,7 @@ describe("FR-M1 real onboarding wizard", () => {
   test("ac6_accounts_step_is_live_and_skip_for_now_leads_to_photos", async () => {
     await toStrategy();
     await skipFrom("Choose how you'll post");
-    await h1("Connect your accounts");
+    await skipVoice();
     expect(screen.queryByText("Not available yet")).toBeNull();
     expect(await screen.findByRole("button", { name: "Connect Facebook" }, SLOW)).toBeVisible();
     click("Skip for now");
@@ -336,6 +336,7 @@ describe("FR-M1 real onboarding wizard", () => {
   test("ac7_photos_step_sends_the_request_and_shows_pin_and_link", async () => {
     await toStrategy();
     await skipFrom("Choose how you'll post");
+    await skipFrom("Which sounds most like you?");
     await skipFrom("Connect your accounts");
     await h1(/photos/i);
     routes["POST /v1/brands/b1/photo-requests"] = () =>
@@ -363,6 +364,7 @@ describe("FR-M1 real onboarding wizard", () => {
   test("ac7_photos_step_502_email_failed_shows_the_field_error", async () => {
     await toStrategy();
     await skipFrom("Choose how you'll post");
+    await skipFrom("Which sounds most like you?");
     await skipFrom("Connect your accounts");
     await h1(/photos/i);
     routes["POST /v1/brands/b1/photo-requests"] = () => json(502, err("email_failed"));
@@ -497,6 +499,12 @@ function withStrategy(tz: string | null = "Europe/London") {
   routes["POST /v1/brands/b1/calendar/generate"] = () =>
     json(202, { brand_id: "b1", job_id: "j2", weeks: 5 });
 }
+// Strategy leads to Voice (FR-N4), which these tests skip on their way to Accounts.
+async function skipVoice() {
+  await h1("Which sounds most like you?");
+  click("Skip for now");
+  return h1("Connect your accounts");
+}
 async function toStrategyStep() {
   await toProfileStep();
   await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeVisible());
@@ -507,7 +515,7 @@ async function toStrategyStep() {
 async function toFirstCalendar() {
   await toStrategyStep();
   click("Continue");
-  await h1("Connect your accounts");
+  await skipVoice();
   click("Skip for now");
   await h1(/photos/i);
   click("Skip for now");
@@ -523,7 +531,7 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     expect(count("PATCH /v1/brands/b1")).toBe(1);
     expect(screen.queryByRole("button", { name: "Save strategy" })).toBeNull();
     click("Continue");
-    await h1("Connect your accounts");
+    await skipVoice();
     expect(screen.queryByText("Not available yet")).toBeNull();
     const order = calls
       .filter((c) => c.path === "/v1/brands/b1/strategy" || c.path.endsWith("/generate"))
@@ -660,6 +668,7 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
   test("ac12_skipping_the_strategy_shows_nothing_planned_and_the_calendar_link", async () => {
     await toStrategy();
     await skipFrom("Choose how you'll post");
+    await skipFrom("Which sounds most like you?");
     await skipFrom("Connect your accounts");
     await h1(/photos/i);
     click("Skip for now");
@@ -725,7 +734,9 @@ describe("FR-D6 the brand's country in onboarding", { timeout: 20000 }, () => {
       .map((c) => c.body);
   const steps = () =>
     calls
-      .filter((c) => c.method !== "GET" && !c.path.endsWith("/social-accounts/sync"))
+      .filter(
+        (c) => c.method !== "GET" && !/\/(social-accounts\/sync|voice\/samples)$/.test(c.path),
+      )
       .map((c) => (c.body && "country" in (c.body as object) ? "country" : c.path))
       .slice(-3);
   const PLANNED = ["country", "/v1/brands/b1/strategy", "/v1/brands/b1/calendar/generate"];
@@ -737,7 +748,7 @@ describe("FR-D6 the brand's country in onboarding", { timeout: 20000 }, () => {
     expect(countryField()).toHaveTextContent("Germany");
     expect(sentCountries()).toEqual([]);
     click("Continue");
-    await h1("Connect your accounts");
+    await skipVoice();
     expect(sentCountries()).toEqual([{ country: "DE" }]);
     expect(steps()).toEqual(PLANNED);
   });
@@ -764,7 +775,7 @@ describe("FR-D6 the brand's country in onboarding", { timeout: 20000 }, () => {
     fireEvent.click(await screen.findByRole("option", { name: "Australia" }));
     expect(countryField()).toHaveTextContent("Australia");
     click("Continue");
-    await h1("Connect your accounts");
+    await skipVoice();
     expect(sentCountries()).toEqual([{ country: "AU" }]);
     expect(steps()).toEqual(PLANNED);
   });
@@ -778,7 +789,7 @@ describe("FR-D6 the brand's country in onboarding", { timeout: 20000 }, () => {
       expect(countryField()).toHaveTextContent("Choose a country");
       expect(screen.getByText(/^Without a country, we plan no public holidays/)).toBeVisible();
       click("Continue");
-      await h1("Connect your accounts");
+      await skipVoice();
       expect(sentCountries()).toEqual([]);
       expect(count("POST /v1/brands/b1/calendar/generate")).toBe(1);
     },
@@ -792,7 +803,7 @@ describe("FR-D6 the brand's country in onboarding", { timeout: 20000 }, () => {
     fireEvent.click(await screen.findByRole("option", { name: "No country" }));
     expect(countryField()).toHaveTextContent("Choose a country");
     click("Continue");
-    await h1("Connect your accounts");
+    await skipVoice();
     expect(sentCountries()).toEqual([]);
   });
 
@@ -803,7 +814,7 @@ describe("FR-D6 the brand's country in onboarding", { timeout: 20000 }, () => {
     await toStrategyStep();
     expect(countryField()).toHaveTextContent("Australia");
     click("Continue");
-    await h1("Connect your accounts");
+    await skipVoice();
     expect(sentCountries()).toEqual([]);
   });
 
@@ -857,6 +868,7 @@ async function toPhotos(path: "website" | "none") {
     await screen.findByText("Proposed", {}, SLOW);
   }
   click("Continue");
+  await skipFrom("Which sounds most like you?");
   await skipFrom("Connect your accounts");
   await h1("Ask for real photos");
 }
@@ -1120,7 +1132,7 @@ async function toAccounts(cadence: string[] | null = ["instagram", "facebook"]) 
     await toStrategy();
     click("Skip for now");
   }
-  await h1("Connect your accounts");
+  await skipVoice();
 }
 // Connect Facebook, answered at once; resolves once the partner's window shows the URL.
 async function connectFacebook() {
@@ -1159,9 +1171,7 @@ describe("FR-H8 onboarding accounts step", { timeout: 25000 }, () => {
 
     // Back, then Accounts again: the list and the sync go out a second time.
     click("Back");
-    await h1("Choose how you'll post");
-    click("Continue");
-    await h1("Connect your accounts");
+    await skipVoice();
     await waitFor(() => expect(count(LIST("b1"))).toBe(2), SLOW);
     await syncs(2);
   });
@@ -1394,7 +1404,7 @@ describe("FR-H8 onboarding accounts step", { timeout: 25000 }, () => {
   });
 
   test.each([
-    ["Back", "Choose how you'll post"],
+    ["Back", "Which sounds most like you?"],
     ["Skip for now", /photos/i],
   ] as const)(
     "ac7_%s_while_the_connect_request_is_pending_closes_the_window_and_drops_the_answer",
@@ -1530,9 +1540,7 @@ describe("FR-H8 onboarding accounts step", { timeout: 25000 }, () => {
     await button("Connect Facebook");
     await syncs(1);
     click("Back");
-    await h1("Choose how you'll post");
-    click("Continue");
-    await h1("Connect your accounts");
+    await skipVoice();
     await waitFor(() => expect(count(LIST("b1"))).toBe(2), SLOW);
     await connectFacebook(); // the first answer's rows stay on screen while the list refetches
     comeBack();
@@ -1650,9 +1658,7 @@ describe("FR-H8 onboarding accounts step", { timeout: 25000 }, () => {
       await screen.findByText("Couldn't load social accounts", {}, { timeout: 12000 }),
     ).toBeVisible();
     click("Back");
-    await h1("Choose how you'll post");
-    click("Continue");
-    await h1("Connect your accounts");
+    await skipVoice();
     await waitFor(() => expect(lists).toBe(5), SLOW);
     expect(screen.queryByText("Couldn't load social accounts")).toBeNull();
     expect(within(screen.getByRole("main")).getByText("Loading")).toBeVisible();
@@ -1700,12 +1706,87 @@ describe("FR-H8 onboarding accounts step", { timeout: 25000 }, () => {
     click("Continue");
     await h1("Choose how you'll post");
     click("Skip for now");
-    await h1("Connect your accounts");
+    await skipVoice();
     fireEvent.click(await button("Connect Facebook"));
     await waitFor(() => expect(opened[0]?.location.href).toBe(PARTNER_URL), SLOW);
     expect(count(LIST("m1"))).toBe(1);
     await syncs(1, "m1");
     expect(bodyOf(CONNECT("m1"))).toEqual({ return_to: "settings" });
     expect(calls.filter((c) => c.path.startsWith("/v1/brands/b1/"))).toEqual([]);
+  });
+});
+
+describe("FR-N4 onboarding voice step", { timeout: 25000 }, () => {
+  const samples = (n: number) => ({
+    idea: `Idea ${n}`,
+    captions: ["Warm", "Playful", "Plain"].map((tone) => ({ tone, caption: `${tone} words ${n}` })),
+  });
+  const written = (n: number) => {
+    routes["POST /v1/brands/b1/voice/samples"] = () =>
+      json(202, { brand_id: "b1", job_id: `s${n}` });
+    routes[`GET /v1/jobs/s${n}`] = () =>
+      json(200, { id: `s${n}`, status: "succeeded", progress: 100, result: samples(n) });
+  };
+  const toVoice = async () => {
+    withStrategy();
+    await toStrategyStep();
+    click("Continue");
+    await h1("Which sounds most like you?");
+  };
+  const radio = (name: RegExp) => screen.findByRole("radio", { name }, SLOW);
+  const next = () => screen.getByRole("button", { name: "Continue" });
+
+  test("fr_n4_a_picked_and_edited_caption_is_saved_then_accounts_follows", async () => {
+    written(1);
+    let sent = 200;
+    await toVoice();
+    routes["PATCH /v1/brands/b1"] = (body) =>
+      sent === 200 ? json(200, { id: "b1", ...(body as object) }) : json(500, err("internal"));
+    fireEvent.click(await radio(/^Playful/));
+    const own = screen.getByLabelText("Your version");
+    expect(own).toHaveValue("Playful words 1");
+    fireEvent.change(own, { target: { value: "  " } });
+    expect(next()).toBeDisabled();
+    fireEvent.change(own, { target: { value: " My words " } });
+    sent = 500;
+    click("Continue");
+    expect(await screen.findByText("Couldn't save changes", {}, SLOW)).toBeVisible();
+    expect(screen.getByLabelText("Your version")).toHaveValue(" My words ");
+    sent = 200;
+    click("Continue");
+    await h1("Connect your accounts");
+    const patches = calls.filter((c) => c.method === "PATCH" && c.path === "/v1/brands/b1");
+    expect(patches.at(-1)!.body).toEqual({ voice_example: "My words" });
+
+    // Back shows the same captions and the pick, without asking for new ones.
+    click("Back");
+    await h1("Which sounds most like you?");
+    expect(await radio(/^Playful/)).toBeChecked();
+    expect(count("POST /v1/brands/b1/voice/samples")).toBe(1);
+  });
+
+  test("fr_n4_three_others_replace_the_captions_and_the_pick", async () => {
+    written(1);
+    await toVoice();
+    fireEvent.click(await radio(/^Warm/));
+    written(2);
+    click("Show three others");
+    expect(await screen.findByText("Playful words 2", {}, SLOW)).toBeVisible();
+    expect(screen.queryByText("Playful words 1")).toBeNull();
+    expect(screen.queryByLabelText("Your version")).toBeNull();
+    expect(next()).toBeDisabled();
+  });
+
+  test("fr_n4_a_failure_offers_another_try_and_a_skip_that_saves_nothing", async () => {
+    await toVoice(); // no route: 404
+    expect(await screen.findByText("Couldn't write the captions", {}, SLOW)).toBeVisible();
+    written(3);
+    click("Try again");
+    expect(await radio(/^Plain/)).toBeVisible();
+    click("Skip for now");
+    await h1("Connect your accounts");
+    expect(
+      calls.some((c) => c.method === "PATCH" && "voice_example" in ((c.body as object) ?? {})),
+    ).toBe(false);
   });
 });

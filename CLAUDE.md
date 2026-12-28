@@ -384,7 +384,11 @@ make build       # docker build api + next build
   profile draft through `brand_profile.suggest` (note `NOTE`, never over a field the user edited), and `for_prompt`,
   the voice and example captions `post_generation.build_post_prompt` gets. Router `app/api/voice.py`:
   `GET /v1/brands/{brand_id}/voice`, `POST …/voice/import`, `PATCH /v1/voice-posts/{voice_post_id}`. Web: `VoicePanel`
-  in `components/brand/voice-panel.tsx` (the profile editor's `voice` slot) and `lib/api/voice.ts` (`useVoice`)
+  in `components/brand/voice-panel.tsx` (the profile editor's `voice` slot) and `lib/api/voice.ts` (`useVoice`).
+  Calibration (FR-N4): `POST /v1/brands/{brand_id}/voice/samples` queues `voice_samples` (`voice.samples`,
+  `max_attempts=1`, stores only its result `{idea, captions: [{tone, caption}]}`); the pick is saved as
+  `Brand.voice_example` through `PATCH /v1/brands/{brand_id}` (null clears) and comes first in `for_prompt`'s examples;
+  the wizard's Voice step is `WizardVoice` (`voiceSteps`), fed by `useVoiceSamples` in `api-onboarding.tsx`
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
   soft delete/restore (a parent's delete sets `deleted_with_parent` on the children it removed; a restore brings back only those), signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours

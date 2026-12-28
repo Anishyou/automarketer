@@ -121,6 +121,14 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
       await Promise.race([ready, failed]);
       await page.getByRole("button", { name: "Continue" }).click();
 
+      await test.step("FR-N4 one of three captions is picked, changed and kept", async () => {
+        await expect(
+          page.getByRole("heading", { level: 1, name: "Which sounds most like you?" }),
+        ).toBeVisible();
+        await page.getByRole("radio", { name: /^Playful/ }).click({ timeout: 60_000 });
+        await page.getByLabel("Your version").fill("Our broth got up at 5am. Show up hungry.");
+        await page.getByRole("button", { name: "Continue" }).click();
+      });
       await expect(
         page.getByRole("heading", { level: 1, name: "Connect your accounts" }),
       ).toBeVisible();

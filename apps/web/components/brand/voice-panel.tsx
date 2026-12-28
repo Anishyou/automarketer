@@ -8,7 +8,6 @@ import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -211,7 +210,7 @@ export function VoicePanel({
       )}
 
       {ready && (onExample || ready.example) && (
-        <Example key={ready.example} example={ready.example} onSave={onExample} />
+        <Example example={ready.example} onSave={onExample} />
       )}
     </section>
   );
@@ -226,21 +225,31 @@ function Example({
   onSave?: (example: string | null) => Promise<boolean>;
 }) {
   const id = React.useId();
-  const [text, setText] = React.useState(example ?? "");
+  const [text, setText] = React.useState<string | null>(null); // null: not editing
   const [saving, setSaving] = React.useState(false);
-  const next = text.trim() || null;
   return (
     <div className="flex flex-col items-start gap-2">
-      <h3 className="text-headline">A caption that sounds like you</h3>
-      {onSave ? (
+      <h3 id={id} className="text-headline">
+        A caption that sounds like you
+      </h3>
+      {text === null ? (
         <>
-          <Label htmlFor={id} className="sr-only">
-            A caption that sounds like you
-          </Label>
+          <p className="max-w-prose text-body whitespace-pre-line">
+            {example ?? "None yet. Write one, and new posts take their tone from it."}
+          </p>
+          {onSave && (
+            <Button variant="secondary" size="sm" onClick={() => setText(example ?? "")}>
+              {example ? "Edit caption" : "Write a caption"}
+            </Button>
+          )}
+        </>
+      ) : (
+        <>
           <Textarea
-            id={id}
+            autoFocus
             rows={3}
             maxLength={1000}
+            aria-labelledby={id}
             aria-describedby={`${id}-help`}
             value={text}
             disabled={saving}
@@ -249,23 +258,24 @@ function Example({
           <p id={`${id}-help`} className="text-caption text-muted-foreground">
             New posts take their tone from it. Leave it empty for none.
           </p>
-          {next !== example && (
+          <div className="flex gap-2">
             <Button
-              variant="secondary"
               size="sm"
               loading={saving}
               onClick={async () => {
                 setSaving(true);
-                await onSave(next);
+                const ok = await onSave!(text.trim() || null);
                 setSaving(false);
+                if (ok) setText(null);
               }}
             >
               Save caption
             </Button>
-          )}
+            <Button variant="ghost" size="sm" disabled={saving} onClick={() => setText(null)}>
+              Cancel
+            </Button>
+          </div>
         </>
-      ) : (
-        <p className="max-w-prose text-body whitespace-pre-line">{example}</p>
       )}
     </div>
   );

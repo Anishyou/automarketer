@@ -409,6 +409,7 @@ describe("FR-N3 the voice from Instagram", () => {
   });
   const voice = (changes: object = {}) => ({
     connected: true,
+    example: null,
     job_id: null,
     learned_at: null,
     reading: null,
@@ -534,6 +535,23 @@ describe("FR-N3 the voice from Instagram", () => {
     expect(await section.findByText("warm, proud", {}, SLOW)).toBeVisible();
     expect(section.queryByRole("switch")).toBeNull();
     expect(section.queryByRole("button", { name: "Read again" })).toBeNull();
+  });
+
+  test("fr_n4_the_caption_can_be_written_and_emptied", async () => {
+    routes[VOICE] = () => json(200, voice());
+    routes["PATCH /v1/brands/b1"] = (c) => json(200, { id: "b1", ...(c.body as object) });
+    await mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Write a caption" }, SLOW));
+    const field = () => screen.getByLabelText("A caption that sounds like you");
+    fireEvent.change(field(), { target: { value: " Broth on. " } });
+    click("Save caption");
+    expect(await screen.findByText("Broth on.", {}, SLOW)).toBeVisible();
+    expect(find("PATCH /v1/brands/b1")?.body).toEqual({ voice_example: "Broth on." });
+    click("Edit caption");
+    fireEvent.change(field(), { target: { value: "" } });
+    click("Save caption");
+    await screen.findByText(/^None yet/, {}, SLOW);
+    expect(calls.at(-1)?.body).toEqual({ voice_example: null });
   });
 
   test("fr_n3_a_failed_load_offers_another_try", async () => {
