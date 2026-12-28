@@ -62,6 +62,7 @@ const STRATEGY = {
   proposed: true,
   saved_at: null as string | null,
   pillars_job_id: null,
+  country: null as string | null,
 };
 const job = (status: string, extra: object = {}) => ({
   id: "j1",
@@ -117,6 +118,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -286,6 +288,97 @@ describe("FR-M1 real strategy page", () => {
     expect(count("POST /v1/brands/b1/strategy/pillars")).toBe(1);
     click("Try again");
     await waitFor(() => expect(count("POST /v1/brands/b1/strategy/pillars")).toBe(2), SLOW);
+  });
+});
+
+describe("FR-D6 the brand's country on the strategy page", () => {
+  const SAVED = { ...STRATEGY, proposed: false, saved_at: "2026-11-05T12:00:00Z", country: "DE" };
+  const countryField = () => screen.findByRole("combobox", { name: "Country" }, SLOW);
+  const pick = async (name: string) => {
+    fireEvent.click(await countryField());
+    fireEvent.click(await screen.findByRole("option", { name }));
+  };
+  const writes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
+  let country: string | null;
+  beforeEach(() => {
+    country = "DE";
+    routes["GET /v1/brands/b1/strategy"] = () => json(200, { ...SAVED, country });
+    routes["PATCH /v1/brands/b1"] = (body) => {
+      country = (body as { country: string | null }).country;
+      return json(200, { id: "b1", country });
+    };
+    routes["PUT /v1/brands/b1/strategy"] = () => json(200, { ...SAVED, country });
+  });
+
+  test("shows_the_saved_country_and_saves_a_new_one_before_the_strategy", async () => {
+    await mount();
+    expect(await countryField()).toHaveTextContent("Germany");
+    expect(
+      screen.getByText(/Posts already planned stay as they are until you generate the calendar/),
+    ).toBeVisible();
+    await pick("Austria");
+    click("Save strategy");
+    expect(await screen.findByText("Strategy saved", {}, SLOW)).toBeVisible();
+    expect(writes()).toEqual(["PATCH /v1/brands/b1", "PUT /v1/brands/b1/strategy"]);
+    expect(find("PATCH /v1/brands/b1")!.body).toEqual({ country: "AT" });
+    expect(putBody()).not.toHaveProperty("country");
+    expect(await countryField()).toHaveTextContent("Austria");
+  });
+
+  test("no_country_clears_it_and_an_unchanged_one_is_not_sent", async () => {
+    await mount();
+    await pick("No country");
+    click("Save strategy");
+    await screen.findByText("Strategy saved", {}, SLOW);
+    expect(find("PATCH /v1/brands/b1")!.body).toEqual({ country: null });
+    expect(await countryField()).toHaveTextContent("Choose a country");
+    click("Save strategy");
+    await waitFor(() => expect(count("PUT /v1/brands/b1/strategy")).toBe(2), SLOW);
+    expect(count("PATCH /v1/brands/b1")).toBe(1);
+  });
+
+  test("a_brand_without_a_country_is_asked_and_never_guessed", async () => {
+    country = null;
+    vi.spyOn(navigator, "language", "get").mockReturnValue("de-DE");
+    await mount();
+    expect(await countryField()).toHaveTextContent("Choose a country");
+  });
+
+  test("a_failed_country_save_toasts_and_saves_nothing_else", async () => {
+    routes["PATCH /v1/brands/b1"] = () => json(500, err("internal"));
+    await mount();
+    await pick("Austria");
+    click("Save strategy");
+    expect(await screen.findByText("Couldn't save the strategy", {}, SLOW)).toBeVisible();
+    expect(await countryField()).toHaveTextContent("Austria");
+    expect(count("PUT /v1/brands/b1/strategy")).toBe(0);
+  });
+
+  test("a_failed_strategy_save_keeps_the_edits_and_the_saved_country", async () => {
+    const save = routes["PUT /v1/brands/b1/strategy"];
+    routes["PUT /v1/brands/b1/strategy"] = () => json(500, err("internal"));
+    await mount();
+    await pick("Austria");
+    setPillarName(0, "Dishes");
+    click("Save strategy");
+    expect(await screen.findByText("Couldn't save the strategy", {}, SLOW)).toBeVisible();
+    expect(screen.getAllByLabelText("Pillar name")[0]).toHaveValue("Dishes");
+    expect(await countryField()).toHaveTextContent("Austria");
+    routes["PUT /v1/brands/b1/strategy"] = save;
+    click("Save strategy");
+    expect(await screen.findByText("Strategy saved", {}, SLOW)).toBeVisible();
+    expect(count("PATCH /v1/brands/b1")).toBe(1); // already saved
+  });
+
+  test("a_viewer_sees_the_country_and_can_change_nothing", async () => {
+    routes["GET /v1/me"] = () =>
+      json(200, { ...ME, memberships: [{ ...ME.memberships[0], role: "viewer" }] });
+    await mount();
+    expect(await countryField()).toHaveTextContent("Germany");
+    expect(await countryField()).toBeDisabled();
+    expect(screen.getAllByLabelText("Pillar name")[0]).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save strategy" })).toBeNull();
+    expect(screen.getByText("You can't change this strategy")).toBeVisible();
   });
 });
 

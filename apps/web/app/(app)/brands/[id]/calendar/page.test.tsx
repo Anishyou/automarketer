@@ -204,12 +204,35 @@ describe("FR-D4 real calendar", () => {
     expect(document.body.textContent).not.toContain("Moving posts isn't available yet");
   });
 
+  test("fr_n1_a_held_brand_plans_and_says_five_weeks", async () => {
+    pin("2026-10-20T12:00:00Z");
+    let done = false;
+    routes["GET /v1/brands/b1/calendar"] = () =>
+      json(200, {
+        ...cal("Europe/London", [slot("a", "2026-10-26T18:00:00Z")]),
+        drafts_held_until: "2026-10-27T12:00:00Z",
+        default_weeks: 5,
+      });
+    routes["POST /v1/brands/b1/calendar/generate"] = () =>
+      json(202, { brand_id: "b1", job_id: "j1", weeks: 5 });
+    routes["GET /v1/jobs/j1"] = () =>
+      done
+        ? json(200, job("succeeded", { result: { outcome: "generated", slots: 20 } }))
+        : json(200, job("running"));
+    await mount();
+    await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
+    click("Generate the next 5 weeks");
+    expect(await screen.findByText("Planning the next 5 weeks", {}, SLOW)).toBeVisible();
+    done = true;
+    expect(await screen.findByText("Next 5 weeks planned", {}, { timeout: 8000 })).toBeVisible();
+  }, 15000);
+
   test("ac8_generate_follows_the_job_and_refetches_on_success", async () => {
     pin("2026-10-20T12:00:00Z");
     let done = false;
     withSlots("Europe/London", [slot("a", "2026-10-26T18:00:00Z")]);
     routes["POST /v1/brands/b1/calendar/generate"] = () =>
-      json(202, { brand_id: "b1", job_id: "j1" });
+      json(202, { brand_id: "b1", job_id: "j1", weeks: 4 });
     routes["GET /v1/jobs/j1"] = () =>
       done
         ? json(
@@ -247,7 +270,7 @@ describe("FR-D4 real calendar", () => {
     pin("2026-10-20T12:00:00Z");
     withSlots("Europe/London", []);
     routes["POST /v1/brands/b1/calendar/generate"] = () =>
-      json(202, { brand_id: "b1", job_id: "j1" });
+      json(202, { brand_id: "b1", job_id: "j1", weeks: 4 });
     routes["GET /v1/jobs/j1"] = () => json(200, job("running", { progress: 25 }));
     await mount();
     expect(await screen.findByText("Nothing planned yet", {}, SLOW)).toBeVisible();
@@ -274,7 +297,7 @@ describe("FR-D4 real calendar", () => {
     withSlots("Europe/London", []);
     let result: unknown = null;
     routes["POST /v1/brands/b1/calendar/generate"] = () =>
-      json(202, { brand_id: "b1", job_id: "j1" });
+      json(202, { brand_id: "b1", job_id: "j1", weeks: 4 });
     routes["GET /v1/jobs/j1"] = () =>
       json(200, result ? job("succeeded", { progress: 100, result }) : job("dead"));
     await mount();
@@ -284,7 +307,7 @@ describe("FR-D4 real calendar", () => {
     expect(screen.getByText("Try again, or come back later.")).toBeVisible();
     result = { outcome: "skipped" };
     routes["POST /v1/brands/b1/calendar/generate"] = () =>
-      json(202, { brand_id: "b1", job_id: "j2" });
+      json(202, { brand_id: "b1", job_id: "j2", weeks: 4 });
     routes["GET /v1/jobs/j2"] = () =>
       json(200, job("succeeded", { id: "j2", progress: 100, result }));
     click("Generate the next 4 weeks");
@@ -501,7 +524,7 @@ describe("FR-D4 write posts", () => {
     pin("2026-10-20T12:00:00Z");
     planned();
     routes["POST /v1/brands/b1/calendar/generate"] = () =>
-      json(202, { brand_id: "b1", job_id: "j1" });
+      json(202, { brand_id: "b1", job_id: "j1", weeks: 4 });
     routes["GET /v1/jobs/j1"] = () => json(200, job("running", { progress: 10 }));
     await mount();
     await card("Mon 26 Oct, 18:00, Instagram, Menu hero");
@@ -1131,7 +1154,7 @@ describe("FR-D4 moving slots", () => {
   test("ac15b_while_a_generation_runs_slots_do_not_move", async () => {
     setup([apiSlot("a", "2026-10-20T18:00:00Z")]); // today, so its card is not a skeleton
     routes["POST /v1/brands/b1/calendar/generate"] = () =>
-      json(202, { brand_id: "b1", job_id: "j1" });
+      json(202, { brand_id: "b1", job_id: "j1", weeks: 4 });
     routes["GET /v1/jobs/j1"] = () => json(200, job("running", { progress: 10 }));
     await mount();
     const a = await ready("Tue 20 Oct, 19:00, Instagram, Menu hero");
