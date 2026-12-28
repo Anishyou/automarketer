@@ -384,10 +384,11 @@ make build       # docker build api + next build
   (block flags or a gone visual → 409 `post_blocked`), `/reject` (queues `post_regeneration`), `PATCH /v1/posts/{post_id}`
   (edited variants get the `recheck_pending` block flag and a `review_check` job), `/undo` (10 minutes), `/retry`
   (also re-checks a variant holding `moderation_failed` or `platform_validation`: reset to `recheck_pending`, a new
-  `review_check`). `/retry` on a `generating` post re-queues its `video_render` job. The tick's
+  `review_check`). `/retry` on a `generating` post re-queues its `video_render` job; a waiting job
+  it finds starts now. The tick's
   sixth step `review.recover` (`"recovered"`, at most `RECOVER_LIMIT` (100) posts) takes posts whose pending job
-  finished without delivering or is gone: a `rejected` one with a future slot gets `post_regeneration` again after
-  `RECOVER_DELAY` (10 minutes), dedupe key `post_regeneration:{post_id}:{YYYY-MM-DD}` (once per UTC day), unless
+  finished without delivering or is gone: a `rejected` one gets `post_regeneration` again after
+  `RECOVER_DELAY` (10 minutes; its slot must be further ahead), dedupe key `post_regeneration:{post_id}:{YYYY-MM-DD}` (once per UTC day), unless
   someone cancelled the job; a `generating` one goes to `needs_review` on its interim photo
   (`video_render.recover`, `render_failed` or `cancelled`), never a new render. Jobs
   `app/workers/handlers/review_check.py` and `post_regeneration.py` (payload
