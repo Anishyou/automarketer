@@ -264,7 +264,7 @@ class TestFR_H8:
             key,
             platform="gbp",
             text="Tonkotsu tonight",
-            media_url="https://media.example/ramen.png",
+            media_urls=["https://media.example/ramen.png"],
             first_comment=None,
             link="https://nori.example/menu",
             idempotency_key=f"{VARIANT_ID}:1",

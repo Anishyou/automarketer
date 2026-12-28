@@ -98,6 +98,7 @@ export type ReviewVariant = {
   altText: string;
   firstComment: string | null;
   assetId: string | null;
+  slideIds: string[]; // a carousel's photos after `assetId`, in order
   video: boolean; // the asset is a video (`assetId` is its MP4)
   posterAssetId: string | null; // a rendered video's first scene photo
   visualSource: AssetSource | "none";
@@ -137,6 +138,7 @@ export type PostEditValues = {
   firstComment: string | null;
   altText: string;
   assetId: string | null;
+  slideIds: string[];
   date: string; // yyyy-MM-dd
   time: string; // HH:mm
   startsAt: string;
@@ -158,6 +160,7 @@ export type DetailVariant = {
   platform: Platform;
   caption: string; // as the platform posts it
   photo: { src?: string; alt: string } | null; // null: "No photo"; no `src` yet: still loading
+  slides?: (string | undefined)[]; // a carousel's photos after `photo`
   video?: { src?: string; poster?: string }; // a video variant: the MP4 and its poster
   ai: boolean;
   handle: string;

@@ -54,6 +54,7 @@ ID_FIELDS = {
     ("GET", "/v1/workspaces/{workspace_id}/review-queue", "brand_id"),
     ("GET", "/v1/workspaces/{workspace_id}/review-queue", "cursor"),
     ("PATCH", "/v1/posts/{post_id}", "variants.asset_id"),
+    ("PATCH", "/v1/posts/{post_id}", "variants.slide_ids"),
     ("POST", "/v1/workspaces/{workspace_id}/posts/approve", "posts.post_id"),
 }
 
@@ -439,11 +440,14 @@ class TestNFR_S5_IdsInRequests:
         assert (response.status_code, response.json()["items"]) == (200, [])
         assert_no_trace(response, b)
 
+    @pytest.mark.parametrize("field", ["asset_id", "slide_ids"])
     async def test_nfr_s5_another_workspaces_photo_cannot_go_on_a_post(
-        self, auth_client: AsyncClient, db_session: AsyncSession, a: Tenant, b: Tenant
+        self, auth_client: AsyncClient, db_session: AsyncSession, a: Tenant, b: Tenant, field: str
     ) -> None:
         mine, theirs = await rows(db_session, a), await rows(db_session, b)
-        change = {"platform": "instagram", "asset_id": str(b.ids["asset_id"])}
+        theirs_id = str(b.ids["asset_id"])
+        change: dict[str, Any] = {"platform": "instagram"}
+        change[field] = theirs_id if field == "asset_id" else [theirs_id]
         response = await auth_client.patch(
             a.path("/v1/posts/{post_id}"),
             json={"base_version": 1, "variants": [change]},

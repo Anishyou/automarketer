@@ -28,6 +28,7 @@ const variant: ReviewVariant = {
   altText: "A bowl of ramen",
   firstComment: null,
   assetId: "a1",
+  slideIds: [],
   video: false,
   posterAssetId: null,
   visualSource: "uploaded",
@@ -76,6 +77,46 @@ describe("PlatformPreview", () => {
       "aria-expanded",
       "false",
     );
+  });
+});
+
+describe("FR-E2 a carousel in the platform preview", () => {
+  const carousel = (slides: (string | undefined)[]) => (
+    <PlatformPreview
+      id="instagram"
+      brand={brand}
+      handle="Nori Kitchen"
+      at="2026-10-23T17:00:00Z"
+      photo={{ src: "/a.jpg", alt: "Ramen" }}
+      slides={slides}
+      text="Tonkotsu tonight."
+    />
+  );
+
+  test("fr_e2_the_photos_are_stepped_through_and_wrap_around", () => {
+    render(carousel(["/b.jpg", "/c.jpg"]));
+    const group = screen.getByRole("group", { name: "Carousel of 3 photos" });
+    const shown = () => within(group).getByRole("img").getAttribute("src");
+    expect(shown()).toBe("/a.jpg");
+    expect(within(group).getByRole("img", { name: "Ramen" })).toBeInTheDocument();
+    fireEvent.click(within(group).getByRole("button", { name: "Next photo" }));
+    expect(shown()).toBe("/b.jpg");
+    expect(within(group).getByRole("status")).toHaveTextContent("2 of 3");
+    fireEvent.click(within(group).getByRole("button", { name: "Next photo" }));
+    fireEvent.click(within(group).getByRole("button", { name: "Next photo" }));
+    expect(shown()).toBe("/a.jpg");
+    fireEvent.click(within(group).getByRole("button", { name: "Previous photo" }));
+    expect(shown()).toBe("/c.jpg");
+  });
+
+  test("fr_e2_a_photo_taken_out_while_it_shows_leaves_the_last_one", () => {
+    const { rerender } = render(carousel(["/b.jpg", "/c.jpg"]));
+    fireEvent.click(screen.getByRole("button", { name: "Previous photo" }));
+    rerender(carousel(["/b.jpg"]));
+    expect(screen.getByRole("img")).toHaveAttribute("src", "/b.jpg");
+    rerender(carousel([]));
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.getByRole("img", { name: "Ramen" })).toHaveAttribute("src", "/a.jpg");
   });
 });
 

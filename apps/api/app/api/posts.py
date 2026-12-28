@@ -56,6 +56,7 @@ class VariantOut(BaseModel):
     language: str
     visual_source: VisualSource
     asset_id: uuid.UUID | None
+    slide_ids: list[uuid.UUID]  # a carousel's photos after `asset_id`, without deleted ones
     ai_generated: bool  # the "AI image" badge (FR-N2)
     visual_reason: str
     review_flags: list[ReviewFlag]
@@ -63,7 +64,7 @@ class VariantOut(BaseModel):
     poster_asset_id: uuid.UUID | None  # a rendered video's first scene photo
 
 
-COMPUTED = {"caption", "video", "poster_asset_id"}
+COMPUTED = {"caption", "slide_ids", "video", "poster_asset_id"}
 
 
 class PostOut(BaseModel):
@@ -104,6 +105,11 @@ class PostOut(BaseModel):
                         "caption": post_generation.compose(
                             cast(Platform, v.platform), v.text, v.hashtags
                         ),
+                        "slide_ids": [
+                            i
+                            for i in map(uuid.UUID, v.slides)
+                            if i in found and found[i].deleted_at is None
+                        ],
                         **_video(found.get(v.asset_id) if v.asset_id is not None else None),
                     }
                     for v in post.variants
@@ -123,7 +129,9 @@ def _video(asset: Asset | None) -> dict[str, object]:
 async def post_outs(db: AsyncSession, posts: list[Post]) -> list[PostOut]:
     """The posts with their variants' assets read in one statement after any write, so `video`
     and `poster_asset_id` follow the current `asset_id`."""
-    ids = {v.asset_id for p in posts for v in p.variants if v.asset_id is not None}
+    variants = [v for p in posts for v in p.variants]
+    ids = {v.asset_id for v in variants if v.asset_id is not None}
+    ids |= {uuid.UUID(i) for v in variants for i in v.slides}
     found = (
         {
             a.id: a

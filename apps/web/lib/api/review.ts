@@ -34,6 +34,7 @@ export function toReviewPost(post: PostOut, brand: ReviewBrand): ReviewPost {
       altText: v.alt_text,
       firstComment: v.first_comment,
       assetId: v.asset_id,
+      slideIds: v.slide_ids,
       video: v.video,
       posterAssetId: v.poster_asset_id,
       visualSource: v.visual_source,
@@ -61,6 +62,7 @@ export function toPostEdit(opened: PostEditValues, draft: PostEditValues, tz: st
     v.asset_id = draft.assetId;
     v.alt_text = draft.altText;
   } else if (draft.altText !== opened.altText) v.alt_text = draft.altText;
+  if (!same(draft.slideIds, opened.slideIds)) v.slide_ids = draft.slideIds;
   const body: PostEdit = { base_version: opened.version };
   if (draft.date !== opened.date || draft.time !== opened.time)
     body.starts_at = fromZonedTime(`${draft.date}T${draft.time}:00`, tz).toISOString();

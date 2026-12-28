@@ -4,6 +4,7 @@ MEDIA_RULES, is exported instead, as before this publisher existed."""
 
 import re
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import structlog
@@ -69,11 +70,9 @@ UNREADABLE = "This brand's publishing connection can't be read."
 UNPUBLISHABLE: frozenset[Platform] = frozenset({"facebook", "gbp"})
 
 
-def broken_rule(platform: str, media: Media | None) -> str | None:
+def broken_rule(platform: str, media: Media) -> str | None:
     """The MEDIA_RULES rule the media breaks, None when it fits; an unknown dimension skips the
     rules that use it."""
-    if media is None:
-        return None
     rule = MEDIA_RULES[platform]
     if media.content_type == "video/mp4":  # the ratio and side rules are for images
         if rule.video_max_bytes is None:
@@ -93,10 +92,15 @@ def broken_rule(platform: str, media: Media | None) -> str | None:
     return None
 
 
-def route_key(platform: str, key: bytes | None, media: Media | None) -> bytes | None:
-    """The key when the variant goes to the aggregator; None (export) without one or when its
-    media breaks MEDIA_RULES."""
-    rule = None if key is None else broken_rule(platform, media)
+def _broken(platform: str, media: Iterable[Media]) -> str | None:
+    """The first rule any of the media breaks."""
+    return next((r for m in media if (r := broken_rule(platform, m)) is not None), None)
+
+
+def route_key(platform: str, key: bytes | None, media: Iterable[Media]) -> bytes | None:
+    """The key when the variant goes to the aggregator; None (export) without one or when any of
+    its media breaks MEDIA_RULES."""
+    rule = None if key is None else _broken(platform, media)
     if rule is not None:
         log.info("aggregator_media_export", platform=platform, rule=rule)
         return None
@@ -121,7 +125,7 @@ class AggregatorPublisher(Publisher):
     def _exports(self, spec: PostSpec) -> bool:
         if spec.aggregator_profile_key is None:
             return True
-        return not spec.route_fixed and broken_rule(spec.platform, spec.media) is not None
+        return not spec.route_fixed and _broken(spec.platform, spec.all_media) is not None
 
     async def validate(self, spec: PostSpec) -> list[str]:
         if self._exports(spec):
@@ -145,7 +149,7 @@ class AggregatorPublisher(Publisher):
     async def publish(self, spec: PostSpec, idempotency_key: str) -> PublishResult:
         blob = spec.aggregator_profile_key
         if not spec.route_fixed:
-            blob = route_key(spec.platform, blob, spec.media)
+            blob = route_key(spec.platform, blob, spec.all_media)
         if blob is None:
             return await self.export.publish(spec, idempotency_key)
         try:
@@ -153,20 +157,20 @@ class AggregatorPublisher(Publisher):
         except SecretUnreadable:
             # Retryable: a wrong TOKEN_ENCRYPTION_KEY is an operator fix.
             raise PublishError("profile_key_unreadable", UNREADABLE, True) from None
-        media_url = None
-        if spec.media is not None:
-            try:
-                media_url = await self.storage.signed_url(spec.media.key, MEDIA_URL_SECONDS)
-            except Exception as exc:
-                raise PublishError(
-                    "storage_unavailable", "The image storage is unavailable.", True
-                ) from exc
+        try:
+            media_urls = [
+                await self.storage.signed_url(m.key, MEDIA_URL_SECONDS) for m in spec.all_media
+            ]
+        except Exception as exc:
+            raise PublishError(
+                "storage_unavailable", "The image storage is unavailable.", True
+            ) from exc
         try:
             posted = await self.client.post(
                 key,
                 platform=spec.platform,
                 text=spec.caption,
-                media_url=media_url,
+                media_urls=media_urls,
                 first_comment=spec.first_comment,
                 link=spec.link,
                 idempotency_key=idempotency_key,

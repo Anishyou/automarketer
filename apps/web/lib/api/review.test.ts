@@ -13,6 +13,7 @@ type EditValues = {
   firstComment: string | null;
   altText: string;
   assetId: string | null;
+  slideIds: string[];
   date: string;
   time: string;
   startsAt: string;
@@ -62,6 +63,7 @@ const POST = {
       language: "en",
       visual_source: "generated",
       asset_id: "a1",
+      slide_ids: [],
       ai_generated: true,
       visual_reason: "Made for this post.",
       review_flags: [FLAG],
@@ -98,6 +100,7 @@ const OPENED: EditValues = {
   firstComment: "Ask for chilli oil.",
   altText: "A bowl of ramen",
   assetId: "a1",
+  slideIds: [],
   date: "2026-10-30",
   time: "18:00",
   startsAt: "2026-10-30T18:00:30Z",
@@ -155,6 +158,15 @@ describe("FR-G1 review mapping", () => {
     expect(body.variants).toEqual([
       { platform: "instagram", asset_id: "a2", alt_text: "A bowl of ramen" },
     ]);
+  });
+
+  test("fr_e2_to_post_edit_sends_the_slides_only_when_they_changed", () => {
+    const opened = { ...OPENED, slideIds: ["s1", "s2"] };
+    const body = (slideIds: string[]) =>
+      toPostEdit(opened, { ...opened, slideIds }, "Europe/London").variants;
+    expect(body(["s1", "s2"])).toBeUndefined();
+    expect(body(["s2", "s1"])).toEqual([{ platform: "instagram", slide_ids: ["s2", "s1"] }]);
+    expect(body([])).toEqual([{ platform: "instagram", slide_ids: [] }]);
   });
 
   test("ac3_to_post_edit_sends_a_whitespace_only_first_comment_as_empty", () => {

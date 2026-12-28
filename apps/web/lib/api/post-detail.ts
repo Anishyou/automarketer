@@ -139,6 +139,9 @@ export function toDetail(
         caption: v.caption,
         photo: src === null ? null : video ? { alt: v.alt_text } : { src, alt: v.alt_text },
         ...(video && { video }),
+        ...(v.slide_ids.length > 0 && {
+          slides: v.slide_ids.map((id) => photos[id] ?? undefined),
+        }),
         ai: v.ai_generated,
         handle: brandName,
       };

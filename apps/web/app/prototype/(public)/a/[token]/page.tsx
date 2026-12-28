@@ -25,6 +25,7 @@ const links: ApprovalLink[] = approvalTokens.map((t) => {
     post: {
       brand: { name: b.name, logo: b.logo, colour: b.colour },
       photo: p.photo,
+      morePhotos: p.slides?.map((src, i) => ({ src, alt: `Photo ${i + 2}` })),
       caption: t.newCaption ?? p.caption,
       hashtags: p.hashtags,
       goesOut: f(p.at, "EEE d MMM, HH:mm"),

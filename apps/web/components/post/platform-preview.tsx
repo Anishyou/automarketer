@@ -4,6 +4,8 @@ import * as React from "react";
 import { formatInTimeZone } from "date-fns-tz";
 import {
   Bookmark,
+  ChevronLeft,
+  ChevronRight,
   Film,
   Globe,
   Heart,
@@ -123,6 +125,60 @@ function Video({
   );
 }
 
+// A carousel: one photo at a time, as the apps show it.
+function Slides({
+  photos,
+  alt,
+  crop,
+}: {
+  photos: (string | undefined)[];
+  alt: string;
+  crop: string;
+}) {
+  const [at, setAt] = React.useState(0);
+  const n = Math.min(at, photos.length - 1); // a photo was taken out
+  const src = photos[n];
+  const step = (by: number) => setAt((n + by + photos.length) % photos.length);
+  const button =
+    "absolute top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full border bg-popover text-popover-foreground";
+  return (
+    <div role="group" aria-label={`Carousel of ${photos.length} photos`}>
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element -- a fixture or signed URL
+        <img
+          src={src}
+          alt={n === 0 ? alt : `Photo ${n + 1}`}
+          className={`${crop} w-full bg-muted object-cover`}
+        />
+      ) : (
+        <div className={`${crop} w-full bg-muted`} />
+      )}
+      <Badge
+        className="absolute top-2 right-2 border bg-popover text-popover-foreground"
+        role="status"
+      >
+        {n + 1} of {photos.length}
+      </Badge>
+      <button
+        type="button"
+        aria-label="Previous photo"
+        onClick={() => step(-1)}
+        className={`${button} left-2`}
+      >
+        <ChevronLeft className="size-5" aria-hidden />
+      </button>
+      <button
+        type="button"
+        aria-label="Next photo"
+        onClick={() => step(1)}
+        className={`${button} right-2`}
+      >
+        <ChevronRight className="size-5" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
 // A post as the app will show it: same order, same truncation, the photo at that app's crop.
 // `photo` null shows a "No photo" block (no `src` yet: an empty one); `ai` badges an AI image as
 // the asset tile does. `video` (with a non-null `photo`) plays the post's MP4 instead of the photo,
@@ -135,6 +191,7 @@ export function PlatformPreview({
   at,
   photo,
   text,
+  slides = [],
   ai = false,
   video,
 }: {
@@ -143,6 +200,7 @@ export function PlatformPreview({
   handle: string;
   at: string;
   photo: { src?: string; alt: string } | null;
+  slides?: (string | undefined)[]; // a carousel's photos after `photo`
   text: string;
   ai?: boolean;
   video?: { src?: string; poster?: string };
@@ -167,6 +225,8 @@ export function PlatformPreview({
         ) : (
           <div className={`${aspect} w-full bg-muted`} />
         )
+      ) : slides.length > 0 ? (
+        <Slides photos={[photo.src, ...slides]} alt={photo.alt} crop={crop} />
       ) : photo.src ? (
         // eslint-disable-next-line @next/next/no-img-element -- a fixture or signed URL
         <img src={photo.src} alt={photo.alt} className={`${crop} w-full bg-muted object-cover`} />

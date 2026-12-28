@@ -44,49 +44,49 @@ Naming trap: shadcn's `--accent` is the neutral hover/selected surface. The bran
 
 ### Colour
 
-| Token | Light | Dark | Used for |
-|---|---|---|---|
-| `--background` | `#FFFFFF` | `#0F1115` | page, top bar, tab bar, input fill |
-| `--foreground` | `#14161A` | `#ECEEF2` | body text, headings, icons; selected chip fill |
-| `--card` | `#F6F7F9` | `#171A20` | content panels (Card, brand sheet, tiles), sidebar |
-| `--card-foreground` | `#14161A` | `#ECEEF2` | text on card |
-| `--popover` | `#FFFFFF` | `#1D2027` | Popover, DropdownMenu, Select, Dialog, Sheet, Toast, badges on photos |
-| `--popover-foreground` | `#14161A` | `#ECEEF2` | text on popover |
-| `--primary` | `#2448FF` | `#3D5CFF` | accent fill: primary Button, Progress, Switch on, Checkbox on, selected choice card border, current step disc, BrandNav bar |
-| `--primary-foreground` | `#FFFFFF` | `#FFFFFF` | text and icons on `--primary` |
-| `--primary-subtle` | `#EEF1FF` | `#1A2350` | accent Badge, info Banner, current sidebar item |
-| `--link` | `#2448FF` | `#8EA2FF` | accent text: links, problem links on brand cards, current sidebar and tab-bar item |
-| `--secondary` | `#F2F3F5` | `#232730` | secondary Button, Tabs track, chips off, Skeleton, Progress track, neutral Badge, monogram without a colour |
-| `--secondary-foreground` | `#14161A` | `#ECEEF2` | text on secondary |
-| `--muted` | `#F6F7F9` | `#171A20` | quiet fills (same as card) |
-| `--muted-foreground` | `#5F6571` | `#9AA0AB` | secondary text, helper text, placeholders, inactive tab-bar items |
-| `--accent` | `#F2F3F5` | `#232730` | hover/selected surface: menu item highlight, ghost hover, row hover |
-| `--accent-foreground` | `#14161A` | `#ECEEF2` | text on accent |
-| `--destructive` | `#D70015` | `#FF6961` | danger text and icons, invalid borders, error text |
-| `--destructive-subtle` | `#FCE8EA` | `#3A1214` | destructive Button fill, danger Badge and Banner, removed diff lines |
-| `--success` | `#0E7A57` | `#30D158` | success text and icons |
-| `--success-subtle` | `#E7F6EF` | `#0F2E19` | success Badge, added diff lines |
-| `--warning` | `#B4400F` | `#FF9F0A` | warning text and icons, the "needs a look" dot |
-| `--warning-subtle` | `#FFF1EA` | `#33240A` | warning Badge, warning Banner |
-| `--border` | `#ECEEF1` | `#262A33` | separators, bar hairlines, popover edges, the inset ring on brand colours |
-| `--input` | `#858B96` | `#6B717D` | control borders: Input, Textarea, Select, Checkbox off, Switch off, choice card off, upcoming step disc |
-| `--ring` | `#2448FF` | `#6D86FF` | focus ring |
-| `--scrim` | `#0000004D` | `#00000099` | backdrop behind Dialog, AlertDialog, Sheet |
-| `--chart-1` | `#2448FF` | `#6D86FF` | content mix bar: images (first use; D4 owns data-viz) |
-| `--chart-2` | `#5F6571` | `#9AA0AB` | content mix bar: carousels |
-| `--chart-3` | `#86868B` | `#7C7C80` | reserved for D4 |
-| `--chart-4` | `#AEAEB2` | `#636366` | content mix bar: videos |
-| `--chart-5` | `#D2D2D7` | `#48484A` | reserved for D4 |
-| `--sidebar` | `#FFFFFF` | `#0F1115` | sidebar surface (= card) |
-| `--sidebar-foreground` | `#14161A` | `#ECEEF2` | sidebar text |
-| `--sidebar-primary` | `#2448FF` | `#3D5CFF` | (= primary) |
-| `--sidebar-primary-foreground` | `#FFFFFF` | `#FFFFFF` | (= primary-foreground) |
-| `--sidebar-accent` | `#EEF1FF` | `#1A2350` | (= accent) |
-| `--sidebar-accent-foreground` | `#2448FF` | `#8EA2FF` | (= accent-foreground) |
-| `--sidebar-border` | `#ECEEF1` | `#262A33` | (= border) |
-| `--sidebar-ring` | `#2448FF` | `#6D86FF` | (= ring) |
-| `--on-brand-light` | `#FFFFFF` | `#FFFFFF` | initials on a dark brand colour (BrandMark monogram) |
-| `--on-brand-dark` | `#000000` | `#000000` | initials on a light brand colour |
+| Token                          | Light       | Dark        | Used for                                                                                                                    |
+| ------------------------------ | ----------- | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `--background`                 | `#FFFFFF`   | `#0F1115`   | page, top bar, tab bar, input fill                                                                                          |
+| `--foreground`                 | `#14161A`   | `#ECEEF2`   | body text, headings, icons; selected chip fill                                                                              |
+| `--card`                       | `#F6F7F9`   | `#171A20`   | content panels (Card, brand sheet, tiles), sidebar                                                                          |
+| `--card-foreground`            | `#14161A`   | `#ECEEF2`   | text on card                                                                                                                |
+| `--popover`                    | `#FFFFFF`   | `#1D2027`   | Popover, DropdownMenu, Select, Dialog, Sheet, Toast, badges on photos                                                       |
+| `--popover-foreground`         | `#14161A`   | `#ECEEF2`   | text on popover                                                                                                             |
+| `--primary`                    | `#2448FF`   | `#3D5CFF`   | accent fill: primary Button, Progress, Switch on, Checkbox on, selected choice card border, current step disc, BrandNav bar |
+| `--primary-foreground`         | `#FFFFFF`   | `#FFFFFF`   | text and icons on `--primary`                                                                                               |
+| `--primary-subtle`             | `#EEF1FF`   | `#1A2350`   | accent Badge, info Banner, current sidebar item                                                                             |
+| `--link`                       | `#2448FF`   | `#8EA2FF`   | accent text: links, problem links on brand cards, current sidebar and tab-bar item                                          |
+| `--secondary`                  | `#F2F3F5`   | `#232730`   | secondary Button, Tabs track, chips off, Skeleton, Progress track, neutral Badge, monogram without a colour                 |
+| `--secondary-foreground`       | `#14161A`   | `#ECEEF2`   | text on secondary                                                                                                           |
+| `--muted`                      | `#F6F7F9`   | `#171A20`   | quiet fills (same as card)                                                                                                  |
+| `--muted-foreground`           | `#5F6571`   | `#9AA0AB`   | secondary text, helper text, placeholders, inactive tab-bar items                                                           |
+| `--accent`                     | `#F2F3F5`   | `#232730`   | hover/selected surface: menu item highlight, ghost hover, row hover                                                         |
+| `--accent-foreground`          | `#14161A`   | `#ECEEF2`   | text on accent                                                                                                              |
+| `--destructive`                | `#D70015`   | `#FF6961`   | danger text and icons, invalid borders, error text                                                                          |
+| `--destructive-subtle`         | `#FCE8EA`   | `#3A1214`   | destructive Button fill, danger Badge and Banner, removed diff lines                                                        |
+| `--success`                    | `#0E7A57`   | `#30D158`   | success text and icons                                                                                                      |
+| `--success-subtle`             | `#E7F6EF`   | `#0F2E19`   | success Badge, added diff lines                                                                                             |
+| `--warning`                    | `#B4400F`   | `#FF9F0A`   | warning text and icons, the "needs a look" dot                                                                              |
+| `--warning-subtle`             | `#FFF1EA`   | `#33240A`   | warning Badge, warning Banner                                                                                               |
+| `--border`                     | `#ECEEF1`   | `#262A33`   | separators, bar hairlines, popover edges, the inset ring on brand colours                                                   |
+| `--input`                      | `#858B96`   | `#6B717D`   | control borders: Input, Textarea, Select, Checkbox off, Switch off, choice card off, upcoming step disc                     |
+| `--ring`                       | `#2448FF`   | `#6D86FF`   | focus ring                                                                                                                  |
+| `--scrim`                      | `#0000004D` | `#00000099` | backdrop behind Dialog, AlertDialog, Sheet                                                                                  |
+| `--chart-1`                    | `#2448FF`   | `#6D86FF`   | content mix bar: images (first use; D4 owns data-viz)                                                                       |
+| `--chart-2`                    | `#5F6571`   | `#9AA0AB`   | content mix bar: carousels                                                                                                  |
+| `--chart-3`                    | `#86868B`   | `#7C7C80`   | reserved for D4                                                                                                             |
+| `--chart-4`                    | `#AEAEB2`   | `#636366`   | content mix bar: videos                                                                                                     |
+| `--chart-5`                    | `#D2D2D7`   | `#48484A`   | reserved for D4                                                                                                             |
+| `--sidebar`                    | `#FFFFFF`   | `#0F1115`   | sidebar surface (= card)                                                                                                    |
+| `--sidebar-foreground`         | `#14161A`   | `#ECEEF2`   | sidebar text                                                                                                                |
+| `--sidebar-primary`            | `#2448FF`   | `#3D5CFF`   | (= primary)                                                                                                                 |
+| `--sidebar-primary-foreground` | `#FFFFFF`   | `#FFFFFF`   | (= primary-foreground)                                                                                                      |
+| `--sidebar-accent`             | `#EEF1FF`   | `#1A2350`   | (= accent)                                                                                                                  |
+| `--sidebar-accent-foreground`  | `#2448FF`   | `#8EA2FF`   | (= accent-foreground)                                                                                                       |
+| `--sidebar-border`             | `#ECEEF1`   | `#262A33`   | (= border)                                                                                                                  |
+| `--sidebar-ring`               | `#2448FF`   | `#6D86FF`   | (= ring)                                                                                                                    |
+| `--on-brand-light`             | `#FFFFFF`   | `#FFFFFF`   | initials on a dark brand colour (BrandMark monogram)                                                                        |
+| `--on-brand-dark`              | `#000000`   | `#000000`   | initials on a light brand colour                                                                                            |
 
 The accent family: `#0A84FF` itself fails AA with white text (3.65:1) and as text on the dark
 popover, so light mode uses `#0066CC` for fill, link and ring; dark mode uses `#0071E3` for fill
@@ -119,22 +119,23 @@ colours. `#B8862B` (gold) takes dark ink; the other agency colours take light in
 Text pairs need 4.5:1; the focus ring and control borders (`--input`) need 3:1.
 `apps/web/app/globals.test.ts` asserts every pair below in both themes.
 
-| Pair | Light | Dark |
-|---|---|---|
-| foreground on background / card / popover | 16.83 / 15.46 / 16.83 | 19.29 / 15.63 / 12.80 |
+| Pair                                                     | Light                     | Dark                      |
+| -------------------------------------------------------- | ------------------------- | ------------------------- |
+| foreground on background / card / popover                | 16.83 / 15.46 / 16.83     | 19.29 / 15.63 / 12.80     |
 | muted-foreground on background / card / popover / accent | 5.99 / 5.50 / 5.99 / 4.90 | 9.50 / 7.69 / 6.30 / 5.13 |
-| primary-foreground on primary | 5.57 | 4.70 |
-| secondary-foreground on secondary | 13.78 | 10.42 |
-| link on background / card / popover / primary-subtle | 5.57 / 5.11 / 5.57 / 4.88 | 7.42 / 6.01 / 4.92 / 5.49 |
-| destructive on background / card / destructive-subtle | 5.38 / 4.94 / 4.58 | 7.45 / 6.03 / 5.83 |
-| success on background / card / success-subtle | 5.33 / 4.90 / 4.75 | 10.39 / 8.42 / 7.29 |
-| warning on background / card / warning-subtle | 5.20 / 4.77 / 4.64 | 10.22 / 8.28 / 7.31 |
-| background on foreground (Tooltip, selected chip) | 16.83 | 19.29 |
-| ring on background / card / popover (≥ 3) | 5.57 / 5.11 / 5.57 | 5.76 / 4.66 / 3.82 |
-| input on background / card / popover (≥ 3) | 3.62 / 3.33 / 3.62 | 5.05 / 4.09 / 3.35 |
-| on-brand ink on a brand colour (`inkOn`) | ≥ 4.58 | ≥ 4.58 |
+| primary-foreground on primary                            | 5.57                      | 4.70                      |
+| secondary-foreground on secondary                        | 13.78                     | 10.42                     |
+| link on background / card / popover / primary-subtle     | 5.57 / 5.11 / 5.57 / 4.88 | 7.42 / 6.01 / 4.92 / 5.49 |
+| destructive on background / card / destructive-subtle    | 5.38 / 4.94 / 4.58        | 7.45 / 6.03 / 5.83        |
+| success on background / card / success-subtle            | 5.33 / 4.90 / 4.75        | 10.39 / 8.42 / 7.29       |
+| warning on background / card / warning-subtle            | 5.20 / 4.77 / 4.64        | 10.22 / 8.28 / 7.31       |
+| background on foreground (Tooltip, selected chip)        | 16.83                     | 19.29                     |
+| ring on background / card / popover (≥ 3)                | 5.57 / 5.11 / 5.57        | 5.76 / 4.66 / 3.82        |
+| input on background / card / popover (≥ 3)               | 3.62 / 3.33 / 3.62        | 5.05 / 4.09 / 3.35        |
+| on-brand ink on a brand colour (`inkOn`)                 | ≥ 4.58                    | ≥ 4.58                    |
 
 Rules that keep it true:
+
 - Status colours (`success`, `warning`, `destructive`) appear as text only on background, card,
   popover or their own `-subtle` fill, never on `accent` or `secondary`.
 - Accent text is always `--link`, never `--primary` (in dark, `#0071E3` text fails).
@@ -147,25 +148,25 @@ Rules that keep it true:
 Two system stacks, so no font file or package is needed:
 
 - `--font-sans`: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text",
-  "Segoe UI", Roboto, Inter, "Helvetica Neue", Arial, sans-serif`. Body, controls, captions.
+"Segoe UI", Roboto, Inter, "Helvetica Neue", Arial, sans-serif`. Body, controls, captions.
 - `--font-display` (in `@theme`, so `font-display` is a utility): `-apple-system,
-  BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", Roboto, Inter,
-  "Helvetica Neue", Arial, sans-serif`. A base rule sets it on `h1, h2, h3` and on
+BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", Roboto, Inter,
+"Helvetica Neue", Arial, sans-serif`. A base rule sets it on `h1, h2, h3` and on
   `.text-display`, `.text-title` and `.text-headline` wherever they are used. Segoe UI Variable is
   Windows 11's optical-size system font; its Display cut is drawn for large sizes.
 - Mono (`--font-mono`, token names on the styleguide only): `ui-monospace, "SF Mono", "Cascadia
-  Mono", Menlo, monospace`.
+Mono", Menlo, monospace`.
 
 Each size is defined in `@theme` with its line height, tracking and weight, so one class sets all
 four.
 
-| Utility | Size / line height | Tracking | Weight | Used for |
-|---|---|---|---|---|
-| `text-display` | 34 / 40 px | -0.022em | 700 | page title (one `h1` per page), brand name on the brand sheet |
-| `text-title` | 24 / 30 px | -0.016em | 600 | section heading (`h2`), not-designed-yet heading |
-| `text-headline` | 20 / 26 px | -0.01em | 600 | card, dialog, sheet and sub-section titles (`h3`), masthead brand name, summary lines (at 400) |
-| `text-body` | 16 / 24 px (1.5) | 0 | 400 (500 for buttons, nav, menu items) | everything else, inputs (16 px stops iOS zoom) |
-| `text-caption` | 13 / 18 px | 0 | 400 (500 for labels, badges) | labels, helper and error text, badges, tab-bar labels, metadata |
+| Utility         | Size / line height | Tracking | Weight                                 | Used for                                                                                       |
+| --------------- | ------------------ | -------- | -------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `text-display`  | 34 / 40 px         | -0.022em | 700                                    | page title (one `h1` per page), brand name on the brand sheet                                  |
+| `text-title`    | 24 / 30 px         | -0.016em | 600                                    | section heading (`h2`), not-designed-yet heading                                               |
+| `text-headline` | 20 / 26 px         | -0.01em  | 600                                    | card, dialog, sheet and sub-section titles (`h3`), masthead brand name, summary lines (at 400) |
+| `text-body`     | 16 / 24 px (1.5)   | 0        | 400 (500 for buttons, nav, menu items) | everything else, inputs (16 px stops iOS zoom)                                                 |
+| `text-caption`  | 13 / 18 px         | 0        | 400 (500 for labels, badges)           | labels, helper and error text, badges, tab-bar labels, metadata                                |
 
 Same sizes at phone and desktop. Every count, time, date, percentage, hex value and file size uses
 Tailwind's `tabular-nums`. New code uses only these five `text-*` sizes; Tailwind's defaults
@@ -184,23 +185,23 @@ Tailwind's default 4 px `--spacing`. Allowed steps: `2` 8 px, `4` 16, `6` 24, `8
 `--radius-sm: 6px`, `--radius-md: 10px`, `--radius-lg: 14px`, `--radius-xl: 20px`;
 `--radius-2xl/3xl/4xl` are capped at 20px; `--radius: 10px`. Radius is used by role:
 
-| Radius | Used for |
-|---|---|
-| `rounded-full` | Button (every variant and size), ToggleGroup chip, Tabs track and trigger (segmented), Badge, Switch, Progress, user Avatar, colour swatch, step-rail disc, Prototype states pill |
-| `rounded-sm` 6 | Checkbox, Tooltip, BrandMark at 24–32 px |
-| `rounded-md` 10 | Input, Textarea, Select trigger, menu items, sidebar nav items, BrandMark at 40 px, upload thumbnails, diff lines |
-| `rounded-lg` 14 | Asset tile, photo mosaic (outer corners), Popover, DropdownMenu, Select content, Toast, Banner, choice card (RadioGroup), BrandMark at 64–96 px, drop overlay |
-| `rounded-xl` 20 | Card (content panels: brand card, brand sheet, section in edit mode, pillar card, auth demo), Dialog, AlertDialog, bottom Sheet top corners |
+| Radius          | Used for                                                                                                                                                                          |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rounded-full`  | Button (every variant and size), ToggleGroup chip, Tabs track and trigger (segmented), Badge, Switch, Progress, user Avatar, colour swatch, step-rail disc, Prototype states pill |
+| `rounded-sm` 6  | Checkbox, Tooltip, BrandMark at 24–32 px                                                                                                                                          |
+| `rounded-md` 10 | Input, Textarea, Select trigger, menu items, sidebar nav items, BrandMark at 40 px, upload thumbnails, diff lines                                                                 |
+| `rounded-lg` 14 | Asset tile, photo mosaic (outer corners), Popover, DropdownMenu, Select content, Toast, Banner, choice card (RadioGroup), BrandMark at 64–96 px, drop overlay                     |
+| `rounded-xl` 20 | Card (content panels: brand card, brand sheet, section in edit mode, pillar card, auth demo), Dialog, AlertDialog, bottom Sheet top corners                                       |
 
 ### Elevation
 
 Only floating layers get a shadow. Values are `--elevation-popover` and `--elevation-overlay` in
 `:root`/`.dark`, mapped to `shadow-popover` and `shadow-overlay`.
 
-| Utility | Light | Dark | Used for |
-|---|---|---|---|
-| `shadow-popover` | `0 1px 3px rgb(0 0 0 / .06), 0 8px 24px rgb(0 0 0 / .10)` | `0 1px 3px rgb(0 0 0 / .5), 0 8px 24px rgb(0 0 0 / .5)` | Popover, DropdownMenu, Select, Tooltip, Toast, the Prototype states pill |
-| `shadow-overlay` | `0 2px 8px rgb(0 0 0 / .08), 0 24px 64px rgb(0 0 0 / .18)` | `0 24px 64px rgb(0 0 0 / .7)` | Dialog, AlertDialog, Sheet |
+| Utility          | Light                                                      | Dark                                                    | Used for                                                                 |
+| ---------------- | ---------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `shadow-popover` | `0 1px 3px rgb(0 0 0 / .06), 0 8px 24px rgb(0 0 0 / .10)`  | `0 1px 3px rgb(0 0 0 / .5), 0 8px 24px rgb(0 0 0 / .5)` | Popover, DropdownMenu, Select, Tooltip, Toast, the Prototype states pill |
+| `shadow-overlay` | `0 2px 8px rgb(0 0 0 / .08), 0 24px 64px rgb(0 0 0 / .18)` | `0 24px 64px rgb(0 0 0 / .7)`                           | Dialog, AlertDialog, Sheet                                               |
 
 Floating layers also get a 1 px `--border` edge. Brand cards and tiles stay flat on `card`. Bars
 (top bar, tab bar, wizard footer, save bars, the photo page action bar) are translucent instead of
@@ -211,7 +212,7 @@ shadowed: `bg-background/80 backdrop-blur-xl` where `backdrop-filter` is support
 
 - Durations: `--duration-fast: 150ms` (hover, press, toggles, the drop overlay),
   `--duration-base: 200ms` (Popover, DropdownMenu, Select, Tooltip, Toast), `--duration-slow:
-  250ms` (Dialog, AlertDialog, Sheet, Progress fill, brand sheet reveal). Easing:
+250ms` (Dialog, AlertDialog, Sheet, Progress fill, brand sheet reveal). Easing:
   `--ease-standard: cubic-bezier(0.32, 0.72, 0, 1)` for enter and exit.
 - Popover, menus, tooltip: fade + scale from 95 %. Dialog: fade + scale from 98 %. Side sheet:
   slide from the right. Bottom sheet: slide up. Toast: slide up + fade. Scrim: fade.
@@ -245,33 +246,33 @@ All in `apps/web/components/ui/`, following the shadcn `radix-nova` pattern (`cv
 interactive component shows the focus ring, has a disabled state (50 % opacity, no pointer
 events) and, where it takes input, an invalid state through `aria-invalid` (`border-destructive`).
 
-| Component | Use it for | Variants | States |
-|---|---|---|---|
-| Button | actions; one primary per view; always a capsule (`rounded-full`) | default (primary), secondary, outline, ghost, destructive (tinted), link; sizes sm (padding 12), default (16), lg (24), icon (a circle; 44 px phone, 32/36/44 desktop) | default, hover, focus, disabled, loading (`loading` prop: disabled, `aria-busy`, spinner) |
-| Input | single-line text | — | default, invalid, disabled |
-| Textarea | multi-line text (`min-h-24`) | — | default, invalid, disabled |
-| Label | names every control, 8 px above it (`text-caption font-medium`) | — | dims with a disabled field |
-| Field, FieldDescription, FieldError | a label, its control and helper or error text, linked by `aria-describedby`; errors show `CircleAlert` in `text-destructive` | — | — |
-| Select | choose one of a short list (Radix Select) | — | default, invalid, disabled |
-| Checkbox | on/off choice in a list or form; always in a 44 px row with its Label | — | off, on, invalid, disabled |
-| Switch | settings that apply at once; always in a 44 px row with its Label | — | off, on, disabled |
-| Tabs | a segmented control that switches views (Grid / List, Sign in / Sign up): capsule track, active segment `bg-background` with a 1 px `--border` ring and no shadow | — | default, active, disabled tab |
-| ToggleGroup, ToggleGroupItem | filter chips (asset source) and day pickers (strategy) | `type="single"` (items are radios) or `"multiple"` (pressed buttons with a `Check`); 32 px desktop, 44 px phone | off (`bg-secondary`), on (`bg-foreground text-background`), focus, disabled. Arrows move, Space/Enter toggles. A row scrolls inside itself on a phone, never the page |
-| RadioGroup, RadioGroupItem | choosing one of a few options that each need a sentence (strategy goal) | card layout: a `rounded-lg` tile at least 64 px tall with a title (body 500) and caption | unselected (1 px `border-input`), selected (2 px `border-primary` and a `CircleCheck` in `text-link`), focus, disabled. Arrows move and select |
-| Badge | status labels, not interactive; optional 14 px icon (`aria-hidden`) | neutral (`bg-secondary`), accent, success, warning, danger | — |
-| Card | content panels on `bg-card`, `rounded-xl`, padding 16 phone / 24 desktop, no border or shadow; CardHeader, CardTitle, CardDescription, CardContent, CardFooter | — | default, loading (Skeletons) |
-| Avatar | people (round), initials fallback | sizes sm 24, md 32, lg 40; shape round, square | image, fallback |
-| Separator | divide groups (1 px `bg-border`) | horizontal, vertical | — |
-| Skeleton | loading placeholders in the final shape; put them in a container with `aria-busy="true"` and a visually hidden "Loading" | line, block | — |
-| Progress | known progress (crawl pages, uploads), with a label row above and a tabular value | — | 0–100 % |
-| Tooltip | short name for an icon button; 500 ms delay, opens on hover and focus; never the only label. `DisabledReason` wraps a disabled control in a focusable span so its tooltip says why ("Keep at least 4 pillars") | — | open, closed |
-| Popover | a short explanation or small form next to its trigger | — | open, closed |
-| DropdownMenu | actions on an item, choosers (brand, theme, account); items, labels, separators, radio items with a check | default item, destructive item | open, closed, highlighted item |
-| Dialog | a short focused task (rename); Close button top right; footer secondary then primary, stacked with the primary on top on a phone | — | open, closed |
-| AlertDialog | confirm a destructive or irreversible action; Cancel focused first; no Close button | default, destructive action | open, closed |
-| Sheet | details next to the page (side) or short lists and actions on a phone (bottom, with a grabber); built on the Radix dialog | side right, bottom, auto (bottom below `lg`, right at `lg+`) | open, closed |
-| Toast | confirm an outcome after the fact (Radix Toast); `useToast().show({ title, description?, variant?, action? })`; 5 s, pauses on hover or focus, swipe right, F8 to jump. Bottom-right on desktop; a screen whose actions sit bottom-right marks itself `data-toasts="top"` to move them top-centre | default, success, error | open, closed |
-| Banner | inline alert the user must act on: offline, timeout, load errors, notices; `role="alert"` for danger, `role="status"` otherwise; optional action and dismiss | info, warning, danger | — |
+| Component                           | Use it for                                                                                                                                                                                                                                                                                        | Variants                                                                                                                                                               | States                                                                                                                                                                |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Button                              | actions; one primary per view; always a capsule (`rounded-full`)                                                                                                                                                                                                                                  | default (primary), secondary, outline, ghost, destructive (tinted), link; sizes sm (padding 12), default (16), lg (24), icon (a circle; 44 px phone, 32/36/44 desktop) | default, hover, focus, disabled, loading (`loading` prop: disabled, `aria-busy`, spinner)                                                                             |
+| Input                               | single-line text                                                                                                                                                                                                                                                                                  | —                                                                                                                                                                      | default, invalid, disabled                                                                                                                                            |
+| Textarea                            | multi-line text (`min-h-24`)                                                                                                                                                                                                                                                                      | —                                                                                                                                                                      | default, invalid, disabled                                                                                                                                            |
+| Label                               | names every control, 8 px above it (`text-caption font-medium`)                                                                                                                                                                                                                                   | —                                                                                                                                                                      | dims with a disabled field                                                                                                                                            |
+| Field, FieldDescription, FieldError | a label, its control and helper or error text, linked by `aria-describedby`; errors show `CircleAlert` in `text-destructive`                                                                                                                                                                      | —                                                                                                                                                                      | —                                                                                                                                                                     |
+| Select                              | choose one of a short list (Radix Select)                                                                                                                                                                                                                                                         | —                                                                                                                                                                      | default, invalid, disabled                                                                                                                                            |
+| Checkbox                            | on/off choice in a list or form; always in a 44 px row with its Label                                                                                                                                                                                                                             | —                                                                                                                                                                      | off, on, invalid, disabled                                                                                                                                            |
+| Switch                              | settings that apply at once; always in a 44 px row with its Label                                                                                                                                                                                                                                 | —                                                                                                                                                                      | off, on, disabled                                                                                                                                                     |
+| Tabs                                | a segmented control that switches views (Grid / List, Sign in / Sign up): capsule track, active segment `bg-background` with a 1 px `--border` ring and no shadow                                                                                                                                 | —                                                                                                                                                                      | default, active, disabled tab                                                                                                                                         |
+| ToggleGroup, ToggleGroupItem        | filter chips (asset source) and day pickers (strategy)                                                                                                                                                                                                                                            | `type="single"` (items are radios) or `"multiple"` (pressed buttons with a `Check`); 32 px desktop, 44 px phone                                                        | off (`bg-secondary`), on (`bg-foreground text-background`), focus, disabled. Arrows move, Space/Enter toggles. A row scrolls inside itself on a phone, never the page |
+| RadioGroup, RadioGroupItem          | choosing one of a few options that each need a sentence (strategy goal)                                                                                                                                                                                                                           | card layout: a `rounded-lg` tile at least 64 px tall with a title (body 500) and caption                                                                               | unselected (1 px `border-input`), selected (2 px `border-primary` and a `CircleCheck` in `text-link`), focus, disabled. Arrows move and select                        |
+| Badge                               | status labels, not interactive; optional 14 px icon (`aria-hidden`)                                                                                                                                                                                                                               | neutral (`bg-secondary`), accent, success, warning, danger                                                                                                             | —                                                                                                                                                                     |
+| Card                                | content panels on `bg-card`, `rounded-xl`, padding 16 phone / 24 desktop, no border or shadow; CardHeader, CardTitle, CardDescription, CardContent, CardFooter                                                                                                                                    | —                                                                                                                                                                      | default, loading (Skeletons)                                                                                                                                          |
+| Avatar                              | people (round), initials fallback                                                                                                                                                                                                                                                                 | sizes sm 24, md 32, lg 40; shape round, square                                                                                                                         | image, fallback                                                                                                                                                       |
+| Separator                           | divide groups (1 px `bg-border`)                                                                                                                                                                                                                                                                  | horizontal, vertical                                                                                                                                                   | —                                                                                                                                                                     |
+| Skeleton                            | loading placeholders in the final shape; put them in a container with `aria-busy="true"` and a visually hidden "Loading"                                                                                                                                                                          | line, block                                                                                                                                                            | —                                                                                                                                                                     |
+| Progress                            | known progress (crawl pages, uploads), with a label row above and a tabular value                                                                                                                                                                                                                 | —                                                                                                                                                                      | 0–100 %                                                                                                                                                               |
+| Tooltip                             | short name for an icon button; 500 ms delay, opens on hover and focus; never the only label. `DisabledReason` wraps a disabled control in a focusable span so its tooltip says why ("Keep at least 4 pillars")                                                                                    | —                                                                                                                                                                      | open, closed                                                                                                                                                          |
+| Popover                             | a short explanation or small form next to its trigger                                                                                                                                                                                                                                             | —                                                                                                                                                                      | open, closed                                                                                                                                                          |
+| DropdownMenu                        | actions on an item, choosers (brand, theme, account); items, labels, separators, radio items with a check                                                                                                                                                                                         | default item, destructive item                                                                                                                                         | open, closed, highlighted item                                                                                                                                        |
+| Dialog                              | a short focused task (rename); Close button top right; footer secondary then primary, stacked with the primary on top on a phone                                                                                                                                                                  | —                                                                                                                                                                      | open, closed                                                                                                                                                          |
+| AlertDialog                         | confirm a destructive or irreversible action; Cancel focused first; no Close button                                                                                                                                                                                                               | default, destructive action                                                                                                                                            | open, closed                                                                                                                                                          |
+| Sheet                               | details next to the page (side) or short lists and actions on a phone (bottom, with a grabber); built on the Radix dialog                                                                                                                                                                         | side right, bottom, auto (bottom below `lg`, right at `lg+`)                                                                                                           | open, closed                                                                                                                                                          |
+| Toast                               | confirm an outcome after the fact (Radix Toast); `useToast().show({ title, description?, variant?, action? })`; 5 s, pauses on hover or focus, swipe right, F8 to jump. Bottom-right on desktop; a screen whose actions sit bottom-right marks itself `data-toasts="top"` to move them top-centre | default, success, error                                                                                                                                                | open, closed                                                                                                                                                          |
+| Banner                              | inline alert the user must act on: offline, timeout, load errors, notices; `role="alert"` for danger, `role="status"` otherwise; optional action and dismiss                                                                                                                                      | info, warning, danger                                                                                                                                                  | —                                                                                                                                                                     |
 
 Toasts confirm outcomes; anything the user must act on is a Banner.
 
@@ -284,7 +285,7 @@ labels, the platform-accurate `PlatformPreview`), `components/insights/` (view t
 props, never from `mocks/`. `PlatformPreview` crops the photo as the API posts it (4:5 on
 Instagram, square on Facebook, LinkedIn and Google Business), takes `photo: null` (the "No photo"
 block at that crop), `ai` (the "AI image" Badge) and `video` (`{src, poster}`: plays a video post at its
-rendered aspect, see [Video posts](#video-posts-job-053)); `PostPreview` takes `videoNote` (the note in a
+rendered aspect, see [Video posts](#video-posts-job-053)); `PostPreview` takes `morePhotos` (a row of thumbnails under the photo with "Carousel of {n} photos") and `videoNote` (the note in a
 video's place); `components/post/review-queue.tsx` is the
 shared `ReviewQueue`,
 `components/post/post-detail.tsx` the shared `PostDetail` (with `BackLink` and `TryAgainBanner`, the danger
@@ -292,23 +293,23 @@ shared `ReviewQueue`,
 `AnalyticsScreen`, and `components/settings/social-accounts-settings.tsx` the shared `SocialAccountsSettings`
 over `SettingsHeader` and `Rows` in `components/settings/section.tsx`.
 
-| Component | File | What it is |
-|---|---|---|
-| `BrandMark` | `brand/brand-mark.tsx` | The brand's logo (`object-contain` on `bg-background` with a border) or a monogram: two initials (`font-display` 600) on the brand colour, inked by `inkOn`, with the inset ring; with neither, initials on `bg-secondary`. Sizes 24, 32, 40, 64, 96. `alt` only when the name is not printed next to it |
-| `BrandMasthead` | `brand/brand-mark.tsx` | The brand context above brand screens: BrandMark 40 (32 on a phone), the name (`text-headline`), the website or "No website" as plain caption text, not a link |
-| `BrandSheet` | `brand/brand-sheet.tsx` | The identity sheet (see [Shared layouts](#shared-layouts)): mark, name, tagline, colours, fonts and up to three photos. `forming` says which parts are found yet; the rest are Skeletons in their final shape and the Card has `aria-busy="true"` |
-| `BrandNav` | `brand/brand-nav.tsx` | Navigation, not a view switch: text links (body 500, 44 px, 24 px apart) on a 1 px `--border` baseline; the current one is `text-foreground` with a 2 px `bg-primary` bar under it, the others muted. Scrolls inside itself on a phone |
-| `BrandCard`, `BrandRow` | `brand/brand-card.tsx` | The brand list's Grid card and List row (see Brand list) |
-| `ProfileForm` | `brand/profile-form.tsx` | One section per field group, each read as content with Edit/Done (see Brand profile editor) |
-| `EvidencePopover`, `ConfidenceNote` | `brand/evidence-popover.tsx` | The confidence text (plain when high or medium, Badge warning when low, "Edited by you" / "Added by you") and the Evidence trigger, in one right-aligned cluster |
-| `ProfileDiff` | `brand/profile-diff.tsx` | Compare two versions: From / To Selects, removed and added lines |
-| `StrategyForm` | `brand/strategy-form.tsx` | Live summary line, RadioGroup goal, platforms with ToggleGroup days, pillars, language, mix bar, autopilot |
-| `PhotoRequestForm` | `brand/photo-request-form.tsx` | Who to send the photo link to, optional PIN, the shot list |
-| `PhotoRequestScreen` | `brand/photo-request-screen.tsx` | The public photo request page (see Photo request page): request, gone flag, sender, already-received count, an uploads controller and an async PIN check in as props; used by `/prototype/p/[token]` and `/p/[token]` |
-| `CalendarPreview` | `brand/calendar-preview.tsx` | The first weeks as an agenda with a date block |
-| `AddPostSheet` | `brand/add-post-sheet.tsx` | The calendar's "Add a post" form, with the `SlotEditing` callbacks and `refusalCopy` (see [Calendar](#calendar-prototypebrandsidcalendar)) |
-| `UploadQueue` | `assets/upload-queue.tsx` | Per-file progress; `layout="list"` (asset library) or `"grid"` (photo request page) |
-| `AssetTile`, `AssetSheet` | `assets/asset-tile.tsx`, `asset-sheet.tsx` | The library tile and the detail sheet |
+| Component                           | File                                       | What it is                                                                                                                                                                                                                                                                                               |
+| ----------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BrandMark`                         | `brand/brand-mark.tsx`                     | The brand's logo (`object-contain` on `bg-background` with a border) or a monogram: two initials (`font-display` 600) on the brand colour, inked by `inkOn`, with the inset ring; with neither, initials on `bg-secondary`. Sizes 24, 32, 40, 64, 96. `alt` only when the name is not printed next to it |
+| `BrandMasthead`                     | `brand/brand-mark.tsx`                     | The brand context above brand screens: BrandMark 40 (32 on a phone), the name (`text-headline`), the website or "No website" as plain caption text, not a link                                                                                                                                           |
+| `BrandSheet`                        | `brand/brand-sheet.tsx`                    | The identity sheet (see [Shared layouts](#shared-layouts)): mark, name, tagline, colours, fonts and up to three photos. `forming` says which parts are found yet; the rest are Skeletons in their final shape and the Card has `aria-busy="true"`                                                        |
+| `BrandNav`                          | `brand/brand-nav.tsx`                      | Navigation, not a view switch: text links (body 500, 44 px, 24 px apart) on a 1 px `--border` baseline; the current one is `text-foreground` with a 2 px `bg-primary` bar under it, the others muted. Scrolls inside itself on a phone                                                                   |
+| `BrandCard`, `BrandRow`             | `brand/brand-card.tsx`                     | The brand list's Grid card and List row (see Brand list)                                                                                                                                                                                                                                                 |
+| `ProfileForm`                       | `brand/profile-form.tsx`                   | One section per field group, each read as content with Edit/Done (see Brand profile editor)                                                                                                                                                                                                              |
+| `EvidencePopover`, `ConfidenceNote` | `brand/evidence-popover.tsx`               | The confidence text (plain when high or medium, Badge warning when low, "Edited by you" / "Added by you") and the Evidence trigger, in one right-aligned cluster                                                                                                                                         |
+| `ProfileDiff`                       | `brand/profile-diff.tsx`                   | Compare two versions: From / To Selects, removed and added lines                                                                                                                                                                                                                                         |
+| `StrategyForm`                      | `brand/strategy-form.tsx`                  | Live summary line, RadioGroup goal, platforms with ToggleGroup days, pillars, language, mix bar, autopilot                                                                                                                                                                                               |
+| `PhotoRequestForm`                  | `brand/photo-request-form.tsx`             | Who to send the photo link to, optional PIN, the shot list                                                                                                                                                                                                                                               |
+| `PhotoRequestScreen`                | `brand/photo-request-screen.tsx`           | The public photo request page (see Photo request page): request, gone flag, sender, already-received count, an uploads controller and an async PIN check in as props; used by `/prototype/p/[token]` and `/p/[token]`                                                                                    |
+| `CalendarPreview`                   | `brand/calendar-preview.tsx`               | The first weeks as an agenda with a date block                                                                                                                                                                                                                                                           |
+| `AddPostSheet`                      | `brand/add-post-sheet.tsx`                 | The calendar's "Add a post" form, with the `SlotEditing` callbacks and `refusalCopy` (see [Calendar](#calendar-prototypebrandsidcalendar))                                                                                                                                                               |
+| `UploadQueue`                       | `assets/upload-queue.tsx`                  | Per-file progress; `layout="list"` (asset library) or `"grid"` (photo request page)                                                                                                                                                                                                                      |
+| `AssetTile`, `AssetSheet`           | `assets/asset-tile.tsx`, `asset-sheet.tsx` | The library tile and the detail sheet                                                                                                                                                                                                                                                                    |
 
 Platform icons are neutral lucide stand-ins (Camera, ThumbsUp, MapPin, Briefcase): lucide ships no
 brand logos. Shot icons come from an `icon` key on each shot (`Utensils`, `Armchair`, `Users`,
@@ -399,14 +400,14 @@ provider and viewport once.
   the browser's language ("de-AT" is Austria), shown in the Country Select to keep, change or clear;
   a language without one leaves "Choose a country", which stops nothing, and a saved country is
   never replaced by the guess. "Continue" sends the country when it changed (`PATCH
-  /v1/brands/{id}`), then `PUT …/strategy` (a failure of either
+/v1/brands/{id}`), then `PUT …/strategy` (a failure of either
   toasts the strategy screen's save failure and stays), then `POST …/calendar/generate` `{}`, and goes on
   even when that POST fails. Voice (FR-N4) has its three captions written once per visit (`POST
-  …/voice/samples`, then the job's result); "Continue" saves the version (`PATCH /v1/brands/{id}`
+…/voice/samples`, then the job's result); "Continue" saves the version (`PATCH /v1/brands/{id}`
   `voice_example`) and a failure toasts "Couldn't save changes" and stays. Accounts (FR-H8) has the designed h1, lead and rows on the brand's
   social accounts: each arrival lists them again (`GET …/social-accounts`, Skeleton rows in an
   `aria-busy` block only while there are none) and then checks with the partner once (`POST
-  …/sync`). The rows are the platforms the saved strategy posts to, in the API's order, or all of
+…/sync`). The rows are the platforms the saved strategy posts to, in the API's order, or all of
   them when it names none the partner supports: "Not connected" with secondary "Connect", the
   handle with Badge "Connected" and no action, or the handle with Badge danger "Disconnected" and
   primary "Reconnect" ("Connect {Platform}" / "Reconnect {Platform}", the short name); there is no
@@ -605,7 +606,6 @@ provider and viewport once.
   undone.". A post whose slot has an empty why now (a slot the user added) has no "Why this slot"
   row: it is hidden.
 
-
 ### Regions
 
 - Skip link "Skip to content": the first Tab stop, visible when focused, moves focus to `main`.
@@ -621,14 +621,14 @@ provider and viewport once.
 
 Same order everywhere; `{id}` is the current brand.
 
-| Label | Icon | href | Current when the path starts with |
-|---|---|---|---|
-| Review | `Inbox` | `{basePath}/review` | `{basePath}/review` |
-| Calendar | `CalendarDays` | `{basePath}/brands/{id}/calendar` | `{basePath}/brands/*/calendar` |
-| Assets | `Images` | `{basePath}/brands/{id}/assets` | `{basePath}/brands/*/assets` |
-| Analytics | `ChartColumn` | `{basePath}/brands/{id}/analytics` | `{basePath}/brands/*/analytics` |
-| Brands | `Store` | `{basePath}/brands` | any other `{basePath}/brands` path |
-| Settings | `Settings` | `{basePath}/settings` | `{basePath}/settings` |
+| Label     | Icon           | href                               | Current when the path starts with  |
+| --------- | -------------- | ---------------------------------- | ---------------------------------- |
+| Review    | `Inbox`        | `{basePath}/review`                | `{basePath}/review`                |
+| Calendar  | `CalendarDays` | `{basePath}/brands/{id}/calendar`  | `{basePath}/brands/*/calendar`     |
+| Assets    | `Images`       | `{basePath}/brands/{id}/assets`    | `{basePath}/brands/*/assets`       |
+| Analytics | `ChartColumn`  | `{basePath}/brands/{id}/analytics` | `{basePath}/brands/*/analytics`    |
+| Brands    | `Store`        | `{basePath}/brands`                | any other `{basePath}/brands` path |
+| Settings  | `Settings`     | `{basePath}/settings`              | `{basePath}/settings`              |
 
 The current item has `aria-current="page"`. In the sidebar it is tinted: `bg-primary-subtle
 text-link`, label 600. In the tab bar it is `text-link`, label 600. Settings sits at the bottom of
@@ -1171,7 +1171,8 @@ Purpose: approve, edit or reject each post waiting for you, fastest path first.
 - Preview: the card's photo and caption are `PlatformPreview` in a `rounded-2xl border` box, with
   Tabs "Platform" only when a post has more than one platform; the caption is cut at that app's
   length in characters (code points) with "more", which then reads "less" (`aria-expanded`), and cut
-  again on the next post. The photo is cropped as it posts: 4:5 on Instagram, square on Facebook,
+  again on the next post. A carousel shows one photo at a time with round "Previous photo" and "Next
+  photo" buttons on it and the Badge "{n} of {total}" top right. The photo is cropped as it posts: 4:5 on Instagram, square on Facebook,
   LinkedIn and Google Business; a post without a photo shows the "No photo" block at that crop. An
   AI image carries the Badge "AI image" (`Sparkles`) on the preview photo and in its queue item, and
   while editing on the draft's photo when that one is AI generated. Under the preview, one caption
@@ -1200,7 +1201,11 @@ Purpose: approve, edit or reject each post waiting for you, fastest path first.
   failure shows a danger Banner in the dialog with the choices kept.
 - Edit: E or Edit opens a form in the card for the selected platform, and the action bar goes away:
   Caption ("{n} of {limit} characters"), Hashtags (`#a #b`; not for Google Business), First comment
-  (Instagram only, 500 characters), the photo with "Change photo", Photo description (250
+  (Instagram only, 500 characters), the photo with "Change photo" and, on every platform but Google
+  Business, a carousel's other photos (thumbnails with a ghost "Remove", `aria-label` "Remove photo
+  {n}") and a secondary "Add a photo" up to five, with "A carousel of {n} photos. It can have up to
+  5." or "Add up to 4 more to make it a carousel." and the error "Each photo can be in the post
+  once."; Photo description (250
   characters, when there is a photo), and a "Goes out" fieldset with Date and Time in the brand zone
   ("London time"). The preview shows the draft. Save changes sends only what changed and toasts
   "Changes saved" (with "We're checking them. Approve it when the check is done." when a check
@@ -1223,7 +1228,8 @@ Purpose: approve, edit or reject each post waiting for you, fastest path first.
   more (focus moves to the first new tile). Skeleton tiles with `aria-busy` while loading;
   "Couldn't load your photos" with "Try again"; with none and nothing more to load, "No photos yet.
   Add some in Assets." and "Go to assets". Choosing one closes
-  the Sheet (focus on "Change photo") and fills Photo description with its alt text.
+  the Sheet (focus on "Change photo") and fills Photo description with its alt text. "Add a photo"
+  opens the same Sheet, adds the photo at the end and leaves the description as it is.
 - Loading: Skeletons in an `aria-busy` container with a hidden "Loading". Load error: Banner danger
   "Couldn't load the review queue" / "Check your connection and try again." with "Try again".
   Paging: a secondary "Show more posts" under the queue.
@@ -1275,18 +1281,18 @@ a slot that can still change; a written or past one keeps its line ("This post i
   the button (a toast when the Sheet is closed). Removing: the Sheet closes and an error toast says
   it, as for a move, with focus on the card.
 
-  | Answer | Says |
-  |---|---|
-  | 409 `slot_has_post` | "This post is written or being written" / "Change it in Review." |
-  | 409 `slot_started` | "This post's time has passed" / "Only upcoming posts can change." |
-  | 404 `calendar_slot_not_found` | "This post isn't on the calendar any more" / "We loaded the calendar again." (always a toast; the card goes, focus to the period heading) |
-  | 409 `strategy_not_saved` | "Save your strategy first" / "We plan the calendar from your saved strategy." with "Go to strategy" in a Banner |
-  | 422 `unknown_platform`, `unknown_pillar` | "Your strategy changed" / "Choose the platform and pillar again." |
-  | 403 | "You can't add posts for this brand" ("change" for the others) / "Ask someone who can edit it." |
-  | other 422 | "Couldn't add the post" / "Check what you entered and try again." |
-  | idea job skipped | "Couldn't write a new idea" / "The post or your strategy changed while we wrote it. Try again." |
-  | idea job failed | "Couldn't write a new idea" / "This idea stays as it is. Try again, or come back later." |
-  | anything else | "Couldn't add the post" ("remove the post", "write a new idea") / "Check your connection and try again." |
+  | Answer                                   | Says                                                                                                                                      |
+  | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+  | 409 `slot_has_post`                      | "This post is written or being written" / "Change it in Review."                                                                          |
+  | 409 `slot_started`                       | "This post's time has passed" / "Only upcoming posts can change."                                                                         |
+  | 404 `calendar_slot_not_found`            | "This post isn't on the calendar any more" / "We loaded the calendar again." (always a toast; the card goes, focus to the period heading) |
+  | 409 `strategy_not_saved`                 | "Save your strategy first" / "We plan the calendar from your saved strategy." with "Go to strategy" in a Banner                           |
+  | 422 `unknown_platform`, `unknown_pillar` | "Your strategy changed" / "Choose the platform and pillar again."                                                                         |
+  | 403                                      | "You can't add posts for this brand" ("change" for the others) / "Ask someone who can edit it."                                           |
+  | other 422                                | "Couldn't add the post" / "Check what you entered and try again."                                                                         |
+  | idea job skipped                         | "Couldn't write a new idea" / "The post or your strategy changed while we wrote it. Try again."                                           |
+  | idea job failed                          | "Couldn't write a new idea" / "This idea stays as it is. Try again, or come back later."                                                  |
+  | anything else                            | "Couldn't add the post" ("remove the post", "write a new idea") / "Check your connection and try again."                                  |
 
 - **View only:** none of the three. While the calendar is planned they are disabled with the move
   form's Tooltip.
@@ -1534,7 +1540,7 @@ lucide `Film`; tokens only, no new colours or components.
   text is empty), with the poster, the video's first scene photo. The `<video>`'s box is 9:16 on Instagram,
   square on Facebook and LinkedIn, 16:9 on Google Business: the rendered `VIDEO_ASPECT`, not the photo crop of
   `PLATFORM_RULES`, because the file already has that shape. It is `w-full max-h-[60svh] object-contain
-  bg-muted`: at most 60svh tall with the whole frame shown, so at 375 px the video and its controls sit above
+bg-muted`: at most 60svh tall with the whole frame shown, so at 375 px the video and its controls sit above
   the fixed action bar and the caption is reached by scrolling.
 - States: loading (the URL not signed yet) is an empty `bg-muted` box at the video's aspect; error (an
   expired or failed URL, a codec the browser can't play) is the block at that aspect with `Film` `size-8`

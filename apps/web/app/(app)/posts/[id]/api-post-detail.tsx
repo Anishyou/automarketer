@@ -223,7 +223,7 @@ function Loaded({
   const assetIds = [
     ...new Set(
       post.variants
-        .flatMap((v) => [v.asset_id, v.video ? v.poster_asset_id : null])
+        .flatMap((v) => [v.asset_id, v.video ? v.poster_asset_id : null, ...v.slide_ids])
         .filter((id): id is string => !!id),
     ),
   ];

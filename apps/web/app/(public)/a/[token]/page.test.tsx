@@ -50,6 +50,7 @@ const POST = {
   starts_at: "2026-10-23T17:00:00Z", // Fri 23 Oct, 18:00 in London
   platforms: ["instagram", "facebook"],
   photo_url: "https://cdn.example.test/ramen.jpg",
+  more_photos: [],
   photo_alt: "A bowl of tonkotsu ramen",
 };
 const out = (state: string, extra: Record<string, unknown> = {}) => ({
@@ -130,6 +131,19 @@ const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
 const bodyOf = (s: Sent) => (s.body ? JSON.parse(s.body) : null);
 
 describe("FR-G7 approval landing page", () => {
+  test("fr_e2_a_carousel_shows_all_its_photos", async () => {
+    const more_photos = [
+      { url: "https://cdn.example.test/gyoza.jpg", alt: "Gyoza" },
+      { url: "https://cdn.example.test/sake.jpg", alt: "The sake shelf" },
+    ];
+    route = () => json(200, out("approved", { post: { ...POST, more_photos } }));
+    await mount();
+    await h1("Post approved");
+    for (const p of more_photos)
+      expect(screen.getByRole("img", { name: p.alt })).toHaveAttribute("src", p.url);
+    expect(screen.getByText("Carousel of 3 photos")).toBeInTheDocument();
+  });
+
   test("fr_g7_20_one_tap_sends_one_post_without_a_body_in_strict_mode", async () => {
     await mount();
     expect(await h1("Post approved")).toBeInTheDocument();

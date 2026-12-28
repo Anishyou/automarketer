@@ -282,7 +282,7 @@ class AggregatorClient:
         *,
         platform: Platform,
         text: str,
-        media_url: str | None,
+        media_urls: list[str],
         first_comment: str | None,
         link: str | None,
         idempotency_key: str,
@@ -291,7 +291,7 @@ class AggregatorClient:
         body: dict[str, Any] = {
             "post": facebook_text(text, link) if platform == "facebook" else text,
             "platforms": [wire],
-            "mediaUrls": [] if media_url is None else [media_url],
+            "mediaUrls": media_urls,
             "idempotencyKey": idempotency_key,
         }
         if platform == "instagram" and first_comment:

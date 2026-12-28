@@ -450,7 +450,7 @@ class TestFR_H8:
         kwargs: dict[str, Any] = {
             "platform": "instagram",
             "text": "Hi",
-            "media_url": "https://media.example/a.png",
+            "media_urls": ["https://media.example/a.png"],
             "first_comment": None,
             "link": None,
         }
@@ -485,7 +485,7 @@ class TestFR_H8:
                 key,
                 platform="facebook",
                 text="Hi",
-                media_url=None,
+                media_urls=[],
                 first_comment=None,
                 link=None,
                 idempotency_key="v:1",
@@ -499,7 +499,7 @@ class TestFR_H8:
         kwargs: dict[str, Any] = {
             "platform": "facebook",
             "text": "Hi",
-            "media_url": None,
+            "media_urls": [],
             "first_comment": None,
             "link": None,
             "idempotency_key": "v:1",
@@ -876,4 +876,3 @@ class TestFR_E2_VideoMedia:
         key = storage_mod("keys").asset_key(WS_ID, BRAND_ID, ASSET_ID, "png")
         tall = media(key, "image/png", "png", 1080, 1920, 1000)
         assert rules().broken_rule("instagram", tall) == "ratio"
-        assert rules().broken_rule("instagram", None) is None

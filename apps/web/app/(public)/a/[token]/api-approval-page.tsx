@@ -68,6 +68,7 @@ function toView(out: LinkOut): ApprovalScreenView {
         // Brands have no logo or colour yet: the band is bg-card with the monogram.
         brand: { name: out.brand.name, logo: null, colour: null },
         photo: post.photo_url ? { src: post.photo_url, alt: post.photo_alt ?? "" } : null,
+        morePhotos: post.more_photos.map((p) => ({ src: p.url, alt: p.alt })),
         videoNote: post.video_note,
         caption: textOf(post.caption, post.hashtags),
         hashtags: post.hashtags,

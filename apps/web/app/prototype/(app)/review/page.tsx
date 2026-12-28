@@ -30,7 +30,7 @@ const reviewBrands: ReviewBrand[] = brands.map((b) => ({
 // Fixture photos are library assets; one not in the library is its own id.
 const photos: Record<string, string> = Object.fromEntries([
   ...assets.flatMap((a) => (a.src ? [[a.id, a.src]] : [])),
-  ...reviewPosts.map((p) => [p.photo.src, p.photo.src]),
+  ...reviewPosts.flatMap((p) => [p.photo.src, ...(p.slides ?? [])].map((src) => [src, src])),
   [slideshowClip.src, slideshowClip.src],
 ]);
 const assetOf = (src: string) => assets.find((a) => a.src === src)?.id ?? src;
@@ -73,6 +73,10 @@ const fixtures = (show: Show): ReviewPost[] =>
               posterAssetId: assetOf(slideshowClip.poster),
             }
           : { assetId: assetOf(p.photo.src), video: false, posterAssetId: null }),
+        slideIds:
+          platform === "google_business" || (show === "video" && i === 0)
+            ? []
+            : (p.slides ?? []).map(assetOf),
         visualSource: p.visualSource ?? "owner",
         aiGenerated: p.aiGenerated ?? false,
         visualReason: p.visualReason ?? "",
@@ -184,6 +188,7 @@ export default function ReviewPage() {
               caption: compose(text, draft.hashtags),
               firstComment: draft.firstComment?.trim() || null,
               assetId: draft.assetId,
+              slideIds: draft.slideIds,
               altText: draft.altText,
               // A picked photo replaces the video, as the real PATCH answers.
               ...(draft.assetId !== v.assetId && { video: false, posterAssetId: null }),
