@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Building2, Gauge, KeyRound, Share2, Users } from "lucide-react";
+import { Bell, Building2, Gauge, KeyRound, Share2, Trash2, Users } from "lucide-react";
 import { SectionList } from "@/components/settings/section";
 import { useShellBrand } from "@/components/shell/app-shell";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -60,6 +60,12 @@ export function SettingsIndex() {
               label: "Notifications",
               description: "The review digest and who gets it",
               Icon: Bell,
+            },
+            {
+              href: "/settings/data",
+              label: "Export and delete",
+              description: "Take your data, or delete the workspace",
+              Icon: Trash2,
             },
           ]}
         />

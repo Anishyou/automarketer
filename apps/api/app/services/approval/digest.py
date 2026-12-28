@@ -19,7 +19,7 @@ from sqlalchemy.orm import contains_eager
 
 from app.core.permissions import MATRIX, Permission
 from app.core.settings import get_settings
-from app.domain.accounts import Membership, User
+from app.domain.accounts import Membership, User, not_deleting
 from app.domain.approvals import ApprovalLink
 from app.domain.assets import Asset
 from app.domain.brands import Brand
@@ -116,7 +116,11 @@ async def schedule(engine: AsyncEngine) -> int:
         due = list(
             await s.scalars(
                 select(Brand)
-                .where(Brand.digest != "off", Brand.digest_due_at <= at)
+                .where(
+                    Brand.digest != "off",
+                    Brand.digest_due_at <= at,
+                    not_deleting(Brand.workspace_id),
+                )
                 .order_by(Brand.digest_due_at, Brand.id)
                 .limit(CLAIM_LIMIT)
                 .with_for_update(skip_locked=True)

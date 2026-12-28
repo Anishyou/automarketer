@@ -101,6 +101,9 @@ async def settle_in_doubt(s: AsyncSession, post_id: uuid.UUID) -> str | None:
     return reasons[0] if reasons else None
 
 
+MAYBE_LIVE = ("publishing", "succeeded", "unknown")  # the statuses of such an attempt
+
+
 async def possibly_live(s: AsyncSession, post_id: uuid.UUID) -> bool:
     """Whether a variant of the post is or may be live: an attempt succeeded or is in doubt. Such
     a post never goes back to `scheduled`, where an undo could reopen it for review."""
@@ -108,7 +111,7 @@ async def possibly_live(s: AsyncSession, post_id: uuid.UUID) -> bool:
         select(PublishAttempt.id)
         .where(
             PublishAttempt.post_id == post_id,
-            PublishAttempt.status.in_(("publishing", "succeeded", "unknown")),
+            PublishAttempt.status.in_(MAYBE_LIVE),
         )
         .limit(1)
     )

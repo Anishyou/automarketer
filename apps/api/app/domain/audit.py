@@ -25,6 +25,9 @@ AuditAction = Literal[
     "post.unpublished",
     "webhook.created",
     "webhook.removed",
+    "workspace.export_requested",
+    "workspace.deletion_planned",
+    "workspace.deletion_cancelled",
 ]
 
 

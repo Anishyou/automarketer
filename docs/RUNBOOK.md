@@ -122,6 +122,28 @@ the same `id` and `X-AutoMarketer-Delivery`, so a receiver can ignore one it has
 Only public addresses are called. Secrets are encrypted with `TOKEN_ENCRYPTION_KEY`: after changing it, remove each
 webhook and add it again.
 
+## Exporting and deleting a workspace
+
+Settings > Export and delete, for the workspace's owner only (FR-L5).
+
+- **Export:** a `workspace_export` job writes a ZIP with one JSON file per table, `people.json` and `media.json`,
+  which has a download link per photo and video. It leaves out sessions, passwords, keys, tokens and raw crawl
+  pages. The owner gets an email that points to the page; the file and the links work for 7 days, then
+  `workspace_export_cleanup` deletes the file. With `STORAGE_BACKEND=s3`, links signed with temporary AWS
+  credentials stop working when those expire.
+- **Planning a deletion** needs the workspace's name typed. From then on only the owner gets in, and only to look,
+  export or cancel; other members, API keys, and photo, invite and approval links answer 404. Jobs wait, nothing is
+  written or published, and no digest goes out.
+- **Cancelling**, for 7 days: jobs go on. Posts whose time passed meanwhile are marked failed, with a note, so
+  they don't all go out at once.
+- **After 7 days** the worker's tick deletes the files, the profiles at the publishing partner (which disconnects the
+  social accounts) and then every row, with the accounts of members who are in no other workspace. Published posts
+  stay on the social networks, but their short links answer 404. Nothing brings it back except a database and
+  storage backup.
+- A storage error is logged as `workspace_deletion_failed` and tried again at the next tick. An unreachable partner
+  holds a deletion up for a day at most; then `partner_profile_left` names the brand whose profile you must delete
+  at the partner by hand.
+
 ## Environment
 
 | Variable | Default | Required | Purpose |

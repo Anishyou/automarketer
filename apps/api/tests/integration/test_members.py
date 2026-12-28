@@ -118,7 +118,12 @@ class TestFR_A5:
         )
         assert accepted.status_code == 200
         assert accepted.json()["memberships"] == [
-            {"workspace_id": str(team.id), "workspace_name": "Nori Kitchen", "role": "editor"}
+            {
+                "workspace_id": str(team.id),
+                "workspace_name": "Nori Kitchen",
+                "role": "editor",
+                "delete_after": None,
+            }
         ]
         assert (await team.client.get("/v1/me")).json()["email"] == LEE  # signed in
         team.client.cookies.clear()

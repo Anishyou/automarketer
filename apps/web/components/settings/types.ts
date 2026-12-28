@@ -74,3 +74,10 @@ export type Webhook = {
 
 export type Digest = "daily" | "weekly" | "off";
 export type NotificationPrefs = { digest: Digest; approvalEmails: string[] }; // member ids
+
+// The latest copy of a workspace's data; `url` and `expiresAt` once it is ready.
+export type DataExport = {
+  status: "preparing" | "ready" | "failed";
+  expiresAt: string | null;
+  url: string | null;
+};

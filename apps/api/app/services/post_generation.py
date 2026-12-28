@@ -428,7 +428,11 @@ async def schedule(engine: AsyncEngine) -> int:
             await s.scalars(
                 select(CalendarSlot.workspace_id)
                 .join(Workspace, Workspace.id == CalendarSlot.workspace_id)
-                .where(Workspace.auto_write, _open_for_tick(TODAY))
+                .where(
+                    Workspace.auto_write,
+                    Workspace.delete_after.is_(None),
+                    _open_for_tick(TODAY),
+                )
                 .group_by(CalendarSlot.workspace_id)
                 .order_by(func.min(CalendarSlot.starts_at), CalendarSlot.workspace_id)
             )

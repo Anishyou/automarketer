@@ -4,12 +4,15 @@ import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/shell/app-shell";
+import { DeletionBanner } from "@/components/settings/data-settings";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useBrands } from "@/lib/api/brands";
 import { api, isUnauthenticated } from "@/lib/api/client";
 import { meQuery } from "@/lib/api/me";
+
+const TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 type Show = ReturnType<typeof useToast>["show"];
 
@@ -57,6 +60,25 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     });
   };
 
+  // FR-L5: on every page, because the settings pages reach a workspace only through its brands.
+  const cancelDeletion = async (workspaceId: string) => {
+    try {
+      const { response } = await api.DELETE("/v1/workspaces/{workspace_id}/deletion", {
+        params: { path: { workspace_id: workspaceId } },
+      });
+      if (response.status === 204) {
+        await queryClient.invalidateQueries();
+        toast.current?.({ title: "Deletion cancelled", variant: "success" });
+        return;
+      }
+    } catch {}
+    toast.current?.({
+      variant: "error",
+      title: "Couldn't cancel the deletion",
+      description: "Check your connection and try again.",
+    });
+  };
+
   // A failed refetch keeps the page: it may hold what can't be shown again, like a new API key.
   if (me.isError && !me.data && !isUnauthenticated(me.error)) {
     return (
@@ -100,6 +122,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       onSignOut={signOut}
     >
       <ToastHandle to={toast} />
+      {memberships.map(
+        (m) =>
+          m.delete_after && (
+            <div key={m.workspace_id} className="mb-6">
+              <DeletionBanner
+                workspaceName={m.workspace_name}
+                deleteAfter={m.delete_after}
+                timezone={TIMEZONE}
+                onCancel={() => cancelDeletion(m.workspace_id)}
+              />
+            </div>
+          ),
+      )}
       {children}
     </AppShell>
   );

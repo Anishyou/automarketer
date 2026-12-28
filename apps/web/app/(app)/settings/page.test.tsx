@@ -83,11 +83,13 @@ describe("FR-M1 settings index", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
     const navigation = screen.getByRole("navigation", { name: "Settings" });
     const links = within(navigation).getAllByRole("link");
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(7);
     expect(links[0]).toHaveTextContent("WorkspaceName, time zone and banned words");
     expect(links[0]).toHaveAttribute("href", "/settings/workspace");
     expect(links[5]).toHaveTextContent("NotificationsThe review digest and who gets it");
     expect(links[5]).toHaveAttribute("href", "/settings/notifications");
+    expect(links[6]).toHaveTextContent("Export and deleteTake your data, or delete the workspace");
+    expect(links[6]).toHaveAttribute("href", "/settings/data");
     expect(links[1]).toHaveTextContent("Social accounts");
     expect(links[1]).toHaveTextContent("The accounts we post to");
     expect(links[1]).toHaveAttribute("href", `/settings/social-accounts?brand=${A}`);

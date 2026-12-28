@@ -17,7 +17,7 @@ from sqlalchemy.sql.dml import Update
 from app.core.errors import AppError
 from app.core.security import hash_token, new_session_token
 from app.core.settings import get_settings
-from app.domain.accounts import User, Workspace
+from app.domain.accounts import User, Workspace, not_deleting
 from app.domain.brands import Brand
 from app.domain.jobs import Job, JobStatus
 from app.domain.photo_requests import PhotoRequest
@@ -210,7 +210,9 @@ async def _open(db: AsyncSession, token: str, *, lock: bool) -> PhotoRequest:
     """The usable request for the token, else 404 or 410 (with what the expired page shows)."""
     request = None
     if len(token) <= MAX_TOKEN_LENGTH:
-        query = select(PhotoRequest).where(PhotoRequest.token_hash == hash_token(token))
+        query = select(PhotoRequest).where(
+            PhotoRequest.token_hash == hash_token(token), not_deleting(PhotoRequest.workspace_id)
+        )
         if lock:
             query = query.with_for_update()
         request = await db.scalar(query.execution_options(populate_existing=True))

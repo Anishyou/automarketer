@@ -76,11 +76,14 @@ def authorize(
     *,
     resource: type[Base] | None = None,
     allow_keys: bool = True,
+    while_deleting: bool = False,
 ) -> Callable[..., Awaitable[Membership]]:
     """Router-level dependency: the caller's membership in the {workspace_id} workspace, with `read`
     required for safe methods and `write` for the rest (FR-A3, NFR-S1). An API key (FR-A4) reaches
     only its own workspace, as the member who created it, and needs the permission in its own role
-    and in that member's; `allow_keys=False` refuses keys. With `resource`, a
+    and in that member's; `allow_keys=False` refuses keys. A workspace being
+    deleted (FR-L5) is there only for its owner, signed in, to read; `while_deleting=True` lets them
+    write too. With `resource`, a
     WorkspaceScoped model such as Job, the workspace is the one that owns the {job_id} row; a
     multi-word model takes a snake_case parameter (CalendarSlot: {calendar_slot_id})."""
     name = resource.__name__ if resource else "Workspace"
@@ -109,13 +112,22 @@ def authorize(
         if key is not None and key.workspace_id != workspace_id:
             raise not_found
         user_id = who.created_by if isinstance(who, ApiKey) else who.id
-        membership = await workspaces.membership(db, workspace_id, user_id)
-        if membership is None:
+        found = await workspaces.membership(db, workspace_id, user_id)
+        if found is None:
+            raise not_found
+        membership, deleting = found
+        if deleting and key is not None:
             raise not_found
         permission = read if request.method in SAFE_METHODS else write
         roles = [membership.role] if key is None else [membership.role, key.role]
         if (key is not None and not allow_keys) or not all(allows(r, permission) for r in roles):
             raise AppError("forbidden", 403, "You don't have permission to do that.")
+        if deleting and not while_deleting and request.method not in SAFE_METHODS:
+            raise AppError(
+                "workspace_deleting",
+                409,
+                "This workspace is being deleted. Cancel the deletion to change anything.",
+            )
         return membership
 
     return dependency

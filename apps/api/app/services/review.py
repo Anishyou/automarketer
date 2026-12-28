@@ -21,7 +21,7 @@ from sqlalchemy.orm import aliased, contains_eager
 from app.api.validation import CONTROL
 from app.core.errors import AppError
 from app.core.safe_http import SafeHttpClient
-from app.domain.accounts import Workspace
+from app.domain.accounts import Workspace, not_deleting
 from app.domain.assets import Asset
 from app.domain.brands import Brand, BrandProfile
 from app.domain.calendar import CalendarSlot
@@ -385,7 +385,7 @@ async def recover(engine: AsyncEngine) -> int:
                 select(Post.id)
                 .join(CalendarSlot, CalendarSlot.id == Post.slot_id)
                 .outerjoin(Job, Job.id == Post.pending_job_id)
-                .where(stopped)
+                .where(stopped, not_deleting(Post.workspace_id))
                 .order_by(CalendarSlot.starts_at, Post.id)
                 .limit(RECOVER_LIMIT)
                 .with_for_update(of=Post, skip_locked=True)

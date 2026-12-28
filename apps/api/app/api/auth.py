@@ -1,6 +1,7 @@
 """POST /v1/auth/signup | /login | /logout and GET /v1/me (FR-A1, FR-A2)."""
 
 import uuid
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
@@ -23,6 +24,7 @@ class MembershipOut(BaseModel):
     workspace_id: uuid.UUID
     workspace_name: str
     role: Role
+    delete_after: datetime | None  # set: its deletion is planned (FR-L5)
 
 
 class MeOut(BaseModel):
@@ -33,7 +35,10 @@ class MeOut(BaseModel):
 
 async def me_out(db: Db, user: User) -> MeOut:
     rows = await auth.memberships(db, user.id)
-    memberships = [MembershipOut(workspace_id=w, workspace_name=n, role=r) for w, n, r in rows]
+    memberships = [
+        MembershipOut(workspace_id=w, workspace_name=n, role=r, delete_after=d)
+        for w, n, r, d in rows
+    ]
     return MeOut(id=user.id, email=user.email, memberships=memberships)
 
 
