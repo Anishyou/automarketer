@@ -68,7 +68,8 @@ export type Webhook = {
   id: string;
   url: string;
   events: WebhookEvent[];
-  lastDelivery: { at: string; status: number } | null;
+  lastDelivery: { at: string; status: number | null } | null; // a null status: no answer
+  off: boolean; // failed so often that nothing is sent until a test gets through
 };
 
 export type Digest = "daily" | "weekly" | "off";

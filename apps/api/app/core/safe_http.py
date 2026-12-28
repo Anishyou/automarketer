@@ -149,11 +149,16 @@ class SafeHttpClient:
         json: Any,
         headers: Mapping[str, str] | None = None,
         max_bytes: int | None = None,
+        read_body: bool = True,
     ) -> FetchResponse:
         """A JSON POST on the same guarded path; never follows a redirect (a 3xx is returned),
-        so credential headers never reach another host."""
+        so credential headers never reach another host. `json` as bytes is sent as it is, for a
+        body whose signature is in the headers. `read_body=False`: returns once the status is
+        known."""
         cap = self._max_bytes if max_bytes is None else max_bytes
-        return await self._fetch("POST", url, headers, cap, follow=False, json=json)
+        return await self._fetch(
+            "POST", url, headers, cap if read_body else None, follow=False, json=json
+        )
 
     async def delete(
         self,
@@ -255,7 +260,8 @@ class SafeHttpClient:
             method,
             url.copy_with(host=ip),
             headers=sent,
-            json=json,
+            json=None if isinstance(json, bytes) else json,
+            content=json if isinstance(json, bytes) else None,
             extensions={"sni_hostname": host} if url.scheme == "https" else {},
         )
         return await self._client.send(request, stream=True)

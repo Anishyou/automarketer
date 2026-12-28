@@ -178,8 +178,9 @@ export function ApiKeysSettings({
             e.preventDefault();
             createButton.current?.focus();
           }}
-          // The secret must not vanish on a stray click outside.
+          // The secret must not vanish on a stray click outside or Escape.
           onInteractOutside={(e) => step === "secret" && e.preventDefault()}
+          onEscapeKeyDown={(e) => step === "secret" && e.preventDefault()}
         >
           {step === "name" && (
             <>

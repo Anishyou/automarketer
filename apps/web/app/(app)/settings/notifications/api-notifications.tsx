@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { api, ApiError, retryUnlessFinal } from "@/lib/api/client";
 import { useMembership } from "@/lib/api/me";
 import { membersQuery } from "@/lib/api/members";
+import { ApiWebhooks } from "./api-webhooks";
 
 const RETRY = "Check your connection and try again.";
 
@@ -117,23 +118,29 @@ export function ApiNotifications() {
     const manages = member.role === "owner" || member.role === "admin";
     const approvers = members.data.members.filter((m) => !m.invited && m.role !== "viewer");
     body = (
-      <EmailSettings
-        digest={
-          settings.data && ((saving[brand!.id] as Digest | undefined) ?? settings.data.digest)
-        }
-        digestLabel={brand ? `Review digest for ${brand.name}` : undefined}
-        onDigest={member.role === "viewer" ? undefined : setDigest}
-        members={approvers}
-        approvers={approvers
-          .filter((m) => saving[members.data!.memberships.get(m.id)!] ?? m.approvalEmails)
-          .map((m) => m.id)}
-        onApprover={manages ? setApprover : undefined}
-      />
+      <>
+        <EmailSettings
+          digest={
+            settings.data && ((saving[brand!.id] as Digest | undefined) ?? settings.data.digest)
+          }
+          digestLabel={brand ? `Review digest for ${brand.name}` : undefined}
+          onDigest={member.role === "viewer" ? undefined : setDigest}
+          members={approvers}
+          approvers={approvers
+            .filter((m) => saving[members.data!.memberships.get(m.id)!] ?? m.approvalEmails)
+            .map((m) => m.id)}
+          onApprover={manages ? setApprover : undefined}
+        />
+        {manages && <ApiWebhooks key={member.workspace_id} workspaceId={member.workspace_id} />}
+      </>
     );
   }
   return (
     <div className="flex max-w-3xl flex-col gap-6">
-      <SettingsHeader title="Notifications" lead="How we tell you that posts need you." />
+      <SettingsHeader
+        title="Notifications"
+        lead="How we tell you and your tools that posts need you."
+      />
       {body}
     </div>
   );

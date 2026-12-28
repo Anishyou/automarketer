@@ -45,6 +45,7 @@ from tests.integration.test_post_generation import (
     png,
     post_slot,
 )
+from tests.integration.test_webhooks import add_hook, announced
 
 env = test_post_generation.env  # the fixture by name: pytest collects it from this module
 
@@ -554,6 +555,23 @@ class TestFR_E2:
             i=post,
         )
         assert [r["same"] for r in slots] == [True]
+
+    @pytest.mark.parametrize("fails", [False, True])
+    async def test_fr_g6_the_webhook_hears_of_a_video_post_once_it_can_be_reviewed(
+        self, env: Env, vr: VRig, fails: bool
+    ) -> None:
+        async def broken(spec: SlideshowSpec, control: Any) -> None:
+            raise ProviderError("ffmpeg_failed", retryable=False)
+
+        await ready(env)
+        await add_hook(env.c, ["post.needs_review"])
+        await photos(env, vr, 4)
+        await write(env, vr)
+        assert await announced(env.c) == []
+        vr.video.hook = broken if fails else None
+        row = await render(env, vr)
+        assert row["result"]["outcome"] == ("fallback" if fails else "rendered")
+        assert await announced(env.c) == [("post.needs_review", "needs_review")]
 
     async def test_fr_e2_17_a_flagged_scene_photo_is_left_out(self, env: Env, vr: VRig) -> None:
         await ready(env)

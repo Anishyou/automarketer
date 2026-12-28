@@ -31,6 +31,7 @@ from tests.integration.test_post_generation import (
     flag_keys,
     go,
 )
+from tests.integration.test_webhooks import add_hook, announced
 
 RECHECK = "recheck_pending"
 RECHECK_MESSAGE = "Checking your changes. Try again in a moment."
@@ -1307,6 +1308,17 @@ class TestFR_G3:
         r = await reject(env, stale, 3)
         assert code(r) == (409, "post_version_conflict")
         assert details(r) == {"current_version": 1}
+
+    async def test_fr_g6_a_new_post_and_its_rewrite_each_tell_the_webhook(
+        self, env: Env, rig: Rig
+    ) -> None:
+        await ready(env)
+        await add_hook(env.c, ["post.needs_review"])
+        slot = await add_slot(env)
+        await go(env, rig, slot)
+        post = await scalar(env.c.engine, "SELECT id FROM posts WHERE slot_id = :s", s=slot)
+        await run_jobs(env, rig, job_of_post(await reject(env, post)))
+        assert await announced(env.c) == [("post.needs_review", "needs_review")] * 2
 
     async def test_fr_g3_17_regeneration_rewrites_the_post_with_the_feedback(
         self, env: Env, rig: Rig

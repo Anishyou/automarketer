@@ -96,7 +96,8 @@ class JobQueue:
             job = await s.scalar(
                 select(Job)
                 .where(runnable)
-                .order_by(Job.run_after, Job.id)
+                # A webhook waits on someone else's server, so it never goes ahead of other work.
+                .order_by(Job.type == "webhook_delivery", Job.run_after, Job.id)
                 .limit(1)
                 .with_for_update(skip_locked=True)
             )

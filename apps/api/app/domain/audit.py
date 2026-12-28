@@ -23,6 +23,8 @@ AuditAction = Literal[
     "post.publish_requested",
     "post.published",
     "post.unpublished",
+    "webhook.created",
+    "webhook.removed",
 ]
 
 

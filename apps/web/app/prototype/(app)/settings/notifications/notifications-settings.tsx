@@ -1,42 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { formatInTimeZone } from "date-fns-tz";
-import { Trash2 } from "lucide-react";
 import { digestToast, EmailSettings } from "@/components/settings/email-settings";
-import {
-  webhookEvents,
-  type Member,
-  type NotificationPrefs,
-  type Webhook,
-  type WebhookEvent,
-} from "@/components/settings/types";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Field, FieldError } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import type { Member, NotificationPrefs, Webhook } from "@/components/settings/types";
+import { testToast, WebhooksSettings } from "@/components/settings/webhooks-settings";
 import { useToast } from "@/components/ui/toast";
-import { Rows, SettingsHeader } from "../settings-frame";
-
-const eventLabel = (e: WebhookEvent) => webhookEvents.find((x) => x.value === e)!.label;
-const isHttps = (s: string) => {
-  try {
-    return new URL(s).protocol === "https:";
-  } catch {
-    return false;
-  }
-};
+import { SettingsHeader } from "../settings-frame";
 
 export function NotificationsSettings({
   prefs,
@@ -55,52 +24,14 @@ export function NotificationsSettings({
   const [digest, setDigest] = React.useState(prefs.digest);
   const [approvers, setApprovers] = React.useState(prefs.approvalEmails);
   const [hooks, setHooks] = React.useState(initial);
-  const [adding, setAdding] = React.useState(false);
-  const [url, setUrl] = React.useState("");
-  const [events, setEvents] = React.useState<WebhookEvent[]>([]);
-  const [tried, setTried] = React.useState(false);
-  const addButton = React.useRef<HTMLButtonElement>(null);
 
-  const when = (at: string) => formatInTimeZone(at, timezone, "d MMM, HH:mm");
-  const urlError = !isHttps(url.trim())
-    ? "Enter a full https address, like https://example.com/hooks."
-    : null;
-  const eventsError = events.length === 0 ? "Choose at least one event." : null;
-
-  const openAdd = () => {
-    setUrl("");
-    setEvents(["post.needs_review"]);
-    setTried(false);
-    setAdding(true);
-  };
-  const test = (h: Webhook) => {
+  const test = async (h: Webhook) => {
     // Prototype: an endpoint that failed last time fails again.
     const status = h.lastDelivery?.status === 500 ? 500 : 200;
     setHooks((list) =>
       list.map((x) => (x.id === h.id ? { ...x, lastDelivery: { at: now, status } } : x)),
     );
-    toast(
-      status === 200
-        ? { title: "Test delivered", description: `${h.url} answered 200 OK.`, variant: "success" }
-        : {
-            title: "Test failed",
-            description: `${h.url} answered with error 500. Check the address and that your server is up.`,
-            variant: "error",
-          },
-    );
-  };
-  const remove = (h: Webhook) => {
-    const i = hooks.findIndex((x) => x.id === h.id);
-    setHooks((list) => list.filter((x) => x.id !== h.id));
-    addButton.current?.focus();
-    toast({
-      title: "Webhook removed",
-      action: {
-        label: "Undo",
-        altText: "Undo",
-        onClick: () => setHooks((list) => [...list.slice(0, i), h, ...list.slice(i)]),
-      },
-    });
+    toast(testToast(h.url, status));
   };
 
   return (
@@ -123,159 +54,22 @@ export function NotificationsSettings({
         }
       />
 
-      <section aria-labelledby="webhooks-title" className="flex flex-col gap-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 id="webhooks-title" className="text-headline">
-              Webhooks
-            </h2>
-            <p className="text-caption text-muted-foreground">
-              We send a signed request to your address when something happens to a post.
-            </p>
-          </div>
-          {hooks.length > 0 && (
-            <Button ref={addButton} variant="secondary" className="w-max" onClick={openAdd}>
-              Add webhook
-            </Button>
-          )}
-        </div>
-        {hooks.length === 0 ? (
-          <div className="flex flex-col items-start gap-4 rounded-2xl border p-8">
-            <p className="text-body">No webhooks yet.</p>
-            <Button ref={addButton} variant="secondary" onClick={openAdd}>
-              Add webhook
-            </Button>
-          </div>
-        ) : (
-          <Rows label="Webhooks">
-            {hooks.map((h) => {
-              const failed = h.lastDelivery !== null && h.lastDelivery.status >= 400;
-              return (
-                <li key={h.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-                  <div className="flex min-w-0 flex-1 flex-col gap-2">
-                    <span className="text-body font-medium break-all">{h.url}</span>
-                    <ul aria-label="Events" className="flex flex-wrap gap-1">
-                      {h.events.map((e) => (
-                        <li key={e}>
-                          <Badge>{eventLabel(e)}</Badge>
-                        </li>
-                      ))}
-                    </ul>
-                    <span className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-                      {failed && <Badge variant="danger">Failing</Badge>}
-                      {h.lastDelivery
-                        ? `Last delivery ${when(h.lastDelivery.at)}, ${failed ? `error ${h.lastDelivery.status}` : `${h.lastDelivery.status} OK`}`
-                        : "No deliveries yet"}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      aria-label={`Send test to ${h.url}`}
-                      onClick={() => test(h)}
-                    >
-                      Send test
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Remove webhook ${h.url}`}
-                      onClick={() => remove(h)}
-                    >
-                      <Trash2 aria-hidden />
-                    </Button>
-                  </div>
-                </li>
-              );
-            })}
-          </Rows>
-        )}
-      </section>
-
-      <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            addButton.current?.focus();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Add a webhook</DialogTitle>
-            <DialogDescription>
-              Every request is signed, so your server can check it came from us.
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            noValidate
-            className="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setTried(true);
-              if (urlError || eventsError) return;
-              setHooks((list) => [
-                ...list,
-                { id: `wh-${list.length + 1}`, url: url.trim(), events, lastDelivery: null },
-              ]);
-              setAdding(false);
-              toast({
-                title: "Webhook added",
-                description: "Send a test to check it works.",
-                variant: "success",
-              });
-            }}
-          >
-            <Field className="max-w-none">
-              <Label htmlFor="hook-url">Address</Label>
-              <Input
-                id="hook-url"
-                type="url"
-                inputMode="url"
-                autoComplete="off"
-                placeholder="https://example.com/hooks"
-                value={url}
-                aria-invalid={tried && urlError !== null}
-                aria-describedby={tried && urlError ? "hook-url-error" : undefined}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-              {tried && urlError && <FieldError id="hook-url-error">{urlError}</FieldError>}
-            </Field>
-            <fieldset
-              className="flex flex-col"
-              aria-describedby={tried && eventsError ? "hook-events-error" : undefined}
-            >
-              <legend className="mb-1 text-caption font-medium">Send when</legend>
-              {webhookEvents.map((ev) => (
-                <div key={ev.value} className="flex min-h-11 items-center gap-3">
-                  <Checkbox
-                    id={`hook-${ev.value}`}
-                    checked={events.includes(ev.value)}
-                    onCheckedChange={(on) =>
-                      setEvents((list) =>
-                        on ? [...list, ev.value] : list.filter((x) => x !== ev.value),
-                      )
-                    }
-                  />
-                  <Label htmlFor={`hook-${ev.value}`} className="text-body font-normal">
-                    {ev.label}
-                  </Label>
-                </div>
-              ))}
-              {tried && eventsError && (
-                <FieldError id="hook-events-error">{eventsError}</FieldError>
-              )}
-            </fieldset>
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button type="button" variant="secondary">
-                  Cancel
-                </Button>
-              </DialogClose>
-              <Button type="submit">Add webhook</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <WebhooksSettings
+        webhooks={hooks}
+        timezone={timezone}
+        onAdd={async (url, events) => {
+          setHooks((list) => [
+            ...list,
+            { id: `wh-${list.length + 1}`, url, events, lastDelivery: null, off: false },
+          ]);
+          return "whsec_4be1f07c93a2d85e61b0";
+        }}
+        onTest={test}
+        onRemove={async (h) => {
+          setHooks((list) => list.filter((x) => x.id !== h.id));
+          return true;
+        }}
+      />
     </>
   );
 }

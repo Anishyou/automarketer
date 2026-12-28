@@ -18,7 +18,7 @@ from app.domain.jobs import FINISHED, Job, JobStatus
 from app.domain.posts import Post, PostVariant
 from app.domain.strategy import Platform
 from app.providers.publishers.base import Publisher
-from app.services import post_generation, review
+from app.services import post_generation, review, webhooks
 from app.services.approval import digest, notices
 from app.services.publishing import (
     CANCELLED,
@@ -127,6 +127,7 @@ async def _reconcile(engine: AsyncEngine) -> int:
                 result = await s.execute(guard.values(status="failed", failure_reason=reason))
                 if _changed(result):
                     await notices.enqueue(s, post_id, "failed")
+                    await webhooks.enqueue(s, post_id, "post.failed")
             elif await possibly_live(s, post_id):
                 values = await requeue(s, workspace_id, post_id, timedelta(0))
                 result = await s.execute(

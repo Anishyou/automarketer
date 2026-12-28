@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from app.core.settings import Settings
 
 API_KEY_START = "am_live_"
+WEBHOOK_START = "whsec_"
 API_KEY_PREFIX_LENGTH = len(API_KEY_START) + 4  # the part that stays readable
 
 _hasher = PasswordHasher()  # argon2id with the library defaults
@@ -42,6 +43,10 @@ def new_session_token() -> str:
 
 def new_api_key() -> str:
     return API_KEY_START + secrets.token_hex(24)
+
+
+def new_webhook_secret() -> str:
+    return WEBHOOK_START + secrets.token_hex(24)
 
 
 def hash_token(token: str) -> str:
