@@ -39,4 +39,5 @@ async def run(
         instruction=p.instruction,
         area=p.area,
         job_id=ctx.job_id,
+        ctx=ctx,
     )

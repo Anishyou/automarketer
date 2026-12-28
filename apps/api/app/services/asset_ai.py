@@ -7,7 +7,7 @@ import uuid
 from typing import Annotated, Any
 
 import structlog
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageFilter
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -21,7 +21,7 @@ from app.providers.registry import ProviderRegistry
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
 from app.services import asset_media, assets, brand_profile
-from app.workers.queue import JobQueue
+from app.workers.queue import JobContext, JobQueue
 
 log = structlog.get_logger()
 
@@ -161,8 +161,10 @@ async def improve(
     instruction: str,
     area: Area | None,
     job_id: uuid.UUID,
+    ctx: JobContext,
 ) -> dict[str, Any]:
-    """The `asset_improve` job: the edited photo as a new asset that names the one it came from."""
+    """The `asset_improve` job: the edited photo as a new asset that names the one it came from;
+    nothing once that photo was deleted or the workspace turned AI images off."""
     async with AsyncSession(engine, expire_on_commit=False) as db:
         asset = await _live(db, workspace_id, asset_id)
     if asset is None:
@@ -180,7 +182,18 @@ async def improve(
     edited = batch.images[0].data
     if area is not None:
         edited = await asyncio.to_thread(_only_inside, photo, edited, area)
+    await ctx.raise_if_cancelled()
     async with AsyncSession(engine, expire_on_commit=False) as db:
+        # Read again, and held until the version is stored: an edit can take two minutes.
+        kept = await db.scalar(
+            select(Asset.id)
+            .join(Workspace, Workspace.id == Asset.workspace_id)
+            .where(Asset.id == asset_id, Asset.deleted_at.is_(None), Workspace.ai_images != "never")
+            .with_for_update(read=True, of=Asset)
+        )
+        if kept is None:
+            log.info("asset_improve_dropped", asset_id=str(asset_id))
+            return {"outcome": "skipped"}
         view = await assets.create_version(
             db,
             storage,
@@ -206,14 +219,22 @@ async def _live(db: AsyncSession, workspace_id: uuid.UUID, asset_id: uuid.UUID) 
 
 async def _photo(storage: Storage, asset: Asset) -> Image.Image:
     data = await storage.get(asset_key(asset.workspace_id, asset.brand_id, asset.id, asset.ext))
-    return await asyncio.to_thread(lambda: asset_media.decode(data, asset.ext).convert("RGB"))
+
+    def read() -> Image.Image:
+        img = asset_media.decode(data, asset.ext)
+        if img.has_transparency_data:
+            img = img.convert("RGBA")
+            img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img)
+        return img.convert("RGB")
+
+    return await asyncio.to_thread(read)
 
 
 def _for_vision(photo: Image.Image) -> bytes:
-    small = photo.copy()
-    small.thumbnail(VISION_BOX)
+    """A small JPEG; shrinks `photo` in place."""
+    photo.thumbnail(VISION_BOX)
     buf = io.BytesIO()
-    small.save(buf, "JPEG", quality=85)
+    photo.save(buf, "JPEG", quality=85)
     return buf.getvalue()
 
 
@@ -234,9 +255,28 @@ def _only_inside(photo: Image.Image, edited: bytes, area: Area) -> bytes:
     changed = asset_media.decode(edited, asset_media.sniff(edited)[1]).convert("RGB")
     if changed.size != photo.size:
         changed = changed.resize(photo.size, Image.Resampling.LANCZOS)
-    inside = Image.new("L", photo.size, 0)
-    inside.paste(255, area.box(photo.size))
-    return _png(Image.composite(changed, photo, inside.filter(ImageFilter.GaussianBlur(FEATHER))))
+    return _png(Image.composite(changed, photo, _feathered(photo.size, area)))
+
+
+def _feathered(size: tuple[int, int], area: Area) -> Image.Image:
+    """How much of the edit shows: all of it inside, fading out before the area's own edges, and
+    nothing beyond them. A side on the photo's edge doesn't fade."""
+    box = area.box(size)
+    hard = Image.new("L", size, 0)
+    hard.paste(255, box)
+    blur = min(FEATHER, min(box[2] - box[0], box[3] - box[1]) // 8)  # a small area fades faster
+    d = 2 * blur
+    soft = Image.new("L", size, 0)
+    soft.paste(
+        255,
+        (
+            box[0] and box[0] + d,
+            box[1] and box[1] + d,
+            box[2] if box[2] == size[0] else box[2] - d,
+            box[3] if box[3] == size[1] else box[3] - d,
+        ),
+    )
+    return ImageChops.darker(soft.filter(ImageFilter.GaussianBlur(blur)), hard)
 
 
 def _png(img: Image.Image) -> bytes:

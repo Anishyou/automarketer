@@ -394,8 +394,8 @@ make build       # docker build api + next build
   soft delete/restore (a parent's delete sets `deleted_with_parent` on the children it removed; a restore brings back only those), signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours
 - `apps/api/app/services/asset_ai.py` — AI on library photos: `describe` (FR-C3), the `asset_alt_text` job that every new
-  photo queues in `assets._create` (not logos, nor generated images, whose alt text is their subject): a small JPEG goes
-  to `ProviderRegistry.structured(image=…)` and the answer is written only while the alt text is empty; `request`/`improve`
+  photo and improved version queues in `assets._create` (not logos, nor images made for a post, whose alt text is their subject): a small JPEG goes
+  to `ProviderRegistry.structured(image=…)` and the answer is written only while the alt text is empty; `request_improve`/`improve`
   (FR-C4), `POST /v1/assets/{asset_id}/improve` (`{instruction, area?}`, 422 `not_a_photo`, `image_too_narrow`, 409
   `ai_images_off`, `improve_running`) and its `asset_improve` job (`max_attempts=1`): pixels outside the area are kept by
   compositing, and the result is a new top-level `generated` asset (`assets.create_version`) whose `version_of` is the

@@ -109,15 +109,19 @@ function useAssetUploads(brandId: string, onAdded: (out: AssetOut) => Promise<vo
 
 const NOT_IMPROVED = "Couldn't improve the photo. Try again, or ask for something else.";
 const improveErrors: Record<string, string> = {
-  improve_running: "This photo is already being improved. Its new version will show up here.",
+  improve_running:
+    "This photo is already being improved. Reload in a minute to see its new version.",
   ai_images_off: "AI images are turned off for this workspace.",
   image_too_narrow: "This photo is too narrow to be improved.",
 };
 
-// The result of a job once it succeeded, else null. A read that fails is tried again: the job goes
+const GIVE_UP_MS = 10 * 60 * 1000;
+
+// The result of a job once it succeeded, else null (also when it gets no turn in ten minutes). A read that fails is tried again: the job goes
 // on without this page.
 async function finished(queryClient: QueryClient, jobId: string) {
-  for (let misses = 0; misses < 5;) {
+  const until = Date.now() + GIVE_UP_MS;
+  for (let misses = 0; misses < 5 && Date.now() < until;) {
     try {
       const job = await queryClient.fetchQuery({ ...jobQuery(jobId), staleTime: 0 });
       if (FINISHED.includes(job.status)) return job.status === "succeeded" ? job.result : null;

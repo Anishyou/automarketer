@@ -23,7 +23,7 @@ from app.providers.storage.keys import asset_key
 from app.providers.storage.local import LocalDiskStorage
 from app.providers.text.base import ProviderError
 from app.providers.text.fake import FakeTextProvider
-from app.services import assets
+from app.services import asset_ai, assets
 from app.workers.handlers import asset_alt_text, asset_improve
 from tests.conftest import Committed
 from tests.helpers import as_, client_for, job_row, make_app, make_worker, sql
@@ -200,7 +200,42 @@ class TestImprove:
             assert mask.getpixel((10, 10)) == (0, 0, 0, 0)
             assert mask.getpixel((1500, 10)) == (0, 0, 0, 255)
         assert new.getpixel((300, 300)) != (255, 255, 255)
-        assert new.getpixel((1200, 300)) == (255, 255, 255)  # the fake tints everything
+        # The fake tints everything; not one pixel beyond the area took it.
+        assert new.crop((768, 0, 1536, 768)).getextrema() == ((255, 255),) * 3
+
+    @pytest.mark.parametrize("side", [0.05, 0.5])
+    def test_fr_c4_an_edit_fades_out_before_the_edges_of_its_area(self, side: float) -> None:
+        size = (1536, 512)
+        area = asset_ai.Area(x=0.25, y=0.25, width=side, height=side)
+        x0, y0, x1, y1 = area.box(size)
+        shown = asset_ai._feathered(size, area)
+        assert max(shown.crop((x0, y0, x1, y1)).getdata()) > 200
+        shown.paste(0, (x0, y0, x1, y1))
+        assert shown.getextrema() == (0, 0)
+
+    @pytest.mark.parametrize("ending", ["deleted", "ai_off"])
+    async def test_fr_c4_a_photo_deleted_during_the_edit_gets_no_version(
+        self, lab: Lab, monkeypatch: pytest.MonkeyPatch, ending: str
+    ) -> None:
+        photo = await lab.upload(png())
+        await quiet(lab)
+        edit = lab.images.edit
+
+        async def slow(**kw: Any) -> Any:
+            if ending == "deleted":
+                await lab.req("DELETE", f"/v1/assets/{photo['id']}")
+            else:
+                await sql(lab.c.engine, "UPDATE workspaces SET ai_images = 'never'")
+            return await edit(**kw)
+
+        monkeypatch.setattr(lab.images, "edit", slow)
+        r = await lab.improve(photo["id"])
+        await lab.work()
+        job = await job_row(lab.c.engine, uuid.UUID(r.json()["job_id"]))
+        assert (job["status"], job["result"]) == ("succeeded", {"outcome": "skipped"})
+        async with AsyncSession(lab.c.engine) as db:
+            made = await db.scalar(select(Asset.id).where(Asset.version_of.is_not(None)))
+        assert made is None
 
     async def test_fr_c4_what_cannot_be_improved_is_refused(self, lab: Lab) -> None:
         logo = await lab.upload(png(), logo="true")
