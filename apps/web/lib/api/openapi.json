@@ -4815,12 +4815,17 @@
             "type": "string",
             "format": "uuid",
             "title": "Job Id"
+          },
+          "weeks": {
+            "type": "integer",
+            "title": "Weeks"
           }
         },
         "type": "object",
         "required": [
           "brand_id",
-          "job_id"
+          "job_id",
+          "weeks"
         ],
         "title": "CalendarJobOut"
       },
@@ -4847,6 +4852,10 @@
             ],
             "title": "Drafts Held Until"
           },
+          "default_weeks": {
+            "type": "integer",
+            "title": "Default Weeks"
+          },
           "slots": {
             "items": {
               "$ref": "#/components/schemas/SlotOut"
@@ -4860,6 +4869,7 @@
           "brand_id",
           "timezone",
           "drafts_held_until",
+          "default_weeks",
           "slots"
         ],
         "title": "CalendarOut"
@@ -5061,11 +5071,17 @@
       "GenerateIn": {
         "properties": {
           "weeks": {
-            "type": "integer",
-            "maximum": 8.0,
-            "minimum": 1.0,
-            "title": "Weeks",
-            "default": 4
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 8.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weeks"
           },
           "starts_on": {
             "anyOf": [
@@ -7316,6 +7332,17 @@
               }
             ],
             "title": "Pillars Job Id"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
           }
         },
         "additionalProperties": false,
@@ -7332,7 +7359,8 @@
           "autopilot",
           "proposed",
           "saved_at",
-          "pillars_job_id"
+          "pillars_job_id",
+          "country"
         ],
         "title": "StrategyOut"
       },

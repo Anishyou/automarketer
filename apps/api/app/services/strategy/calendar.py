@@ -135,6 +135,12 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+def default_weeks(held_until: datetime | None) -> int:
+    """The weeks a plan covers when none are asked for: one more while the brand's drafts are held,
+    because they may wait up to 7 days for its photos (FR-N1)."""
+    return 5 if held_until is not None and held_until > now() else 4
+
+
 def zone(name: str) -> tzinfo:
     tz: tzinfo = get_zonefile_instance().zones[name]
     return tz
@@ -300,18 +306,18 @@ async def request(
     workspace_id: uuid.UUID,
     brand_id: uuid.UUID,
     *,
-    weeks: int,
+    weeks: int | None,
     starts_on: date | None,
 ) -> Job:
     """The brand's queued or running calendar_generation job, else a new one."""
     # The brand row lock makes two quick clicks share one job.
-    timezone = (
+    timezone, held_until = (
         await db.execute(
-            select(Brand.timezone)
+            select(Brand.timezone, Brand.drafts_held_until)
             .where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
             .with_for_update()
         )
-    ).scalar_one()
+    ).one()
     await _saved_strategy(db, workspace_id, brand_id)
     await brand_profile.get(db, workspace_id, brand_id)
     tomorrow = now().astimezone(zone(timezone)).date() + timedelta(days=1)
@@ -336,7 +342,11 @@ async def request(
         db,
         workspace_id=workspace_id,
         type="calendar_generation",
-        payload={"brand_id": str(brand_id), "starts_on": start.isoformat(), "weeks": weeks},
+        payload={
+            "brand_id": str(brand_id),
+            "starts_on": start.isoformat(),
+            "weeks": weeks or default_weeks(held_until),
+        },
         # One attempt: a non-retryable provider error must end the job at once, not re-queue it.
         max_attempts=1,
     )
@@ -474,8 +484,8 @@ async def list_slots(
     """The brand's time zone, its drafts_held_until, and its slots, each with its post's id and
     status or None, from local midnight `from_` to local midnight `to`.
 
-    By default the window is tomorrow through tomorrow + 27 in the brand zone, the
-    default generation window (the window a default generate requested now would plan).
+    By default the window is default_weeks from tomorrow in the brand zone, the default
+    generation window (the window a default generate requested now would plan).
     """
     timezone, held_until = (
         await db.execute(
@@ -487,7 +497,7 @@ async def list_slots(
     tz = zone(timezone)
     today = now().astimezone(tz).date()
     tomorrow = today + timedelta(days=1)
-    start, end = from_ or tomorrow, to or tomorrow + timedelta(days=28)
+    start, end = from_ or tomorrow, to or tomorrow + timedelta(weeks=default_weeks(held_until))
     # Comparisons and a difference only, so far dates cannot overflow.
     if not (EARLIEST <= start < end <= today + MAX_AHEAD and (end - start).days <= 92):
         raise AppError(

@@ -124,6 +124,7 @@ class StrategyOut(StrategyFields):
     proposed: bool  # not saved yet: the defaults, or a row only the pillars job wrote
     saved_at: datetime | None
     pillars_job_id: uuid.UUID | None
+    country: str | None  # the brand's own setting, changed by PATCH /v1/brands/{brand_id}
 
 
 class Strategy(WorkspaceScoped, Base):

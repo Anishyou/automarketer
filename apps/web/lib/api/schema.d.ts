@@ -1463,6 +1463,8 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+            /** Weeks */
+            weeks: number;
         };
         /** CalendarOut */
         CalendarOut: {
@@ -1475,6 +1477,8 @@ export interface components {
             timezone: string;
             /** Drafts Held Until */
             drafts_held_until: string | null;
+            /** Default Weeks */
+            default_weeks: number;
             /** Slots */
             slots: components["schemas"]["SlotOut"][];
         };
@@ -1562,11 +1566,8 @@ export interface components {
         };
         /** GenerateIn */
         GenerateIn: {
-            /**
-             * Weeks
-             * @default 4
-             */
-            weeks: number;
+            /** Weeks */
+            weeks?: number | null;
             /** Starts On */
             starts_on?: string | null;
         };
@@ -2399,6 +2400,8 @@ export interface components {
             saved_at: string | null;
             /** Pillars Job Id */
             pillars_job_id: string | null;
+            /** Country */
+            country: string | null;
         };
         Strs: string[];
         /** Tone */
