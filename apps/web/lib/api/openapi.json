@@ -4835,6 +4835,18 @@
             "type": "string",
             "title": "Timezone"
           },
+          "drafts_held_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drafts Held Until"
+          },
           "slots": {
             "items": {
               "$ref": "#/components/schemas/SlotOut"
@@ -4847,6 +4859,7 @@
         "required": [
           "brand_id",
           "timezone",
+          "drafts_held_until",
           "slots"
         ],
         "title": "CalendarOut"
@@ -6830,6 +6843,30 @@
               }
             ],
             "title": "Post Id"
+          },
+          "post_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "generating",
+                  "needs_review",
+                  "approved",
+                  "rejected",
+                  "scheduled",
+                  "publishing",
+                  "published",
+                  "exported",
+                  "failed",
+                  "skipped"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post Status"
           }
         },
         "type": "object",
@@ -6842,7 +6879,8 @@
           "idea",
           "why_now",
           "cites",
-          "post_id"
+          "post_id",
+          "post_status"
         ],
         "title": "SlotOut"
       },

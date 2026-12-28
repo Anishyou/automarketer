@@ -11,6 +11,7 @@ import {
   Wine,
   type LucideIcon,
 } from "lucide-react";
+import type { ReviewStatus } from "@/components/post/types";
 
 // View types for the brand screens. Data comes in as props, like the app shell.
 
@@ -133,4 +134,5 @@ export type CalendarSlot = {
   idea: string;
   whyNow: string;
   postId?: string | null; // the slot's post on the API; a slot with one moves in Review
+  postStatus?: ReviewStatus | null; // that post's status
 };

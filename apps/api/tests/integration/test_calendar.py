@@ -747,7 +747,12 @@ class TestFR_H7:
     async def test_fr_h7_13_new_brand_has_utc_and_no_slots(self, env: Env) -> None:
         r = await env.req("GET", "/calendar")
         assert r.status_code == 200, r.text
-        assert r.json() == {"brand_id": str(env.brand_id), "timezone": "UTC", "slots": []}
+        assert r.json() == {
+            "brand_id": str(env.brand_id),
+            "timezone": "UTC",
+            "drafts_held_until": None,
+            "slots": [],
+        }
 
 
 class TestFR_E1:

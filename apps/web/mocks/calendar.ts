@@ -147,6 +147,26 @@ export const noriKitchenFirstSlots = slots("nori-kitchen", [
   ],
 ]);
 
+// Ideas later this week, before the plan above starts: the calendar's "Ideas, not written yet".
+export const noriKitchenThisWeekSlots = slots("nori-kitchen", [
+  [
+    "2026-10-22T16:00:00Z",
+    "google_business",
+    "Offers",
+    "Image",
+    "Walk in tonight, the counter seats twelve",
+    "Quiet Thursday before half-term",
+  ],
+  [
+    "2026-10-24T11:00:00Z",
+    "facebook",
+    "Behind the scenes",
+    "Video",
+    "The first pot of broth on a Saturday morning",
+    "Busiest night of the week",
+  ],
+]);
+
 export const freshStartFirstSlots = slots("fresh-start", [
   [
     "2026-10-27T18:00:00Z",

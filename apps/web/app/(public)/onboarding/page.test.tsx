@@ -713,6 +713,8 @@ const deferred = () => {
 };
 const control = (name: string) => screen.getByRole("button", { name });
 const PHOTO_CONTROLS = ["Skip for now", "Back", "Exit", "Send link"];
+// The brand's draft hold as the server keeps it: set at creation, and released for good by a skip.
+let draftHold: string | null;
 async function toPhotos(path: "website" | "none") {
   withStrategy();
   routes["GET /v1/jobs/j2"] = () => json(200, generateJob("succeeded", { progress: 100 }));
@@ -720,6 +722,7 @@ async function toPhotos(path: "website" | "none") {
     json(200, {
       brand_id: "b1",
       timezone: "Europe/London",
+      drafts_held_until: draftHold,
       slots: [slotOut("a", new Date(Date.now() + 2 * 86_400_000).toISOString())],
     });
   if (path === "website") await toStrategyStep();
@@ -830,26 +833,78 @@ describe("FR-N1 onboarding photos skip releases the draft hold", { timeout: 2500
 
 describe("FR-E1 first calendar says drafts wait for photos", { timeout: 25000 }, () => {
   const PLANNED = "1 posts planned. Nothing is posted until you approve it.";
+  const WAITS = `${PLANNED} We'll write the drafts once the photos arrive, or when the link expires.`;
+  const CALENDAR = "GET /v1/brands/b1/calendar";
+  const autoWrite = (auto_write: boolean) => {
+    routes["GET /v1/workspaces/w1"] = () =>
+      json(200, { id: "w1", name: "Ada", ai_images: "fallback_only", auto_write });
+  };
+  beforeEach(() => {
+    draftHold = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    autoWrite(true);
+    routes["POST /v1/brands/b1/photo-requests"] = () => json(201, PHOTO_LINK);
+    routes[SKIP] = () => {
+      draftHold = null;
+      return json(204, null);
+    };
+  });
 
   test("ac17_after_send_link_the_lead_says_drafts_wait", async () => {
-    routes["POST /v1/brands/b1/photo-requests"] = () => json(201, PHOTO_LINK);
     await toPhotos("website");
     sendLink();
     await screen.findByText("Link sent to owner@example.com", {}, SLOW);
     click("Continue");
-    expect(
-      await screen.findByText(
-        `${PLANNED} We'll write the drafts once the photos arrive, or when the link expires.`,
-        {},
-        SLOW,
-      ),
-    ).toBeVisible();
+    expect(await screen.findByText(WAITS, {}, SLOW)).toBeVisible();
   });
 
   test("ac17_after_a_skip_the_lead_is_unchanged", async () => {
     await toPhotos("website");
+    // The first calendar was read before the skip, with the hold still on.
+    await waitFor(() => expect(count(CALENDAR)).toBe(1), SLOW);
     click("Skip for now");
     expect(await screen.findByText(PLANNED, {}, SLOW)).toBeVisible();
+    await waitFor(() => expect(count(CALENDAR)).toBe(2), SLOW);
+    expect(screen.queryByText(WAITS)).toBeNull();
+  });
+
+  test("ac17_a_link_sent_after_a_skip_promises_no_wait", async () => {
+    await toPhotos("website");
+    click("Skip for now");
+    await screen.findByText(PLANNED, {}, SLOW);
+    click("Back");
+    await h1("Ask for real photos");
+    sendLink();
+    await screen.findByText("Link sent to owner@example.com", {}, SLOW);
+    await waitFor(() => expect(count(CALENDAR)).toBe(3), SLOW); // the plan, the skip, the link
+    click("Continue");
+    expect(await screen.findByText(PLANNED, {}, SLOW)).toBeVisible();
+    expect(screen.queryByText(WAITS)).toBeNull();
+  });
+
+  test.each([
+    ["off", () => autoWrite(false)],
+    ["unknown", () => delete routes["GET /v1/workspaces/w1"]],
+  ])("ac17_with_automatic_writing_%s_the_lead_promises_no_drafts", async (_, arrange) => {
+    arrange();
+    await toPhotos("website");
+    sendLink();
+    await screen.findByText("Link sent to owner@example.com", {}, SLOW);
+    await waitFor(() => expect(count("GET /v1/workspaces/w1")).toBe(1), SLOW);
+    click("Continue");
+    expect(await screen.findByText(PLANNED, {}, SLOW)).toBeVisible();
+    expect(screen.queryByText(WAITS)).toBeNull();
+  });
+
+  test("ac17_a_failed_reread_keeps_the_plan_and_promises_nothing", async () => {
+    await toPhotos("website");
+    await waitFor(() => expect(count(CALENDAR)).toBe(1), SLOW);
+    routes[CALENDAR] = () => json(500, err("internal"));
+    sendLink();
+    await screen.findByText("Link sent to owner@example.com", {}, SLOW);
+    await waitFor(() => expect(count(CALENDAR)).toBe(2), SLOW);
+    click("Continue");
+    expect(await screen.findByText(PLANNED, {}, SLOW)).toBeVisible();
+    expect(screen.queryByText("Couldn't plan your first 4 weeks")).toBeNull();
   });
 });
 

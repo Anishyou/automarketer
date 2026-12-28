@@ -15,6 +15,7 @@ from app.api.validation import CONTROL_CHARS
 from app.core.permissions import Permission
 from app.domain.accounts import Membership
 from app.domain.calendar import CalendarSlot
+from app.domain.posts import PostStatus
 from app.domain.strategy import Platform
 from app.services.strategy import calendar
 from app.services.strategy.calendar import Format
@@ -54,9 +55,12 @@ class SlotOut(BaseModel):
     why_now: str
     cites: CitesOut
     post_id: uuid.UUID | None  # a slot with a post moves with its post, in review
+    post_status: PostStatus | None  # null without a post
 
     @classmethod
-    def of(cls, r: CalendarSlot, post_id: uuid.UUID | None) -> "SlotOut":
+    def of(
+        cls, r: CalendarSlot, post_id: uuid.UUID | None = None, post_status: str | None = None
+    ) -> "SlotOut":
         return cls.model_validate(
             {
                 "id": r.id,
@@ -68,6 +72,7 @@ class SlotOut(BaseModel):
                 "why_now": r.why_now,
                 "cites": {"kind": r.cites_kind, "label": r.cites_label},
                 "post_id": post_id,
+                "post_status": post_status,
             }
         )
 
@@ -75,6 +80,8 @@ class SlotOut(BaseModel):
 class CalendarOut(BaseModel):
     brand_id: uuid.UUID
     timezone: str
+    # While in the future, no post is written automatically: the brand waits for its owner photos.
+    drafts_held_until: datetime | None
     slots: list[SlotOut]
 
 
@@ -121,15 +128,19 @@ async def get_calendar(
     from_: Annotated[date | None, Query(alias="from")] = None,
     to: date | None = None,
 ) -> CalendarOut:
-    timezone, rows = await calendar.list_slots(db, member.workspace_id, brand_id, from_, to)
-    slots = [SlotOut.of(r, post_id) for r, post_id in rows]
-    return CalendarOut(brand_id=brand_id, timezone=timezone, slots=slots)
+    timezone, held, rows = await calendar.list_slots(db, member.workspace_id, brand_id, from_, to)
+    return CalendarOut(
+        brand_id=brand_id,
+        timezone=timezone,
+        drafts_held_until=held,
+        slots=[SlotOut.of(*r) for r in rows],
+    )
 
 
 @router.post("/{brand_id}/calendar/slots", status_code=201)
 async def add_slot(brand_id: uuid.UUID, body: SlotIn, db: Db, member: BrandAccess) -> SlotOut:
     slot = await calendar.add_slot(db, member.workspace_id, brand_id, **body.model_dump())
-    return SlotOut.of(slot, None)
+    return SlotOut.of(slot)
 
 
 @slot_router.patch("/{calendar_slot_id}")
@@ -143,7 +154,7 @@ async def edit_slot(
         starts_at=body.starts_at,
         regenerate_idea=body.regenerate_idea,
     )
-    return SlotEditOut(slot=SlotOut.of(slot, None), job_id=job.id if job else None)
+    return SlotEditOut(slot=SlotOut.of(slot), job_id=job.id if job else None)
 
 
 @slot_router.delete("/{calendar_slot_id}", status_code=204, response_class=Response)

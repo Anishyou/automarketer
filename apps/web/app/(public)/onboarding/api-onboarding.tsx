@@ -34,6 +34,7 @@ import {
 } from "@/lib/api/social-accounts";
 import { NEXT_4_WEEKS, toSlot, toView, useStrategy } from "@/lib/api/strategy";
 import { upload } from "@/lib/api/upload";
+import { workspaceQuery } from "@/lib/api/workspace";
 
 // Crawl failure codes by the failure block they show; any other code is "other".
 const KINDS: Record<string, WizardFailure["kind"]> = {
@@ -70,8 +71,8 @@ const BROWSER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // One path's Strategy and First calendar. The strategy loads once the step is reached and the
 // brand has a profile; saving it starts the first calendar's generation, shown from tomorrow in
-// the brand's zone.
-function usePlan(brandId: string | null, ready: boolean, zone: string) {
+// the brand's zone. `autoWrite` is the workspace's: without it no draft waits for anything.
+function usePlan(brandId: string | null, ready: boolean, zone: string, autoWrite: boolean) {
   const { show: toast } = useToast();
   const [opened, setOpened] = React.useState(false);
   const strategy = useStrategy(ready && opened ? brandId : null);
@@ -140,7 +141,7 @@ function usePlan(brandId: string | null, ready: boolean, zone: string) {
       ? { state: "none" }
       : gen === "failed" || (status !== "succeeded" && FINISHED.includes(status ?? ""))
         ? { state: "failed", onRetry: generate }
-        : calendar.isError
+        : calendar.isError && !calendar.data
           ? { state: "failed", onRetry: () => void calendar.refetch() }
           : calendar.data
             ? {
@@ -148,6 +149,13 @@ function usePlan(brandId: string | null, ready: boolean, zone: string) {
                 slots: calendar.data.slots.map((s) => toSlot(s, brandId!)),
                 timezone: zone,
                 start: fromZonedTime(from, zone).toISOString(),
+                // Only the server's latest answer: a skip releases the hold for good, and a link
+                // sent after it holds nothing.
+                held:
+                  autoWrite &&
+                  calendar.isSuccess &&
+                  !calendar.isFetching &&
+                  Date.parse(calendar.data.drafts_held_until ?? "") > Date.now(),
               }
             : { state: "planning", progress: skipped ? 0 : (job.data?.progress ?? 0) };
   return { step, first };
@@ -338,8 +346,15 @@ export function ApiOnboarding() {
   // The no-website brand's profile exists once its manual_profile job finished.
   const manualStatus = useJob(manualJob).data?.status;
   const zoneOf = (brandId: string | null) => (brandId && zones[brandId]) || "UTC";
-  const website = usePlan(run?.brandId ?? null, Boolean(fields), zoneOf(run?.brandId ?? null));
-  const none = usePlan(manual, FINISHED.includes(manualStatus ?? ""), zoneOf(manual));
+  const workspaceId = me.data?.memberships[0].workspace_id;
+  const autoWrite = useQuery(workspaceQuery(workspaceId)).data?.auto_write ?? false;
+  const website = usePlan(
+    run?.brandId ?? null,
+    Boolean(fields),
+    zoneOf(run?.brandId ?? null),
+    autoWrite,
+  );
+  const none = usePlan(manual, FINISHED.includes(manualStatus ?? ""), zoneOf(manual), autoWrite);
   const websiteAccounts = useAccounts(run?.brandId ?? null);
   const noneAccounts = useAccounts(manual);
   // However the wizard is left, the brand list then shows the brand it created.
@@ -521,6 +536,13 @@ export function ApiOnboarding() {
     return true;
   };
 
+  // Sending or skipping the request changes the hold the first calendar speaks of. A read already
+  // on its way could carry the old one, so it is dropped first.
+  const rereadHold = async (brandId: string) => {
+    await queryClient.cancelQueries({ queryKey: ["calendar", brandId] });
+    void queryClient.invalidateQueries({ queryKey: ["calendar", brandId] });
+  };
+
   const sendPhotos = async (path: WizardPath, ask: WizardAsk): Promise<SentRequest | string> => {
     const brandId = path === "website" ? run!.brandId : manual!;
     try {
@@ -533,13 +555,15 @@ export function ApiOnboarding() {
           pin: ask.pin,
         },
       });
-      if (data)
+      if (data) {
+        await rereadHold(brandId);
         return {
           email: ask.email,
           pin: data.pin,
           token: data.url.split("/").pop()!,
           expires: format(new Date(data.expires_at), "d MMM yyyy"),
         };
+      }
       return photoRequestError(response.status, new ApiError(response.status, error).code);
     } catch {
       return photoRequestError(0, undefined);
@@ -553,7 +577,10 @@ export function ApiOnboarding() {
       const { response } = await api.POST("/v1/brands/{brand_id}/photo-requests/skip", {
         params: { path: { brand_id: brandId } },
       });
-      if (response.status === 204) return true;
+      if (response.status === 204) {
+        await rereadHold(brandId);
+        return true;
+      }
     } catch {}
     toast(SOMETHING_WRONG);
     return false;

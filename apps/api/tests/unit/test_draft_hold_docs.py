@@ -22,7 +22,7 @@ class TestFrE1DraftHoldDocs:
             "Write posts still writes during the hold",
             "Owner photos re-pick the visuals of unapproved drafts",
             "go back through the check",
-            '"Write posts automatically" caption does not mention the hold yet',
+            'the calendar says until when under "Write posts automatically"',
         ],
     )
     def test_fr_e1_runbook_hold_paragraph_says(self, needle: str) -> None:
@@ -69,8 +69,9 @@ class TestFrE1DraftHoldDocs:
             "runs.",
             'A failed skip toasts "Something went wrong" / "Check your connection and try again." '
             'and stays, with focus back on "Skip for now".',
-            "After a link was sent, the First calendar lead adds \"We'll write the drafts once the "
-            'photos arrive, or when the link expires."',
+            "While the server holds the brand's drafts for its photos and automatic writing is on, "
+            "the First calendar lead adds \"We'll write the drafts once the photos arrive, or when "
+            'the link expires."; so not after a skip, even when a link is sent afterwards.',
         ],
     )
     def test_fr_e1_design_real_onboarding_says(self, sentence: str) -> None:

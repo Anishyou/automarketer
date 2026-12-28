@@ -1205,3 +1205,18 @@ class TestFR_D4:
         assert by_id[str(bare)]["post_id"] is None
         assert by_id[str(written)]["post_id"] == str(post_id)
         assert "post_id" in by_id[str(bare)]
+
+    async def test_fr_d4_the_calendar_lists_each_posts_status(self, env: Env) -> None:
+        bare = await env.add_slot(day(5))
+        written = await env.add_slot(day(6))
+        await env.add_post(written)
+        for status in ("needs_review", "published"):
+            await sql(env.c.engine, "UPDATE posts SET status = :s", s=status)
+            by_id = {s["id"]: s["post_status"] for s in (await env.calendar()).json()["slots"]}
+            assert by_id == {str(bare): None, str(written): status}
+
+    async def test_fr_e1_the_calendar_gives_the_brands_draft_hold(self, env: Env) -> None:
+        assert (await env.calendar()).json()["drafts_held_until"] is None
+        until = datetime(2027, 1, 8, 9, 30, tzinfo=UTC)
+        await sql(env.c.engine, "UPDATE brands SET drafts_held_until = :u", u=until)
+        assert parse((await env.calendar()).json()["drafts_held_until"]) == until

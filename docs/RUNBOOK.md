@@ -177,8 +177,8 @@ A new brand's drafts are held (`Brand.drafts_held_until`) until its photo reques
 minutes after the last file), expires or is skipped, and at most 7 days from creation when no photo
 request is sent. The tick writes nothing for a held brand; Write posts still writes during the hold.
 Owner photos re-pick the visuals of unapproved drafts 10 minutes after they arrive (the
-`photo_repick` job): those drafts go back through the check and still need an approval. The
-calendar's "Write posts automatically" caption does not mention the hold yet.
+`photo_repick` job): those drafts go back through the check and still need an approval. While the hold
+is on, the calendar says until when under "Write posts automatically".
 
 Retention (NFR-S8), enforced by the worker:
 

@@ -306,6 +306,7 @@ over `SettingsHeader` and `Rows` in `components/settings/section.tsx`.
 | `PhotoRequestForm` | `brand/photo-request-form.tsx` | Who to send the photo link to, optional PIN, the shot list |
 | `PhotoRequestScreen` | `brand/photo-request-screen.tsx` | The public photo request page (see Photo request page): request, gone flag, sender, already-received count, an uploads controller and an async PIN check in as props; used by `/prototype/p/[token]` and `/p/[token]` |
 | `CalendarPreview` | `brand/calendar-preview.tsx` | The first four weeks as an agenda with a date block |
+| `AddPostSheet` | `brand/add-post-sheet.tsx` | The calendar's "Add a post" form, with the `SlotEditing` callbacks and `refusalCopy` (see [Calendar](#calendar-prototypebrandsidcalendar)) |
 | `UploadQueue` | `assets/upload-queue.tsx` | Per-file progress; `layout="list"` (asset library) or `"grid"` (photo request page) |
 | `AssetTile`, `AssetSheet` | `assets/asset-tile.tsx`, `asset-sheet.tsx` | The library tile and the detail sheet |
 
@@ -319,7 +320,7 @@ brand logos. Shot icons come from an `icon` key on each shot (`Utensils`, `Armch
 (`FlaskConical`, secondary sm capsule, `shadow-popover`), rendered last in `main` (or last on a
 public page) so it is the last Tab stop. It opens a Popover on desktop (aligned end, 320 px) or a
 bottom Sheet below `lg`, titled "Prototype states", whose first line is the screen's hint, then
-the controls: `PrototypeShow` (Select "Show"), `PrototypeSwitch` rows and `PrototypeAction`
+the controls: `PrototypeShow` (Select "Show", or its own `label`), `PrototypeSwitch` rows and `PrototypeAction`
 buttons.
 
 - Choosing a Show option or pressing an action closes the layer and focuses the page `h1` (or the
@@ -418,9 +419,10 @@ provider and viewport once.
   link. Check your connection and try again." On Photos, "Skip for now" tells the API and moves on
   when it answers; while it runs, it, "Back", "Exit" and "Send link" are disabled, and it is disabled
   while "Send link" runs. A failed skip toasts "Something went wrong" / "Check your connection and
-  try again." and stays, with focus back on "Skip for now". After a link was sent, the First calendar
-  lead adds "We'll write the drafts once the photos arrive, or when the link expires." Exit goes to
-  `/brands`.
+  try again." and stays, with focus back on "Skip for now". While the server holds the brand's
+  drafts for its photos and automatic writing is on, the First calendar lead adds "We'll write the
+  drafts once the photos arrive, or when the link expires."; so not after a skip, even when a link is
+  sent afterwards. Exit goes to `/brands`.
 - `/brands/[id]/profile` (in the shell, title "Brand profile · AutoMarketer", no pill): the Brand
   profile editor on the API. Masthead: the profile's name and first colour, no logo and no website
   line (no API gives a brand's website). Caption "Version {n}, saved {d MMM}" plus " by you" for
@@ -459,8 +461,8 @@ provider and viewport once.
   plan. Check each section and try again." for a 422, else "Check your connection and try
   again.", and keeps the form.
 - `/brands/[id]/calendar` (in the shell, title "Calendar · AutoMarketer", no pill): the Calendar
-  screen on the API, showing the planned slots (written posts appear in Review, not on the
-  cards), every date and time in the brand zone from `GET …/calendar`. It opens on the Month
+  screen on the API, showing the planned slots (a written post shows as its slot, locked), every date
+  and time in the brand zone from `GET …/calendar`. It opens on the Month
   view on a desktop and on the Week view below `lg` (month cells are too small for text cards); the Week view starts on today's week in
   the brand zone. The caption counts everything planned from today through today + 28, the last
   day a generation plans; each grid loads its
@@ -470,8 +472,12 @@ provider and viewport once.
   plain text in place of the photo, the pillar, no status Badge; named "{EEE d MMM, HH:mm},
   {platform}, {pillar}". The Sheet shows the idea, "{pillar}, {format}", "Why now: …" (hidden when
   the slot's why now is empty, as for a slot the user added), When (with the zone, "Mon 26 Oct,
-  18:00 London time") and Where; no Open post, Review or failed-post state.
-  Moving works as in the prototype: the hint reads "Drag a post to another day to move it, or open
+  18:00 London time") and Where. Add post, New idea and Remove post work as in "Add, remove, new idea"
+  of the Calendar screen, on the saved strategy (without one there is no Add post); a viewer sees
+  none of the three.
+  A new idea is followed through its job; a slot moved meanwhile keeps its new day and gets the idea
+  its move asked for. Moving works as in the prototype: the hint reads "Drag a post to another day to
+  move it, or open
   it to see more." ("Open a post to see it or move it." below `lg`), and a future slot without a
   post drags to another day or moves with the Sheet's "Move to another day" and "Move post"
   (`PATCH /v1/calendar-slots/{id}`), keeping its brand-zone time. A viewer's cards don't drag and
@@ -480,8 +486,14 @@ provider and viewport once.
   planned". A day is a target only when the slot's time on it is after now and at most 366 days
   ahead: other days don't highlight, a drop there does nothing, "Move post" stays disabled, and the
   date field's `max` is that last day. A slot that is locked shows, where the move form would be,
-  "This post is written." with a secondary Button link "Change its time in Review" (`/review`) for
-  a slot with a post, or "This time has passed." for a past one; their cards don't drag and their
+  "This time has passed." for a past one, or for a slot with a post one line on its status
+  and a secondary Button link: for `needs_review`
+  "This post is written." and "Change its time in Review" (`/review`), for every other status "Open
+  post" (`/posts/{id}`) under "This post is being written." (`draft`, `generating`), "This post is
+  approved.", "This post was rejected.", "This post was skipped, so it won't go out.", "This post is
+  scheduled.", "This post is going out now." (`publishing`), "This post is published.", "This post is
+  exported for you to post by hand." or "This post couldn't be published." (`failed`); their cards
+  don't drag and their
   names end with ", post written" or ", time passed". The card moves at once and the toast shows
   only after the API answers: "Post moved" / "It's now planned for {EEE d MMM, HH:mm}." with Undo
   (a prototype post keeps "Post moved" / "It now goes out {EEE d MMM, HH:mm}."); Undo sends the old
@@ -520,7 +532,10 @@ provider and viewport once.
   "Check your connection and try again." (error). Between the title row and the generation
   progress, a 44 px Switch row: Switch `auto-write` with the Label "Write posts automatically" and
   the caption "We write each post 8 days before it goes out, for every brand in this workspace.
-  Nothing is posted until you approve it." It shows the first membership's workspace
+  Nothing is posted until you approve it." While it is on and the brand's drafts wait for its photos,
+  a second caption line says "We're waiting for photos before we write this brand's posts, until {EEE
+  d MMM, HH:mm} at the latest. Use Write posts to write them now." It shows the first membership's
+  workspace
   `auto_write`, only once `GET /v1/me` and `GET /v1/workspaces/{id}` have answered (left out when
   either fails); editors and viewers see it disabled with the Tooltip "Ask an owner or admin to
   change this". A change shows at once and PATCHes `{"auto_write": on}`; changes while it saves are
@@ -1170,6 +1185,56 @@ do the same. The Sheet shows photo, caption, When and Where, Open post and, when
 Review. "Generate the next 4 weeks" shows progress and skeleton cards. States: posts planned,
 nothing planned (one call to action), generating, a post that couldn't be written (Try again,
 Choose a photo). On a phone the month shows thumbnails only; Week is the full-size view.
+
+**Add, remove, new idea** (FR-D4, job 056; through the optional `slotEditing` prop: without it, as for
+a viewer, none of this renders). To people a slot is a "post". New idea and Remove post show only on
+a slot that can still change; a written or past one keeps its line ("This post is written.").
+
+- **Add post:** a secondary Button with `Plus` at the end of the Month / Week row (its own row below
+  `sm`), not in the empty state. It opens a Sheet "Add a post" / "We write it from your idea. Until
+  it's written, generating the next 4 weeks again replaces it.": Idea (Textarea, 120 characters, line
+  breaks become spaces), Platform and Pillar (Selects of the saved strategy's), Format (ToggleGroup;
+  for Google Business only Image, with "Google Business Profile posts are images."), Date and Time
+  with the zone under them. Focus starts in Idea. The date is the first empty day shown from tomorrow
+  on, the time the platform's in the strategy. Closing keeps the idea until it is added.
+  "Add post" shows `loading`, then the Sheet closes, the calendar goes to that day, focus goes to
+  the new card, and a success toast says "Post added" / "It's planned for {EEE d MMM, HH:mm}." with
+  Undo (removes it; focus to the period heading).
+- **New idea:** a secondary Button under the idea with a status line: "Replaces the idea above with a
+  new one."; while it runs (`loading`) "Writing a new idea. You can close this while we do."; then
+  "New idea ready." with the idea swapped and focus back on the button. Meanwhile the card reads
+  "Writing a new idea" and its name ends ", writing a new idea". With the Sheet closed a toast tells
+  it: "New idea ready" / "For {EEE d MMM, HH:mm}.". There is no Undo: the old idea is gone.
+- **Remove post:** a destructive Button last in the Sheet, then an AlertDialog "Remove this post?" /
+  "Its idea leaves the calendar. You can't undo this." (Cancel, Remove post). The Sheet's button shows
+  `loading`, then the Sheet closes: toast "Post removed" / "Nothing goes out on {platform} {EEE d
+  MMM, HH:mm}.", focus to the period heading.
+- **Refusals.** Adding: under the fields, focus on the field: "Write an idea in a few words.",
+  "Pick a time in the future, at most 366 days ahead." (also 422 `invalid_slot_time`), "Another
+  {platform} post is less than 2 hours away. Pick another time." (409 `slot_too_close`); others in a
+  Banner danger above the button, values kept, focus on the button. New idea: a Banner danger under
+  the button (a toast when the Sheet is closed). Removing: the Sheet closes and an error toast says
+  it, as for a move, with focus on the card.
+
+  | Answer | Says |
+  |---|---|
+  | 409 `slot_has_post` | "This post is written or being written" / "Change it in Review." |
+  | 409 `slot_started` | "This post's time has passed" / "Only upcoming posts can change." |
+  | 404 `calendar_slot_not_found` | "This post isn't on the calendar any more" / "We loaded the calendar again." (always a toast; the card goes, focus to the period heading) |
+  | 409 `strategy_not_saved` | "Save your strategy first" / "We plan the calendar from your saved strategy." with "Go to strategy" in a Banner |
+  | 422 `unknown_platform`, `unknown_pillar` | "Your strategy changed" / "Choose the platform and pillar again." |
+  | 403 | "You can't add posts for this brand" ("change" for the others) / "Ask someone who can edit it." |
+  | other 422 | "Couldn't add the post" / "Check what you entered and try again." |
+  | idea job skipped | "Couldn't write a new idea" / "The post or your strategy changed while we wrote it. Try again." |
+  | idea job failed | "Couldn't write a new idea" / "This idea stays as it is. Try again, or come back later." |
+  | anything else | "Couldn't add the post" ("remove the post", "write a new idea") / "Check your connection and try again." |
+
+- **View only:** none of the three. While the calendar is planned they are disabled with the move
+  form's Tooltip.
+- **Prototype states:** Show "Ideas, not written yet" (Nori Kitchen) has slots to open; "Changes"
+  picks how the three end (work, take 10 seconds, or a refusal); "View only" is the viewer's
+  calendar. The 2-hour rule is real there. Reference screenshots:
+  `docs/design-screens/calendar-*-{desktop,phone}.png`.
 
 ### Post detail (`/prototype/posts/[id]`)
 

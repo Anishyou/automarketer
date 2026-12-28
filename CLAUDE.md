@@ -170,10 +170,14 @@ make build       # docker build api + next build
 - `apps/web/app/(app)/brands/[id]/strategy/` — the strategy page (`StrategyScreen`);
   `apps/web/app/(app)/brands/[id]/calendar/` — the calendar (`CalendarScreen`: slots as text cards in
   the brand zone from `GET …/calendar`, generation through its job; a future slot without a post moves by
-  drag or the Sheet's Move post through `PATCH /v1/calendar-slots/{calendar_slot_id}`, at once, put back when refused);
+  drag or the Sheet's Move post through `PATCH /v1/calendar-slots/{calendar_slot_id}`, at once, put back when refused;
+  Add post, New idea and Remove post are its optional `slotEditing` prop, `SlotEditing` in
+  `components/brand/add-post-sheet.tsx`, not passed for a viewer; a slot's post links to Review or, past review, to
+  its page; a line says until when the drafts are held);
   `apps/web/lib/api/strategy.ts` — `toStrategy`/`toStrategyIn`/`toSlot` between the API and the view
   types, `useStrategy` (load, edits, one pillar suggestion per visit, PUT) shared by the strategy page
-  and the onboarding wizard, `useBrandHeader` (masthead from the profile)
+  and the onboarding wizard, `strategyQuery`, `useBrandHeader` (masthead from the profile);
+  `apps/web/lib/api/workspace.ts` — `workspaceQuery` (`auto_write`)
 - `apps/web/app/(app)/posts/[id]/` — the post page (`PostDetail` in `components/post/post-detail.tsx`, with
   `BackLink` and `TryAgainBanner`): `GET /v1/posts/{post_id}` and `…/attempts`, then the brand header and zone
   (`GET …/calendar`), and `GET /v1/posts/{post_id}/metrics` (034) and `…/clicks` (033) only once a variant is live;
@@ -322,7 +326,8 @@ make build       # docker build api + next build
   `app/api/calendar.py` (`POST /v1/brands/{brand_id}/calendar/generate` queues `calendar_generation`, 409
   `strategy_not_saved` without a saved strategy; `GET …/calendar?from=&to=` in local dates, by default
   tomorrow through tomorrow + 27 in the brand zone, the default generation window (the window a default generate
-  requested now would plan); each `SlotOut` has `post_id`, the slot's post or null); the job in
+  requested now would plan); each `SlotOut` has `post_id` and `post_status`, the slot's post or null, and
+  `drafts_held_until` is the brand's draft hold, which may be past); the job in
   `app/workers/handlers/calendar_generation.py` replaces only the brand's slots inside its window that have no post
   and writes nothing when the strategy was saved again meanwhile. Slot editing (FR-D4): a slot is editable when it
   starts after `calendar.now()` (else 409 `slot_started`) and has no post and no `post_pending()` (a queued or running

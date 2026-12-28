@@ -312,13 +312,13 @@ describe("FR-D4 real calendar", () => {
     expect(screen.queryByText("Couldn't load the calendar")).toBeNull();
   });
 
-  test("ac5_the_caption_counts_through_the_last_generated_day_and_a_phone_opens_on_week", async () => {
+  test("ac5_the_caption_counts_as_far_ahead_as_the_api_lists_and_a_phone_opens_on_week", async () => {
     pin("2026-10-20T12:00:00Z");
     desktop = false;
     withSlots("Europe/London", [slot("a", "2026-10-21T17:00:00Z")]);
     await mount();
-    // Today to today + 29: a generation from tomorrow plans through 17 Nov.
-    await waitFor(() => expect(gets()).toContain("?from=2026-10-20&to=2026-11-18"), SLOW);
+    // 92 days, so a post added months ahead never hides behind "Nothing planned yet".
+    await waitFor(() => expect(gets()).toContain("?from=2026-10-20&to=2027-01-20"), SLOW);
     expect(await screen.findByRole("tab", { name: "Week", selected: true }, SLOW)).toBeVisible();
     await waitFor(() => expect(gets()).toContain("?from=2026-10-19&to=2026-10-26"), SLOW);
   });
@@ -782,6 +782,262 @@ describe("FR-D4 moving slots", () => {
     await waitFor(() => expect(screen.queryByText("Post moved")).toBeNull(), SLOW);
     expect(toasts().length).toBe(0);
     expect(count("PATCH /v1/calendar-slots/a")).toBe(2);
+  });
+
+  const STRATEGY = {
+    brand_id: "b1",
+    objective: "awareness",
+    cadence: { instagram: { per_week: 2, auto: true, days: [], time: "18:00" } },
+    pillars: ["Menu hero", "Team"].map((name) => ({ name, angles: [`${name} idea`] })),
+    languages: ["en"],
+    mix: { images: 60, carousels: 20, videos: 20 },
+    campaign_starts_on: null,
+    campaign_ends_on: null,
+    autopilot: false,
+    proposed: false,
+    saved_at: "2026-10-14T10:00:00Z",
+    pillars_job_id: null,
+  };
+  const ADD = "POST /v1/brands/b1/calendar/slots";
+  // The slot editing API on `store`: adding, removing, and a new idea through job j1.
+  const editable = (...args: Parameters<typeof setup>) => {
+    setup(...args);
+    routes["GET /v1/brands/b1/strategy"] = () => json(200, STRATEGY);
+    routes[ADD] = (c) => {
+      const added = apiSlot("n1", (c.body as Json).starts_at as string, {
+        ...(c.body as Json),
+        why_now: "",
+      });
+      store = [...store, added];
+      return json(201, added);
+    };
+    for (const id of ["a", "n1"])
+      routes[`DELETE /v1/calendar-slots/${id}`] = () => {
+        store = store.filter((s) => s.id !== id);
+        return json(204, null);
+      };
+  };
+  const sheetOf = async (name: string) => {
+    fireEvent.click(await ready(name));
+    return within(await screen.findByRole("dialog"));
+  };
+  const idea = (status: string, outcome?: string) => () =>
+    json(200, job(status, { type: "slot_idea", result: outcome ? { outcome } : null }));
+  const askIdea = async () => {
+    routes["GET /v1/jobs/j1"] = idea("running");
+    const sheet = await sheetOf(MON26);
+    fireEvent.click(await sheet.findByRole("button", { name: "New idea" }, SLOW));
+    await waitFor(() => expect(held.length).toBe(1), SLOW);
+    expect(held[0].call.body).toEqual({ regenerate_idea: true });
+    held[0].settle(json(200, { slot: store[0], job_id: "j1" }));
+    await waitFor(() => expect(count("GET /v1/jobs/j1")).toBeGreaterThan(0), SLOW);
+    expect(sheet.getByRole("status")).toHaveTextContent(/^Writing a new idea/);
+    return sheet;
+  };
+
+  test("fr_d4_add_a_post_sends_the_strategys_choices_and_undo_removes_it", async () => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z")]);
+    await mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Add post" }, SLOW));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add a post" }));
+    fireEvent.change(sheet.getByLabelText("Idea"), { target: { value: "Meet the gyoza chef" } });
+    fireEvent.change(sheet.getByLabelText("Date"), { target: { value: "2026-10-28" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Add post" }));
+    const toast = await shown("Post added", "It's planned for Wed 28 Oct, 18:00.");
+    expect(calls.find((c) => `${c.method} ${c.path}` === ADD)!.body).toEqual({
+      starts_at: "2026-10-28T18:00:00.000Z",
+      platform: "instagram",
+      pillar: "Menu hero",
+      format: "image",
+      idea: "Meet the gyoza chef",
+    });
+    await focusedOn("2026-10-28", WED28);
+    const before = gets().length;
+    fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(count("DELETE /v1/calendar-slots/n1")).toBe(1), SLOW);
+    await waitFor(() => expect(screen.queryByRole("button", { name: WED28 })).toBeNull(), SLOW);
+    await waitFor(() => expect(gets().length).toBeGreaterThan(before), SLOW);
+    expect(screen.queryByRole("button", { name: WED28 })).toBeNull();
+    expect(cardOn("2026-10-26", MON26)).toBeInTheDocument();
+  });
+
+  test("fr_d4_an_add_too_close_to_another_post_says_so_at_its_time_and_adds_nothing", async () => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z")]);
+    routes[ADD] = () => json(409, err("slot_too_close"));
+    await mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Add post" }, SLOW));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add a post" }));
+    fireEvent.change(sheet.getByLabelText("Idea"), { target: { value: "Gyoza" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Add post" }));
+    expect(
+      await sheet.findByText(
+        "Another Instagram post is less than 2 hours away. Pick another time.",
+        {},
+        SLOW,
+      ),
+    ).toBeVisible();
+    expect(sheet.getByLabelText("Time")).toHaveFocus();
+    expect(sheet.getByLabelText("Idea")).toHaveValue("Gyoza");
+    expect(toasts().length).toBe(0);
+  });
+
+  test("fr_d4_without_a_saved_strategy_there_is_no_add_post", async () => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z")]);
+    routes["GET /v1/brands/b1/strategy"] = () =>
+      json(200, { ...STRATEGY, proposed: true, saved_at: null });
+    await mount();
+    const sheet = await sheetOf(MON26);
+    expect(await sheet.findByRole("button", { name: "New idea" }, SLOW)).toBeEnabled();
+    await waitFor(() => expect(count("GET /v1/brands/b1/strategy")).toBeGreaterThan(0), SLOW);
+    await closeSheet();
+    expect(screen.queryByRole("button", { name: "Add post" })).toBeNull();
+  });
+
+  const removeA = async () => {
+    const sheet = await sheetOf(MON26);
+    fireEvent.click(await sheet.findByRole("button", { name: "Remove post" }, SLOW));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Remove this post?" }));
+    fireEvent.click(confirm.getByRole("button", { name: "Remove post" }));
+  };
+
+  test("fr_d4_remove_deletes_the_slot_once", async () => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z"), apiSlot("b", "2026-10-27T18:00:00Z")]);
+    await mount();
+    await removeA();
+    await shown("Post removed", "Nothing goes out on Instagram Mon 26 Oct, 18:00.");
+    expect(count("DELETE /v1/calendar-slots/a")).toBe(1);
+    expect(screen.queryByRole("button", { name: MON26 })).toBeNull();
+    expect(screen.getByRole("button", { name: TUE27 })).toBeInTheDocument();
+    await waitFor(
+      () => expect(screen.getByRole("heading", { level: 2, name: "October 2026" })).toHaveFocus(),
+      SLOW,
+    );
+  });
+
+  test("fr_d4_a_refused_remove_shows_the_post_that_was_written_meanwhile", async () => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z")]);
+    routes["DELETE /v1/calendar-slots/a"] = () => {
+      store = [{ ...store[0], post_id: "post1", post_status: "needs_review" }];
+      return json(409, err("slot_has_post"));
+    };
+    await mount();
+    await removeA();
+    await shown("This post is written or being written", "Change it in Review.", "error");
+    expect(await card(`${MON26}, post written`)).toBeInTheDocument();
+  });
+
+  test("fr_d4_a_new_idea_is_on_the_calendar_once_its_job_ends", async () => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z")]);
+    await mount();
+    const sheet = await askIdea();
+    expect(sheet.getByText("Idea a")).toBeVisible();
+    store = [{ ...store[0], idea: "Prep before the doors open" }];
+    routes["GET /v1/jobs/j1"] = idea("succeeded", "regenerated");
+    await waitFor(
+      () => expect(sheet.getByRole("status")).toHaveTextContent("New idea ready"),
+      SLOW,
+    );
+    expect(sheet.getByText("Prep before the doors open")).toBeVisible();
+    expect(sheet.queryByText("Idea a")).toBeNull();
+  });
+
+  test("fr_d4_a_new_idea_waits_for_a_calendar_read_that_failed", async () => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z")]);
+    await mount();
+    const sheet = await askIdea();
+    const read = routes["GET /v1/brands/b1/calendar"];
+    let failed = 0;
+    routes["GET /v1/brands/b1/calendar"] = (c) =>
+      failed++ < 3 ? json(500, err("internal_error")) : read(c);
+    store = [{ ...store[0], idea: "Prep before the doors open" }];
+    routes["GET /v1/jobs/j1"] = idea("succeeded", "regenerated");
+    await waitFor(
+      () => expect(sheet.getByRole("status")).toHaveTextContent("New idea ready"),
+      SLOW,
+    );
+    expect(failed).toBeGreaterThan(3);
+    expect(sheet.getByText("Prep before the doors open")).toBeVisible();
+  });
+
+  test.each([
+    ["dead", undefined, "This idea stays as it is. Try again, or come back later."],
+    ["succeeded", "skipped", "The post or your strategy changed while we wrote it. Try again."],
+  ])("fr_d4_a_new_idea_whose_job_is_%s_%s_keeps_the_old_one", async (status, outcome, text) => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z")]);
+    await mount();
+    const sheet = await askIdea();
+    routes["GET /v1/jobs/j1"] = idea(status, outcome);
+    const alert = await sheet.findByRole("alert", {}, SLOW);
+    expect(alert).toHaveTextContent("Couldn't write a new idea");
+    expect(alert).toHaveTextContent(text);
+    expect(sheet.getByText("Idea a")).toBeVisible();
+    expect(sheet.queryByText("New idea ready.")).toBeNull();
+  });
+
+  test("fr_d4_a_move_during_a_new_idea_keeps_its_day_and_the_idea_of_its_own_job", async () => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z")]);
+    await mount();
+    await askIdea();
+    await closeSheet();
+    drag(cardOn("2026-10-26", MON26.concat(", writing a new idea")), "2026-10-28");
+    await waitFor(() => expect(held.length).toBe(2), SLOW);
+    // The first job skips, as its slot moved; the move asked for the idea again, in job j2.
+    routes["GET /v1/jobs/j1"] = idea("succeeded", "skipped");
+    routes["GET /v1/jobs/j2"] = idea("succeeded", "regenerated");
+    const polls = count("GET /v1/jobs/j1");
+    await waitFor(() => expect(count("GET /v1/jobs/j1")).toBeGreaterThan(polls), SLOW);
+    store = [{ ...store[0], starts_at: "2026-10-28T18:00:00Z", idea: "Prep before opening" }];
+    held[1].settle(json(200, { slot: { ...store[0], idea: "Idea a" }, job_id: "j2" }));
+    expect(await screen.findByText("New idea ready", {}, SLOW)).toBeVisible();
+    expect(screen.getByText("For Wed 28 Oct, 18:00.")).toBeVisible();
+    expect(screen.queryByText("Couldn't write a new idea")).toBeNull();
+    expect(cardOn("2026-10-28", WED28)).toHaveTextContent("Prep before opening");
+  });
+
+  test("fr_d4_a_viewer_sees_no_add_remove_or_new_idea", async () => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z")], "2026-10-20T12:00:00Z", "viewer");
+    await mount();
+    fireEvent.click(await card(MON26));
+    const sheet = within(await screen.findByRole("dialog"));
+    await waitFor(() => expect(count("GET /v1/me")).toBeGreaterThan(0), SLOW);
+    await waitFor(() => expect(count("GET /v1/brands/b1/strategy")).toBeGreaterThan(0), SLOW);
+    expect(sheet.queryByRole("button", { name: /New idea|Remove post/ })).toBeNull();
+    await closeSheet();
+    expect(screen.queryByRole("button", { name: "Add post" })).toBeNull();
+  });
+
+  test.each([
+    ["needs_review", "This post is written.", "Change its time in Review", "/review"],
+    ["scheduled", "This post is scheduled.", "Open post", "/posts/post1"],
+    ["published", "This post is published.", "Open post", "/posts/post1"],
+    ["skipped", "This post was skipped, so it won't go out.", "Open post", "/posts/post1"],
+    ["failed", "This post couldn't be published.", "Open post", "/posts/post1"],
+  ])("g23_a_slot_whose_post_is_%s_links_to_it", async (post_status, line, link, href) => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z", { post_id: "post1", post_status })]);
+    await mount();
+    fireEvent.click(await card(`${MON26}, post written`));
+    const sheet = within(await screen.findByRole("dialog"));
+    expect(sheet.getByText(line)).toBeVisible();
+    expect(sheet.getByRole("link", { name: link })).toHaveAttribute("href", href);
+    expect(sheet.getAllByRole("link").length).toBe(1);
+  });
+
+  const HOLD =
+    "We're waiting for photos before we write this brand's posts, until Fri 23 Oct, 13:00 at the latest. Use Write posts to write them now.";
+  test.each([
+    ["on", "2026-10-23T12:00:00Z", true, 1],
+    ["over", "2026-10-20T11:00:00Z", true, 0],
+    ["on_without_automatic_writing", "2026-10-23T12:00:00Z", false, 0],
+  ])("g24_while_the_draft_hold_is_%s", async (_, drafts_held_until, auto_write, lines) => {
+    editable([apiSlot("a", "2026-10-26T18:00:00Z")]);
+    routes["GET /v1/brands/b1/calendar"] = () =>
+      json(200, { ...cal("Europe/London", store), drafts_held_until });
+    routes["GET /v1/workspaces/w1"] = () =>
+      json(200, { id: "w1", name: "Ada", ai_images: "fallback_only", auto_write });
+    await mount();
+    await screen.findByRole("switch", { name: "Write posts automatically" }, SLOW);
+    expect(screen.queryAllByText(HOLD).length).toBe(lines);
+    expect(screen.queryAllByText(/waiting for photos/).length).toBe(lines);
   });
 
   test("ac14_a_day_whose_time_has_passed_is_not_a_target_and_a_drop_there_sends_nothing", async () => {
