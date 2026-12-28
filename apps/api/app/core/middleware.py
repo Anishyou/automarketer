@@ -4,8 +4,11 @@ import uuid
 
 import sentry_sdk
 import structlog
+from opentelemetry.trace import Span, SpanKind
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.core import tracing
 
 log = structlog.get_logger()
 
@@ -58,22 +61,45 @@ class RequestContextMiddleware:
         sentry_sdk.set_tag("request_id", request_id)
         status_code = 500  # unless a response starts, an exception escaped to the 500 handler
 
+        current: Span
+
         async def send_with_headers(message: Message) -> None:
             nonlocal status_code
             if message["type"] == "http.response.start":
                 status_code = message["status"]
                 headers = MutableHeaders(scope=message)
                 headers["X-Request-ID"] = request_id
+                headers["X-Trace-Id"] = tracing.trace_id(current)
                 headers.update(SECURITY_HEADERS)
                 if scope["path"] in DOCS_PATHS:
                     headers["Content-Security-Policy"] = DOCS_CSP
             await send(message)
 
         start = time.perf_counter()
-        with structlog.contextvars.bound_contextvars(request_id=request_id):
+        # A new trace each time: a caller's own traceparent is not trusted to choose the id.
+        with (
+            tracing.span(
+                tracing.method(scope["method"]),
+                SpanKind.SERVER,
+                root=True,
+                http__request__method=tracing.method(scope["method"]),
+                request_id=request_id,
+            ) as current,
+            structlog.contextvars.bound_contextvars(
+                request_id=request_id, trace_id=tracing.trace_id(current)
+            ),
+        ):
             try:
                 await self.app(scope, receive, send_with_headers)
             finally:
+                # The route's template, never the path: it can hold a token.
+                route = getattr(scope.get("route"), "path", None)
+                if route is not None:
+                    current.update_name(f"{tracing.method(scope['method'])} {route}")
+                    current.set_attribute("http.route", route)
+                current.set_attribute("http.response.status_code", status_code)
+                if status_code >= 500:
+                    tracing.fail(current, str(status_code))
                 log.info(
                     "request_finished",
                     method=scope["method"],

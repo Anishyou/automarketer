@@ -32,7 +32,7 @@ Agents pass `PORT` explicitly. Use `PROVIDERS=fake` (default in `.env.example`) 
 LLM/image/social calls happen locally. A bad env stops the API (and worker) at startup with
 `Invalid configuration:` and one line per offending variable; under `make dev-api` the reloader
 then idles, so fix the env and restart.
-`SENTRY_DSN` unset (or empty) means Sentry is off. `METRICS_TOKEN` unset means `GET /metrics`
+`SENTRY_DSN` unset (or empty) means Sentry is off. `OTEL_EXPORTER_OTLP_ENDPOINT` unset means no traces are recorded. `METRICS_TOKEN` unset means `GET /metrics`
 answers 404; when set (at least 32 characters) a scraper sends `Authorization: Bearer <token>`.
 Storage env: `STORAGE_BACKEND` (`local` default, or `s3`), `STORAGE_LOCAL_ROOT` (default under the
 temp dir), `STORAGE_SIGNING_KEY` (local signed URLs, at least 32 chars; random per process when unset),
@@ -237,6 +237,10 @@ make build       # docker build api + next build
 - `apps/api/app/core/logging.py` — structlog JSON logging (`configure_logging`)
 - `apps/api/app/core/sentry.py` — `init_sentry` (api and worker) and `scrub_event` (request reduced to
   its method, user to its id, emails and URL credentials masked; `AppError` is never reported)
+- `apps/api/app/core/tracing.py` — traces (NFR-O2): `span(name, kind, *, root, parent, **attributes)` is the only way to
+  make a span (no auto-instrumentation: it would record URLs and tokens; never pass a URL, a prompt or an email);
+  `X-Trace-Id` and the logs' `trace_id` from `RequestContextMiddleware`; `Job.trace_parent`, written by
+  `JobQueue.enqueue`, puts a job in the trace of the request or job that queued it
 - `apps/api/app/api/metrics.py` — `GET /metrics` behind `METRICS_TOKEN` (bearer): `http_request_duration_seconds`,
   `automarketer_jobs{type,status}`, `automarketer_queue_depth{type}`, `automarketer_queue_oldest_age_seconds`;
   one registry per app in `app/core/metrics.py`

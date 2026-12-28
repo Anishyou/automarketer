@@ -117,6 +117,7 @@ its creator isn't a member. A leaked key stops the moment it is revoked.
 | `TEXT_FALLBACK_MODEL` | none | with `TEXT_FALLBACK_PROVIDER` | fallback text model; must be priced |
 | `IMAGE_MODEL` | `gpt-image-2.6-flare` | no | image model; must be in `IMAGE_PRICES` |
 | `SENTRY_DSN` | unset (off) | no | Sentry for api and worker |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (nothing recorded) | no | where the api and worker send traces over HTTP, to `/v1/traces` under it |
 | `METRICS_TOKEN` | unset (`/metrics` is 404) | no | bearer token for `GET /metrics`, at least 32 characters |
 | `PUBLIC_WEB_URL` | `http://localhost:5111` | no | the web origin that emailed links point to |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:5110` | no | web build: the API origin the browser calls; `next build` inlines it, so a change needs a rebuild |
@@ -260,6 +261,16 @@ never keeps the day's run from completing. With
 
 Not purged yet: `usage_records`, `review_events`, `publish_attempts`, `photo_requests` and
 `approval_links`.
+
+## Traces
+
+Every API response has an `X-Trace-Id`, and the log lines of the request, of the jobs it queued and of the calls they
+made carry the same `trace_id`. With `OTEL_EXPORTER_OTLP_ENDPOINT` set (such as `http://collector:4318`) the api and the
+worker also send spans: the request by its route, `job {type}`, and each outbound HTTP and provider call. Spans never
+hold a URL, a token or an error's text. The other standard OpenTelemetry variables, such as
+`OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_TRACES_SAMPLER`, must be in the process environment, not only in `.env`.
+Set the endpoint for the api and the worker together: a job queued by a process that records nothing isn't recorded either.
+While the collector is down nothing else waits for it, except that a stop takes up to 5 seconds longer.
 
 ## Backups and restore
 
