@@ -210,7 +210,7 @@ export function VideoEditor({
                   >
                     <button
                       type="button"
-                      aria-label={`Show scene ${i + 1}`}
+                      aria-label={`Show scene ${i + 1}${src === null ? ", its photo is gone" : ""}`}
                       onClick={() => setCurrent(i)}
                       className="h-16 w-11 shrink-0 overflow-hidden rounded-md bg-muted text-caption text-muted-foreground"
                     >

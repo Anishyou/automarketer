@@ -17,7 +17,9 @@ FORBIDDEN = "You don't have permission to do that."
 
 # Every operation outside PUBLIC and SESSION_ONLY, read from the schema at collection time.
 SCOPED = sorted(set(operations(make_app())) - PUBLIC - SESSION_ONLY)
-WRITES = [op for op in SCOPED if op[0] in MUTATING]
+# Drawing a frame is a POST only for its body; a viewer may (test_video_script).
+READING = {("POST", "/v1/posts/{post_id}/video/preview")}
+WRITES = [op for op in SCOPED if op[0] in MUTATING and op not in READING]
 # An empty list would make parametrize skip silently; a sentinel makes the test fail instead.
 SCOPED_P = SCOPED or [("NONE", "NONE")]
 WRITES_P = WRITES or [("NONE", "NONE")]

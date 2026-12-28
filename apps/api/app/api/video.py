@@ -7,9 +7,12 @@ from typing import Annotated, Self
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from app.api.deps import Db
+from app.api.deps import Db, authorize
 from app.api.posts import Access, PostOut, access, post_outs
 from app.api.validation import CONTROL, refuse
+from app.core.permissions import Permission
+from app.domain.accounts import Membership
+from app.domain.posts import Post
 from app.domain.strategy import Platform
 from app.domain.video import VideoScene, VideoScript
 from app.providers.video.templates import Template, templates
@@ -17,6 +20,9 @@ from app.services import review, video_render, video_script
 from app.services.video_script import CAPTION_MAX, MAX_SCENES, MIN_SCENES, VOICE_MAX
 
 router = APIRouter(prefix="/v1/posts", dependencies=[Depends(access)])
+# A POST only for its body: it changes nothing, so a viewer may draw a frame.
+view = authorize(read=Permission.view, write=Permission.view, resource=Post)
+preview_router = APIRouter(prefix="/v1/posts", dependencies=[Depends(view)])
 
 
 def _known(value: str) -> str:
@@ -102,19 +108,23 @@ async def render_video(post_id: uuid.UUID, body: VideoIn, access: Access, db: Db
     return (await post_outs(db, [post]))[0]
 
 
-@router.post(
+@preview_router.post(
     "/{post_id}/video/preview",
     response_class=Response,
     responses={200: {"content": {"image/png": {}}}},
 )
 async def preview_frame(
-    post_id: uuid.UUID, body: PreviewIn, access: Access, db: Db, request: Request
+    post_id: uuid.UUID,
+    body: PreviewIn,
+    member: Annotated[Membership, Depends(view)],
+    db: Db,
+    request: Request,
 ) -> Response:
     """FR-F7: one scene as the video will show it, as a PNG. Nothing is stored."""
     frame = await video_render.preview(
         db,
         request.app.state.storage,
-        access.workspace_id,
+        member.workspace_id,
         post_id,
         body.template,
         VideoScene(**body.scene.model_dump()),

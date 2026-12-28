@@ -313,7 +313,7 @@ make build       # docker build api + next build
   `RENDER_PROVIDER`/`RENDER_MODEL` in `provider`/`model`, `prompt_used` holding the script as JSON; read with
   `assets.is_rendered`/`scene_ids`), runs `check_variant` (no image bytes for a rendered video) and attaches it,
   moving the post to `needs_review` without an event. Fallback codes (outcome `fallback`, the interim photo stays):
-  `too_few_photos`, `moderation_unavailable`, `quota_exceeded`, `request_limit` (the gate hit the requests cap),
+  `too_few_photos`, `photo_unusable` (a reviewer's scene), `moderation_unavailable`, `quota_exceeded`, `request_limit` (the gate hit the requests cap),
   `cancelled` (also a cancel during an error), `photo_deleted`, `render_failed`, `output_invalid`, logged as
   `video_render_fallback`. `assets.soft_delete` of a photo also deletes the rendered videos made from it. MEDIA_RULES `video_max_bytes` (Instagram 300 MiB, Facebook 1024 MiB, GBP None, so
   exported) lets an MP4 through the aggregator; the digest shows a video as a note, never an `<img>`, and so
@@ -328,7 +328,7 @@ make build       # docker build api + next build
   photo (always `SCENES` (5), photos repeat in order; a provider error gives a video without text, `quota_exceeded` is
   raised); a new video takes the template of the brand's newest one. The text on the photos goes through the gate in
   `check_variant` and into the approval email (`links.video_note`). Router `app/api/video.py`: `GET /v1/posts/{post_id}/video`
-  (409 `not_a_video`), `POST …/video/preview` (a PNG, nothing stored) and `POST …/video` (`{base_version, template, scenes}`,
+  (409 `not_a_video`), `POST …/video/preview` (a PNG, nothing stored; a viewer may call it) and `POST …/video` (`{base_version, template, scenes}`,
   3 to 8 scenes of real photos): `review.rerender` adds an `edit` event with a `video` diff and queues the render with
   `script` in its payload; until it works, and for good when it fails, the post keeps the earlier video (`EARLIER_FOR`)
 - `apps/api/app/services/overlay.py` — overlay/branding step (FR-E4): `compose`/`render` (CPU-bound, run in a

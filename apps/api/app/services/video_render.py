@@ -40,9 +40,10 @@ from app.services import (
     video_script,
     webhooks,
 )
+from app.services.compliance import gate
 from app.services.compliance.gate import ReviewFlag
-from app.services.post_generation import MIN_SCENES, RENDER_ATTEMPTS
-from app.workers.queue import JobCancelled, JobContext
+from app.services.post_generation import CHECK_ATTEMPTS, MIN_SCENES, RENDER_ATTEMPTS
+from app.workers.queue import JobCancelled, JobContext, JobQueue
 
 log = structlog.get_logger()
 
@@ -69,6 +70,9 @@ FALLBACKS = {
         "Planned as a video, but today's request limit is reached, so it is one photo."
     ),
     "photo_deleted": "Planned as a video, but one of its photos was deleted, so it is one photo.",
+    "photo_unusable": (
+        "Planned as a video, but one of its photos couldn't be used, so it is one photo."
+    ),
     "cancelled": "Planned as a video, but the video was cancelled, so it is one photo.",
     "render_failed": FAILED,
     "output_invalid": FAILED,
@@ -79,8 +83,11 @@ EARLIER_FOR = {
     "quota_exceeded": "Today's video limit is reached, so this is the earlier video.",
     "request_limit": "Today's request limit is reached, so this is the earlier video.",
     "photo_deleted": "One of the photos was deleted, so this is the earlier video.",
+    "photo_unusable": "One of the photos couldn't be used, so this is the earlier video.",
     "cancelled": "The new video was cancelled, so this is the earlier one.",
 }
+# The one before went with a photo someone deleted meanwhile.
+GONE = "The video was deleted with one of its photos. Pick a photo for this post."
 SKIPPED = {"outcome": "skipped"}
 
 
@@ -230,7 +237,7 @@ async def preview(
     found = await _photos(db, workspace_id, post.brand_id, script)
     current = await brand_profile.get(db, workspace_id, post.brand_id)
     font = await _font(db, storage, workspace_id, post.brand_id)
-    photo = await _bytes(storage, found[0]) if found else None
+    photo = await _bytes(storage, found[0]) if found and not _too_big(found[0]) else None
     if photo is None:
         raise AppError("asset_not_usable", 422, "This photo can't be used.")
     spec = SlideshowSpec(
@@ -266,10 +273,24 @@ async def _fall_back(db: AsyncSession, post: Post, code: str) -> None:
     """The post waits for review on its interim photo, or on the video it had."""
     if (variant := _variant(post)) is not None:
         shown = await db.get(Asset, variant.asset_id) if variant.asset_id is not None else None
-        kept = shown is not None and assets.is_rendered(shown)
-        variant.visual_reason = EARLIER_FOR.get(code, EARLIER) if kept else FALLBACKS[code]
+        if shown is None or not assets.is_rendered(shown):
+            variant.visual_reason = FALLBACKS[code]
+        elif shown.deleted_at is not None:
+            variant.visual_reason = GONE
+        else:
+            variant.visual_reason = EARLIER_FOR.get(code, EARLIER)
     post.status = "needs_review"
     post.pending_job_id = None
+    if variant is not None and any(f["code"] == gate.RECHECK_PENDING for f in variant.review_flags):
+        # An edit's check gave way to this render, so the kept version still needs one.
+        check = await JobQueue.enqueue(
+            db,
+            workspace_id=post.workspace_id,
+            type="review_check",
+            payload={"post_id": str(post.id), "version": post.version},
+            max_attempts=CHECK_ATTEMPTS,
+        )
+        post.pending_job_id = check.id
     await webhooks.enqueue(db, post.id, "post.needs_review")
 
 
@@ -328,14 +349,15 @@ async def _make(
     for photo in candidates:
         if script is None and len(photos) == MAX_PHOTOS:
             break
-        too_big = (photo.width or 0) * (photo.height or 0) > ffmpeg.MAX_PIXELS
-        if too_big or photo.size_bytes > ffmpeg.MAX_INPUT_BYTES:
+        if _too_big(photo):
             continue
         data = await _bytes(storage, photo)
         if data is not None and await _usable(registry, ctx, data):
             photos[photo.id] = (photo, data)
     if script is not None:
-        scenes = [s for s in script.scenes if s.asset_id in photos]
+        scenes = script.scenes
+        if any(s.asset_id not in photos for s in scenes):  # never fewer than they asked for
+            raise Fallback("photo_unusable", None)
     else:
         scenes = [VideoScene(asset_id=i) for i in photos]
     if len(scenes) < MIN_SCENES:
@@ -485,6 +507,11 @@ def _live(workspace_id: uuid.UUID, brand_id: uuid.UUID) -> tuple[ColumnElement[b
         Asset.parent_id.is_(None),
         Asset.deleted_at.is_(None),
     )
+
+
+def _too_big(photo: Asset) -> bool:
+    pixels = (photo.width or 0) * (photo.height or 0)
+    return pixels > ffmpeg.MAX_PIXELS or photo.size_bytes > ffmpeg.MAX_INPUT_BYTES
 
 
 async def _photos(

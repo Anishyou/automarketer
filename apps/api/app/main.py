@@ -130,6 +130,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(review.router)
     app.include_router(review.workspace_router)
     app.include_router(video.router)
+    app.include_router(video.preview_router)
     app.include_router(publishing.router)
     app.include_router(photo_requests.brand_router)
     app.include_router(photo_requests.router)

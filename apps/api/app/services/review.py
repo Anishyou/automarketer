@@ -55,7 +55,7 @@ RECOVER_DELAY = timedelta(minutes=10)  # a short provider outage has passed by t
 # A check retries infrastructure errors (a moderation outage becomes a moderation_failed flag,
 # which retry clears); a regeneration's provider failures are not retryable.
 ATTEMPTS = {
-    "review_check": 3,
+    "review_check": post_generation.CHECK_ATTEMPTS,
     "post_regeneration": 1,
     "video_render": post_generation.RENDER_ATTEMPTS,
 }

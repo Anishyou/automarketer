@@ -119,6 +119,7 @@ OWNER_PHOTO_ARRIVED = (
 )
 MIN_SCENES = 3  # a video slot needs this many real photos
 MIN_SLIDES, MAX_SLIDES = 3, 5  # FR-E2: what a carousel slot gets; a reviewer may go down to one
+CHECK_ATTEMPTS = 3  # of a review_check
 RENDER_ATTEMPTS = 3
 NO_VISUAL_MESSAGE = (
     "This post has no image. Add a photo from the asset library, or ask the owner for photos."

@@ -192,6 +192,50 @@ class TestAgain:
         assert (await post_of(env, post))["status"] == "needs_review"
         assert (await script(env, post))["template"] == "clean"
 
+    async def test_fr_f7_a_failed_render_still_checks_an_edit_made_before_it(
+        self, env: Env, vr: VRig
+    ) -> None:
+        async def broken(spec: SlideshowSpec, control: Any) -> None:
+            raise ProviderError("ffmpeg_failed", retryable=False)
+
+        post, _ = await made(env, vr)
+        assert (await edit(env, post, ig(text="Other words."))).is_success  # its check waits
+        assert (await again(env, post, version=2)).status_code == 202
+        vr.video.hook = broken
+        assert (await render(env, vr))["result"]["code"] == "render_failed"
+        assert code(await approve(env, post, 3)) == (409, "post_blocked")
+        waits = (await post_of(env, post))["pending_job_id"]
+        (job,) = await rows(env.c.engine, "SELECT * FROM jobs WHERE id = :i", i=waits)
+        assert (job["type"], job["status"]) == ("review_check", "queued")
+        assert job["payload"] == {"post_id": str(post), "version": 3}
+
+    async def test_fr_f7_a_photo_deleted_meanwhile_never_shortens_the_video(
+        self, env: Env, vr: VRig
+    ) -> None:
+        post, ps = await made(env, vr)
+        now = await script(env, post)
+        spare = {"asset_id": str(ps[0][0]), "caption": "Spare."}  # not in the earlier video
+        scenes = [{k: s[k] for k in ("asset_id", "caption")} for s in now["scenes"]] + [spare]
+        assert (await again(env, post, scenes=scenes)).status_code == 202
+        await sql(env.c.engine, "UPDATE assets SET deleted_at = now() WHERE id = :i", i=ps[0][0])
+        assert (await render(env, vr))["result"]["code"] == "photo_unusable"
+        v = await variant_of(env, post)
+        assert v["visual_reason"] == (
+            "One of the photos couldn't be used, so this is the earlier video."
+        )
+
+    async def test_fr_a3_a_viewer_sees_the_video_and_cannot_change_it(
+        self, env: Env, vr: VRig
+    ) -> None:
+        post, ps = await made(env, vr)
+        env.client._transport.app.state.storage = vr.storage  # type: ignore[attr-defined]
+        env.token = await env.c.sign_in("viewer")
+        await script(env, post)
+        body = {"template": "bold", "scene": {"asset_id": str(ps[0][0]), "caption": "Hello."}}
+        r = await call(env, "POST", f"/v1/posts/{post}/video/preview", body)
+        assert r.status_code == 200, r.text
+        assert code(await again(env, post)) == (403, "forbidden")
+
     async def test_fr_f8_try_again_renders_the_same_script(self, env: Env, vr: VRig) -> None:
         post, _ = await made(env, vr)
         await again(env, post, template="story")
