@@ -92,7 +92,7 @@ test.describe("FR-M3 ac4 layout at both widths", () => {
     await page.goto("/prototype/onboarding");
     const rail = page.getByRole("navigation", { name: "Setup steps" });
     await expect(rail).toBeVisible();
-    await expect(rail.locator("li")).toHaveCount(6);
+    await expect(rail.locator("li")).toHaveCount(7);
     await expect(rail.locator('[aria-current="step"]')).toContainText("Website");
     await page.setViewportSize(PHONE);
     await page.goto("/prototype/onboarding");
