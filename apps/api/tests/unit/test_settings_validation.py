@@ -44,6 +44,7 @@ ENV_VARS = (
     "AGGREGATOR_DOMAIN",
     "AGGREGATOR_PRIVATE_KEY",
     "CAP_POSTS_PER_DAY",
+    "CAP_BUDGET_USD_PER_MONTH",
     "CAP_RENDERS_PER_DAY",
     "CAP_REQUESTS_PER_DAY",
 )
@@ -613,6 +614,18 @@ class TestFR_L3:
         lines = str(exc.value).splitlines()
         assert lines[0] == "Invalid configuration:"
         assert [line for line in lines[1:] if line.strip().startswith(name)], str(exc.value)
+
+    def test_fr_l3_the_monthly_budget_cap_is_50_by_default(self) -> None:
+        s: Any = get_settings()
+        assert s.cap_budget_usd_per_month == 50
+
+    @pytest.mark.parametrize("value", ["0", "0.99", "100001", "5.001", "lots"])
+    def test_fr_l3_the_monthly_budget_cap_is_checked(
+        self, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        monkeypatch.setenv("CAP_BUDGET_USD_PER_MONTH", value)
+        with pytest.raises(config_error(), match="CAP_BUDGET_USD_PER_MONTH"):
+            get_settings()
 
     @pytest.mark.parametrize("name", list(CAPS))
     @pytest.mark.parametrize("value", [1, 100000])

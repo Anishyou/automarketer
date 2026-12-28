@@ -29,6 +29,7 @@ import {
   allRemoved,
   getAttempts,
   getClicks,
+  getCost,
   getMetrics,
   getPost,
   hasLiveVariant,
@@ -209,6 +210,12 @@ function Loaded({
     enabled: live,
     retry: retryUnlessFinal,
     queryFn: () => getClicks(post.id),
+  });
+  // What the post cost so far (FR-L6); a rewrite adds to it. Left out when it can't be read.
+  const cost = useQuery({
+    queryKey: ["post", post.id, "cost", post.version],
+    retry: retryUnlessFinal,
+    queryFn: () => getCost(post.id),
   });
   // The original of each photo (a video's MP4 and its poster), signed once per visit; a deleted
   // asset answers 404.
@@ -421,6 +428,7 @@ function Loaded({
         publish={publish}
         onReloadAttempts={attempts.isError ? () => reload([attempts]) : undefined}
         results={results}
+        cost={cost.data}
         onRetry={
           post.variants.length > 0
             ? () => {

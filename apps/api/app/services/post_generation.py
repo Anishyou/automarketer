@@ -36,7 +36,7 @@ from app.domain.jobs import Job, JobStatus
 from app.domain.posts import Post, PostVariant
 from app.domain.strategy import Platform, StrategyFields
 from app.providers.image.base import PromptSpec
-from app.providers.registry import ProviderRegistry
+from app.providers.registry import ProviderRegistry, serving
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
 from app.services import (
@@ -692,8 +692,12 @@ async def draft(
     """The slot's variant: the copy from one LLM call, the visual and its overlay composite
     (FR-E4; not for a video draft), then the gate. `feedback` and
     `avoid_assets` come from a reviewer's reject (FR-G3). A video slot with MIN_SCENES real photos
-    gets the first as its interim photo and `as_video`. Charged to the daily posts cap first."""
-    await quotas.charge(engine, workspace_id, "posts", get_settings().cap_posts_per_day)
+    gets the first as its interim photo and `as_video`. The budget is checked,
+    then the daily posts cap charged, before anything else."""
+    settings = get_settings()
+    # First, so a post the budget refuses isn't counted as written.
+    await quotas.check_budget(engine, workspace_id, settings.cap_budget_usd_per_month)
+    await quotas.charge(engine, workspace_id, "posts", settings.cap_posts_per_day)
     brand_id = slot.brand_id
     platform = cast(Platform, slot.platform)
     async with AsyncSession(engine) as db:
@@ -842,17 +846,18 @@ async def generate(
             return {"outcome": "skipped"}
         if existing := await _post_on(db, slot_id, job_id):
             return existing  # an earlier run, or another job, wrote it (NFR-R1)
-    values = await draft(
-        engine,
-        registry,
-        storage,
-        http,
-        workspace_id=workspace_id,
-        slot=slot,
-        job_id=job_id,
-        ctx=ctx,
-        publishers=publishers,
-    )
+    with serving(slot_id):
+        values = await draft(
+            engine,
+            registry,
+            storage,
+            http,
+            workspace_id=workspace_id,
+            slot=slot,
+            job_id=job_id,
+            ctx=ctx,
+            publishers=publishers,
+        )
 
     try:
         async with AsyncSession(engine) as db:

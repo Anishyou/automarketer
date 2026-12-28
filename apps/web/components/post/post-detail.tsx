@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DisabledReason } from "@/components/ui/tooltip";
+import { usd } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 const box = "rounded-xl bg-card p-3";
@@ -122,6 +123,7 @@ export function PostDetail({
   onRemove,
   removing = null,
   rewrite,
+  cost,
 }: {
   basePath: string;
   brand: HeaderBrand & { timezone: string };
@@ -133,6 +135,7 @@ export function PostDetail({
   actions?: React.ReactNode;
   onRetry?: () => void;
   retrying?: boolean;
+  cost?: number; // US dollars (FR-L6); left out until it is known
   canPublish?: boolean;
   noLink?: (platforms: Platform[]) => string;
   onRemove?: (platform: Platform) => void; // left out: no Remove buttons
@@ -404,6 +407,12 @@ export function PostDetail({
                       </a>
                     ))}
                   </dd>
+                </div>
+              )}
+              {cost !== undefined && (
+                <div className={box}>
+                  <dt className="text-caption text-muted-foreground">Cost to make</dt>
+                  <dd className="font-semibold">{usd(cost)}</dd>
                 </div>
               )}
             </dl>

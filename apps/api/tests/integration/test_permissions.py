@@ -174,6 +174,7 @@ class TestFR_A3:
             "name": "Nori Kitchen",
             "ai_images": "fallback_only",
             "auto_write": True,
+            "monthly_budget_usd": None,
         }
         renamed = await auth_client.patch(
             url, json={"name": "  Night Owl Group  "}, headers=headers
@@ -184,6 +185,7 @@ class TestFR_A3:
             "name": "Night Owl Group",
             "ai_images": "fallback_only",
             "auto_write": True,
+            "monthly_budget_usd": None,
         }
         assert await name_of(db_session, workspace.id) == "Night Owl Group"
 
@@ -200,7 +202,7 @@ class TestFR_A3:
         url = WS.format(workspace.id)
         got = await auth_client.get(url, headers=headers)
         assert got.status_code == 200
-        assert set(got.json()) == {"id", "name", "ai_images", "auto_write"}
+        assert set(got.json()) == {"id", "name", "ai_images", "auto_write", "monthly_budget_usd"}
         denied = await auth_client.patch(url, json={"name": "Hijacked"}, headers=headers)
         assert denied.status_code == 403
         assert err(denied)["code"] == "forbidden"
@@ -320,6 +322,7 @@ class TestFR_N2:
             "name": "Nori Kitchen",
             "ai_images": "never",
             "auto_write": True,
+            "monthly_budget_usd": None,
         }
         assert (await auth_client.get(url, headers=headers)).json()["ai_images"] == "never"
         assert await name_of(db_session, workspace.id) == "Nori Kitchen"
@@ -329,6 +332,7 @@ class TestFR_N2:
             "name": "Renamed",
             "ai_images": "never",
             "auto_write": True,
+            "monthly_budget_usd": None,
         }
 
     async def test_fr_n2_17_editor_cannot_change_it(
@@ -371,6 +375,7 @@ class TestFR_E1_AutoWrite:
             "name": "Nori Kitchen",
             "ai_images": "fallback_only",
             "auto_write": True,
+            "monthly_budget_usd": None,
         }
 
     @pytest.mark.parametrize("role", ["owner", "admin"])

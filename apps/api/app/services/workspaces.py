@@ -1,7 +1,8 @@
-"""Workspace lookup, membership and settings: name (FR-A3), AI images (FR-N2) and automatic post
-writing (FR-E1)."""
+"""Workspace lookup, membership and settings: name (FR-A3), AI images (FR-N2), automatic post
+writing (FR-E1) and the monthly budget (FR-L3)."""
 
 import uuid
+from decimal import Decimal
 
 from sqlalchemy import select, text
 from sqlalchemy import update as sql_update
@@ -37,8 +38,10 @@ async def update(
     name: str | None,
     ai_images: AiImages | None,
     auto_write: bool | None,
+    budget: tuple[Decimal | None] | None,
 ) -> Workspace:
-    """Sets the fields that are not None. Turning auto_write off also cancels the tick's queued
+    """Sets the fields that are not None; `budget` holds the new one, None for the instance's
+    cap. Turning auto_write off also cancels the tick's queued
     jobs (keyed `post_generation:`, the key cleared); running jobs and Write posts jobs (no key)
     are kept."""
     if auto_write is False:
@@ -65,5 +68,7 @@ async def update(
         workspace.ai_images = ai_images
     if auto_write is not None:
         workspace.auto_write = auto_write
+    if budget is not None:
+        workspace.monthly_budget_usd = budget[0]
     await db.commit()
     return workspace

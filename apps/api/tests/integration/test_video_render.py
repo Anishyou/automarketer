@@ -540,6 +540,21 @@ class TestFR_E2:
         assert used and used.isdisjoint(old_bytes)
         assert (await post_of(env, post))["status"] == "needs_review"
 
+    async def test_fr_l6_the_renders_check_counts_towards_the_post(
+        self, env: Env, vr: VRig
+    ) -> None:
+        await ready(env)
+        await photos(env, vr, 4)
+        post = await write(env, vr)
+        await sql(env.c.engine, "DELETE FROM usage_records")
+        await render(env, vr)
+        slots = await rows(
+            env.c.engine,
+            "SELECT u.slot_id = p.slot_id AS same FROM usage_records u, posts p WHERE p.id = :i",
+            i=post,
+        )
+        assert [r["same"] for r in slots] == [True]
+
     async def test_fr_e2_17_a_flagged_scene_photo_is_left_out(self, env: Env, vr: VRig) -> None:
         await ready(env)
         ps = await photos(env, vr, 6)

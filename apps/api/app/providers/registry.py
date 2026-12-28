@@ -4,7 +4,9 @@ records usage, fails over (text, FR-L2), limits concurrent image calls per works
 
 import asyncio
 import time
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import NamedTuple, Protocol, TypeVar
@@ -14,12 +16,13 @@ import openai
 import structlog
 from opentelemetry.trace import SpanKind
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from app.core import tracing
 from app.core.errors import AppError
-from app.core.settings import CAP_REQUESTS_DEFAULT, Settings
+from app.core.settings import CAP_BUDGET_DEFAULT, CAP_REQUESTS_DEFAULT, Settings
+from app.domain.calendar import CalendarSlot
 from app.domain.usage import UsageRecord
 from app.providers.image.base import GeneratedImage, ImageProvider, PromptSpec, build_prompt
 from app.providers.image.fake import FakeImageProvider
@@ -38,6 +41,20 @@ log = structlog.get_logger()
 T = TypeVar("T", bound=BaseModel)
 
 SLOT_POLL_SECONDS = 0.25
+
+
+# The calendar slot whose post the calls serve (FR-L6), set by `serving`.
+_serving: ContextVar[UUID | None] = ContextVar("serving_slot", default=None)
+
+
+@contextmanager
+def serving(slot_id: UUID) -> Iterator[None]:
+    """The calls made inside count towards the cost of this slot's post."""
+    token = _serving.set(slot_id)
+    try:
+        yield
+    finally:
+        _serving.reset(token)
 
 
 class _Usage(Protocol):
@@ -77,6 +94,7 @@ class ProviderRegistry:
         image_provider_limit: int = 4,
         moderation: ModerationProvider | None = None,
         requests_per_day: int = CAP_REQUESTS_DEFAULT,
+        budget_usd_per_month: Decimal = CAP_BUDGET_DEFAULT,
     ) -> None:
         self.engine = engine
         self.text_providers = text_providers
@@ -88,6 +106,7 @@ class ProviderRegistry:
         self.image_provider_limit = image_provider_limit
         self.moderation = moderation
         self.requests_per_day = requests_per_day
+        self.budget_usd_per_month = budget_usd_per_month
 
     async def structured(
         self,
@@ -186,7 +205,7 @@ class ProviderRegistry:
         prompt: str,
     ) -> TextCompletion:
         # Charged before the coroutine exists, so a refused request never reaches the provider.
-        await quotas.charge(self.engine, workspace_id, "requests", self.requests_per_day)
+        await self._admit(workspace_id)
         request = self.text_providers[route.provider].complete_json(
             model=route.model, system=system, prompt=prompt, output=output
         )
@@ -226,7 +245,7 @@ class ProviderRegistry:
                 await _take_slot(
                     conn, f"image:provider:{route.provider}", self.image_provider_limit
                 )
-                await quotas.charge(self.engine, workspace_id, "requests", self.requests_per_day)
+                await self._admit(workspace_id)
                 request = provider.generate(
                     model=route.model, prompt=prompt, aspect=spec.aspect, n=spec.n, seed=spec.seed
                 )
@@ -260,6 +279,11 @@ class ProviderRegistry:
         )
         return result
 
+    async def _admit(self, workspace_id: UUID) -> None:
+        """Refuses a paid call over the monthly budget or the daily requests cap (FR-L3)."""
+        await quotas.check_budget(self.engine, workspace_id, self.budget_usd_per_month)
+        await quotas.charge(self.engine, workspace_id, "requests", self.requests_per_day)
+
     async def _call(
         self,
         route: Route,
@@ -291,10 +315,15 @@ class ProviderRegistry:
             else cost_usd(route.provider, route.model, input_tokens, output_tokens, prices=prices)
         )
         async with AsyncSession(self.engine) as session:
+            # NULL when the slot is gone by now: the calendar can be planned again meanwhile.
+            slot_id = await session.scalar(
+                select(CalendarSlot.id).where(CalendarSlot.id == _serving.get())
+            )
             session.add(
                 UsageRecord(
                     workspace_id=workspace_id,
                     job_id=job_id,
+                    slot_id=slot_id,
                     provider=route.provider,
                     model=route.model,
                     input_tokens=input_tokens,
@@ -356,6 +385,7 @@ def build_registry(settings: Settings, engine: AsyncEngine) -> ProviderRegistry:
             image_route=Route("fake", "fake"),
             moderation=FakeModerationProvider(),
             requests_per_day=settings.cap_requests_per_day,
+            budget_usd_per_month=settings.cap_budget_usd_per_month,
         )
     key = settings.openai_api_key
     client = openai.AsyncOpenAI(
@@ -373,4 +403,5 @@ def build_registry(settings: Settings, engine: AsyncEngine) -> ProviderRegistry:
         image_route=Route("openai", settings.image_model),
         moderation=OpenAIModerationProvider(client),
         requests_per_day=settings.cap_requests_per_day,
+        budget_usd_per_month=settings.cap_budget_usd_per_month,
     )

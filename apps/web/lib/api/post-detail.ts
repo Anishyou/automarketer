@@ -59,6 +59,12 @@ export async function getClicks(postId: string) {
   return data;
 }
 
+export async function getCost(postId: string) {
+  const { data, error, response } = await api.GET("/v1/posts/{post_id}/cost", path(postId));
+  if (!data) throw new ApiError(response.status, error);
+  return data.cost_usd;
+}
+
 // An API call's answer: the value, or the error's code, message and details.
 export async function answer<T>(
   call: Promise<{ data?: T; error?: unknown; response: Response }>,

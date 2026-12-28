@@ -4,6 +4,7 @@ live, MetricSnapshot rows, the per-post metrics and the minimal brand overview."
 import uuid
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, cast, get_args
 
 import structlog
@@ -17,6 +18,7 @@ from app.domain.analytics import Horizon, MetricSnapshot
 from app.domain.posts import Post, PostVariant
 from app.domain.publishing import PublishAttempt
 from app.domain.strategy import Platform
+from app.domain.usage import UsageRecord
 from app.providers.publishers.base import Publisher, PublishError
 from app.services import links, social_accounts
 from app.services.strategy import calendar
@@ -256,6 +258,22 @@ def _total(values: Iterable[int | None]) -> int | None:
     return sum(kept) if kept else None
 
 
+async def post_cost(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -> Decimal:
+    """FR-L6: every provider call made for the post: writing, checking and rewriting it."""
+    total: Decimal = (
+        await db.execute(
+            select(func.coalesce(func.sum(UsageRecord.cost_usd), 0))
+            .join(Post, Post.slot_id == UsageRecord.slot_id)
+            .where(
+                Post.id == post_id,
+                Post.workspace_id == workspace_id,
+                UsageRecord.workspace_id == workspace_id,
+            )
+        )
+    ).scalar_one()
+    return total
+
+
 async def overview(
     db: AsyncSession,
     workspace_id: uuid.UUID,
@@ -298,6 +316,12 @@ async def overview(
     rated = [
         (e, s.reach) for s in lasts if (e := engagements(s)) is not None and (s.reach or 0) > 0
     ]
+    cost = await db.scalar(
+        select(func.coalesce(func.sum(UsageRecord.cost_usd), 0)).where(
+            UsageRecord.workspace_id == workspace_id,
+            UsageRecord.slot_id.in_(select(Post.slot_id).where(Post.id.in_({p for p, _ in live}))),
+        )
+    )
     return {
         "brand_id": clicks["brand_id"],
         "timezone": clicks["timezone"],
@@ -311,4 +335,5 @@ async def overview(
             round(sum(e for e, _ in rated) / sum(r or 0 for _, r in rated), 4) if rated else None
         ),
         "link_clicks": clicks["total"],
+        "cost_usd": cost,
     }

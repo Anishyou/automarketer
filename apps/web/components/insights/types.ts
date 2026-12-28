@@ -96,7 +96,7 @@ export type Change = { dir: "up" | "down" | "same" | "none"; text: string };
 export type KpiTile = {
   label: string;
   value: number | null;
-  format: "count" | "percent";
+  format: "count" | "percent" | "money";
   change: Change | null; // null: no change line
 };
 

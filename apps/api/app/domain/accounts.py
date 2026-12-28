@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Literal, get_args
 
@@ -10,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -55,6 +57,8 @@ class Workspace(Base):
     ai_images: Mapped[str] = mapped_column(String(16), server_default=text("'fallback_only'"))
     # FR-E1: whether the scheduler tick writes posts for upcoming slots; Write posts ignores it.
     auto_write: Mapped[bool] = mapped_column(Boolean, server_default=true())
+    # FR-L3: provider spend per UTC month; NULL, or more than the instance allows, means its cap.
+    monthly_budget_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
 
 
 class User(Base):

@@ -2,6 +2,7 @@ import base64
 import binascii
 import re
 import tempfile
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -24,6 +25,8 @@ CAP_POSTS_DEFAULT = 50
 CAP_RENDERS_DEFAULT = 20
 CAP_REQUESTS_DEFAULT = 1000
 CAP_MAX = 100000
+# The most a workspace may spend on providers in a UTC month (FR-L3); its own budget only lowers it.
+CAP_BUDGET_DEFAULT = Decimal(50)
 
 
 class ConfigError(Exception):
@@ -75,6 +78,9 @@ class Settings(BaseSettings):
     cap_posts_per_day: int = Field(CAP_POSTS_DEFAULT, ge=1, le=CAP_MAX)
     cap_renders_per_day: int = Field(CAP_RENDERS_DEFAULT, ge=1, le=CAP_MAX)
     cap_requests_per_day: int = Field(CAP_REQUESTS_DEFAULT, ge=1, le=CAP_MAX)
+    cap_budget_usd_per_month: Decimal = Field(
+        CAP_BUDGET_DEFAULT, ge=1, le=CAP_MAX, decimal_places=2
+    )
 
     @field_validator("email_from", "smtp_host")
     @classmethod

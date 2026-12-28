@@ -137,12 +137,14 @@ its creator isn't a member. A leaked key stops the moment it is revoked.
 | `CAP_POSTS_PER_DAY` | `50` | no | daily cap on post generations per workspace (1 to 100000) |
 | `CAP_RENDERS_PER_DAY` | `20` | no | daily cap on video renders per workspace (1 to 100000) |
 | `CAP_REQUESTS_PER_DAY` | `1000` | no | daily cap on provider requests per workspace (1 to 100000) |
+| `CAP_BUDGET_USD_PER_MONTH` | `50` | no | the most a workspace may spend on AI providers in a UTC month, in USD (1 to 100000) |
 
 ## Members and the audit log
 
 Owners and admins invite people under Settings, Members. The link goes out by email (`EMAIL_FROM`, `SMTP_*`), works
 once and for 7 days, and inviting the same address again replaces it; a workspace sends at most 50 invites a UTC day
-(`invites.DAILY_LIMIT`). Removing someone also revokes the API keys they made in that workspace. The owner can't be
+(`invites.DAILY_LIMIT`). Removing someone also revokes the API keys they made in that workspace
+and cancels the invites they sent. The owner can't be
 changed or removed.
 
 `GET /v1/workspaces/{workspace_id}/audit` (owners and admins, newest first, `cursor` and `limit`) lists sign-ins, API
@@ -170,6 +172,18 @@ renders cap it falls back to the post's one photo (outcome `fallback`, code `quo
 the job ends `succeeded`, not `dead`. Recover after the reset with the normal routes: retry a
 rejected post, retry a recheck, or generate the slot again. To raise a cap, change the env
 variable and restart the API and the workers.
+
+The monthly budget (FR-L3) holds per workspace per UTC month. It is `CAP_BUDGET_USD_PER_MONTH`, or less when an
+owner or admin set a lower one under Settings, Usage. Before every paid text or image call the month's
+`usage_records` are added up; once they reach the budget the call is refused with the same `quota_exceeded`. A call's
+cost is known only afterwards, so calls already running can go a little over it. A post that is already written can
+still be edited and approved: the check for unsupported claims, a paid call, is then left out with a warning on the
+post. Prices come from
+`app/providers/pricing.py`: also set a spending limit at the provider itself.
+
+`GET /v1/workspaces/{workspace_id}/usage` shows each limit and what was used. A usage record names the calendar slot
+of the post it was made for (FR-L6): `GET /v1/posts/{post_id}/cost` adds them up. Usage from before this column
+existed counts towards the month but not towards a post.
 
 Signed-in API requests (NFR-S7): each user has a token bucket, whatever the number of sessions, and so
 has each API key: 300 requests at once, then 5 a second (`rate_limit.REQUEST_BUCKET_CAPACITY` and

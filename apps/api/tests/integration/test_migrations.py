@@ -143,6 +143,7 @@ class TestFR_L2:
             "cost_usd",
             "duration_ms",
             "error",
+            "slot_id",
         }
 
     async def test_fr_l2_2_job_id_is_indexed_and_cost_is_numeric_16_8(

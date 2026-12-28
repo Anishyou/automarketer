@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { usd } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 const num = new Intl.NumberFormat("en-GB");
@@ -187,7 +188,8 @@ export function AnalyticsScreen({
             <dl
               aria-busy={pending || undefined}
               className={cn(
-                "grid grid-cols-2 gap-2 transition-opacity lg:grid-cols-4 lg:gap-4",
+                "grid grid-cols-2 gap-2 transition-opacity lg:gap-4",
+                tiles.length % 3 ? "lg:grid-cols-4" : "lg:grid-cols-3",
                 pending && "opacity-60",
               )}
             >
@@ -204,6 +206,8 @@ export function AnalyticsScreen({
                         </>
                       ) : k.format === "percent" ? (
                         `${k.value.toFixed(1)}%`
+                      ) : k.format === "money" ? (
+                        usd(k.value)
                       ) : (
                         num.format(k.value)
                       )}
