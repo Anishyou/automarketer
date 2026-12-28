@@ -80,7 +80,7 @@ def video_note(asset: Asset | None, media: Media | None) -> str | None:
     if media.content_type.startswith("image/"):
         return None
     script = assets.script_of(asset)
-    if script is None:
+    if script is None or not script.scenes:
         return "Video"
     note = VIDEO_NOTE.format(n=len(assets.scene_ids(asset)))
     said = [f"“{s.caption}”" for s in script.scenes if s.caption]
