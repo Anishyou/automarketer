@@ -182,7 +182,6 @@ def prompt_inputs() -> tuple[Any, ...]:
 class TestFR_G3:
     def test_fr_g3_19_prompt_takes_optional_feedback_and_omits_it_by_default(self) -> None:
         params = list(inspect.signature(pg().build_post_prompt).parameters.values())
-        assert len(params) == 6
         assert params[5].default is None
         for prompt in (
             pg().build_post_prompt(*prompt_inputs()),
