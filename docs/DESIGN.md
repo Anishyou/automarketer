@@ -1364,11 +1364,12 @@ webhooks with Send test) and Export and delete (delete needs the workspace name 
 grace with Cancel deletion).
 
 Real app (`/settings`): title "Settings · AutoMarketer", the h1 "Settings" and the phone's section
-list at every width (bordered, descriptions and chevrons shown) with four sections: Social accounts /
+list at every width (bordered, descriptions and chevrons shown) with six sections: Workspace / "Name, time
+zone and banned words", Social accounts /
 "The accounts we post to", linked for the shell's current brand (the switcher's, which keeps the
 brand last opened) or without `?brand=` when there is none, Members / "Who can see this
-workspace, and what they can do", API keys / "Keys for your own tools", and Usage / "What you've used,
-and the monthly budget"; while the brands load, one Skeleton row
+workspace, and what they can do", API keys / "Keys for your own tools", Usage / "What you've used,
+and the monthly budget", and Notifications / "The review digest and who gets it"; while the brands load, one Skeleton row
 in an `aria-busy` block. The other sections come with V1-23.
 
 Real app (`/settings/social-accounts?brand={id}`): one brand from `?brand=` with its name and mark,
@@ -1387,6 +1388,17 @@ monthly budget) and "Usage today" (Posts written, Videos made, AI requests), eac
 or at a limit saying when it starts again; no plan and no "Ask for a higher limit". Owners and admins get a
 bordered form, "Monthly budget in US dollars" with Save budget, checked from $1 to the instance's cap.
 The post page's facts end with "Cost to make".
+
+Real app (`/settings/workspace`): the prototype's form for the workspace of the shell's current brand, without a
+logo: name, Default time zone ("The time zone of whoever adds the brand" until one is chosen), AI images and
+Banned words (one per line). An editor or viewer sees it disabled with "Only an owner or admin can change
+these." Failures: "Couldn't load the workspace" with Try again, and the toast "Couldn't save the changes",
+which keeps what was typed.
+
+Real app (`/settings/notifications`): the prototype's Email section, saved at once: "Review digest for
+`{brand}`" for the shell's current brand (a viewer sees it disabled) and a switch for everyone who can approve,
+by email (only an owner or admin can use them). A refused change goes back with the toast "Couldn't save the
+change". Webhooks aren't there yet.
 
 Real app (`/settings/api-keys`): the prototype's screen for the workspace of the shell's current brand
 (else the first), times in the browser's zone and the creator's email instead of a name. Someone in

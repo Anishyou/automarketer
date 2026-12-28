@@ -173,6 +173,9 @@ the job ends `succeeded`, not `dead`. Recover after the reset with the normal ro
 rejected post, retry a recheck, or generate the slot again. To raise a cap, change the env
 variable and restart the API and the workers.
 
+Banned words (Settings, Workspace) apply to posts written or edited after they are saved; posts already checked keep
+their result until someone edits them. Who gets the approval emails is set under Settings, Notifications.
+
 The monthly budget (FR-L3) holds per workspace per UTC month. It is `CAP_BUDGET_USD_PER_MONTH`, or less when an
 owner or admin set a lower one under Settings, Usage. Before every paid text or image call the month's
 `usage_records` are added up; once they reach the budget the call is refused with the same `quota_exceeded`. A call's
