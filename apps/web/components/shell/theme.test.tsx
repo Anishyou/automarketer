@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as LayoutModule from "@/app/prototype/(app)/layout";
 import RootLayout from "@/app/layout";
 
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-nonce": "test-nonce" }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/prototype",
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
@@ -72,16 +73,23 @@ afterEach(() => {
 });
 
 describe("FR-M3 ac5 theme before first paint", () => {
-  function headScript(): string {
+  async function headScript(): Promise<string> {
     const markup = renderToStaticMarkup(
-      createElement(RootLayout, null, createElement("div", null, "x")),
+      await RootLayout({ children: createElement("div", null, "x") }),
+    );
+    expect(markup, "NFR-S4 the policy blocks a script without the nonce").toContain(
+      '<script nonce="test-nonce">',
     );
     const scripts = [...markup.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
     const theme = scripts.find((s) => s.includes("localStorage"));
     expect(theme, "inline theme script in the root layout").toBeDefined();
     return theme!;
   }
-  const run = () => new Function(headScript())();
+  let run: () => void;
+  beforeEach(async () => {
+    const script = await headScript();
+    run = () => new Function(script)();
+  });
 
   test("ac5_no_stored_choice_follows_the_system_preference", () => {
     stubMatchMedia(true);

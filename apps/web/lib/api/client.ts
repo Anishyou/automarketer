@@ -1,10 +1,11 @@
 import createClient from "openapi-fetch";
 import type { paths } from "./schema";
+import { API_URL } from "./url";
+
+export { API_URL };
 
 // The only way the web app calls the API. The session cookie belongs to the API origin, so every
 // request carries credentials; fetch is looked up per call so tests can stub it.
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5110";
-
 export const api = createClient<paths>({
   baseUrl: API_URL,
   credentials: "include",
