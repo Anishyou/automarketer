@@ -10,6 +10,7 @@ type VoiceOut = components["schemas"]["VoiceOut"];
 
 export const toVoice = (v: VoiceOut): Voice => ({
   connected: v.connected,
+  example: v.example,
   learnedAt: v.learned_at,
   reading: v.reading && {
     words: v.reading.words,
@@ -48,6 +49,12 @@ const failed = {
   variant: "error",
   title: "Couldn't read your Instagram posts",
   description: "Try again, or come back later.",
+} as const;
+
+const notSaved = {
+  variant: "error",
+  title: "Couldn't save changes",
+  description: "Check your connection and try again.",
 } as const;
 
 // The brand's voice (FR-N3) with its import job. `onDraft` runs when an import ended, to look for
@@ -124,11 +131,25 @@ export function useVoice(brandId: string, onDraft: () => void) {
       if (response.ok) return void refetch(); // other posts may be the examples now
     } catch {}
     mark(id, used);
-    toast({
-      variant: "error",
-      title: "Couldn't save changes",
-      description: "Check your connection and try again.",
-    });
+    toast(notSaved);
+  };
+
+  const onExample = async (example: string | null) => {
+    try {
+      const { data } = await api.PATCH("/v1/brands/{brand_id}", {
+        params: { path: { brand_id: brandId } },
+        body: { voice_example: example },
+      });
+      if (data) {
+        queryClient.setQueryData<VoiceOut>(["voice", brandId], (v) =>
+          v ? { ...v, example: data.voice_example } : v,
+        );
+        toast({ title: "Changes saved", variant: "success" });
+        return true;
+      }
+    } catch {}
+    toast(notSaved);
+    return false;
   };
 
   const data = query.data;
@@ -137,6 +158,7 @@ export function useVoice(brandId: string, onDraft: () => void) {
     progress: jobId ? (job.data?.progress ?? 0) : null,
     onImport,
     onUse,
+    onExample,
     onRetry: () => void refetch(),
   };
 }

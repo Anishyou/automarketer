@@ -745,6 +745,7 @@ class TestFR_H7:
             "digest": "daily",
             "quiet_hours": None,
             "brand_bar": False,
+            "voice_example": None,
         }
         assert await env.brand_row() == {
             "timezone": "Europe/Berlin",

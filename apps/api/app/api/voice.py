@@ -1,5 +1,6 @@
-"""A brand's voice (FR-N3): GET /v1/brands/{brand_id}/voice, POST …/voice/import, and
-PATCH /v1/voice-posts/{voice_post_id} to leave a post out of the next import."""
+"""A brand's voice (FR-N3): GET /v1/brands/{brand_id}/voice, POST …/voice/import and
+…/voice/samples (FR-N4), and PATCH /v1/voice-posts/{voice_post_id} to leave a post out of the next
+import."""
 
 import uuid
 from datetime import datetime
@@ -13,7 +14,7 @@ from app.core.permissions import Permission
 from app.domain.accounts import Membership
 from app.domain.brands import Brand
 from app.domain.voice import VoicePost, VoiceReading
-from app.services import brand_profile, social_accounts, voice
+from app.services import brand_profile, brands, social_accounts, voice
 
 brand_access = authorize(read=Permission.view, write=Permission.edit, resource=Brand)
 post_access = authorize(read=Permission.view, write=Permission.edit, resource=VoicePost)
@@ -43,9 +44,10 @@ class VoiceOut(BaseModel):
     reading: VoiceReading | None
     examples: list[uuid.UUID]  # the posts that writing gets as examples, best first
     posts: list[VoicePostOut]  # newest first
+    example: str | None  # the caption the user picked or wrote; PATCH the brand to change it
 
 
-class VoiceImportOut(BaseModel):
+class VoiceJobOut(BaseModel):
     brand_id: uuid.UUID
     job_id: uuid.UUID
 
@@ -69,13 +71,22 @@ async def get_voice(brand_id: uuid.UUID, db: Db, member: BrandAccess) -> VoiceOu
         reading=VoiceReading.model_validate(row.reading) if row else None,
         examples=[p.id for p in voice.examples(posts)] if row else [],
         posts=[VoicePostOut.model_validate(p) for p in posts],
+        example=(await brands.get(db, member.workspace_id, brand_id)).voice_example,
     )
 
 
 @router.post("/import", status_code=202)
-async def import_voice(brand_id: uuid.UUID, db: Db, member: BrandAccess) -> VoiceImportOut:
+async def import_voice(brand_id: uuid.UUID, db: Db, member: BrandAccess) -> VoiceJobOut:
     job = await voice.request(db, member.workspace_id, brand_id)
-    return VoiceImportOut(brand_id=brand_id, job_id=job.id)
+    return VoiceJobOut(brand_id=brand_id, job_id=job.id)
+
+
+@router.post("/samples", status_code=202)
+async def write_samples(brand_id: uuid.UUID, db: Db, member: BrandAccess) -> VoiceJobOut:
+    """Three captions for one idea, each in another tone. The job's result holds them:
+    `{idea, captions: [{tone, caption}]}`."""
+    job = await voice.request_samples(db, member.workspace_id, brand_id)
+    return VoiceJobOut(brand_id=brand_id, job_id=job.id)
 
 
 @post_router.patch("/{voice_post_id}")

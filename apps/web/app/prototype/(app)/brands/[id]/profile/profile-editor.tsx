@@ -157,6 +157,10 @@ export function ProfileEditor({
               posts: voice.posts.map((p) => (p.id === id ? { ...p, used } : p)),
             })
           }
+          onExample={async (example) => {
+            setVoice((v) => ({ ...v, example }));
+            return true;
+          }}
           onRetry={() => {}}
         />
       }

@@ -104,9 +104,12 @@ class QuietHours(BaseModel):
         return self
 
 
+VOICE_EXAMPLE_MAX = 1000
+
+
 class BrandSettingsIn(BaseModel):
     """Every key is optional. country and region are set together: country alone clears the
-    region, and country null clears both. quiet_hours null clears them."""
+    region, and country null clears both. quiet_hours null and voice_example null clear them."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -119,6 +122,14 @@ class BrandSettingsIn(BaseModel):
     ) = None
     region: str | None = None
     brand_bar: StrictBool | SkipJsonSchema[None] = None
+    voice_example: (
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, min_length=1, max_length=VOICE_EXAMPLE_MAX),
+            refuse(TEXT_CONTROL),
+        ]
+        | None
+    ) = None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -145,6 +156,7 @@ class BrandOut(BaseModel):
     digest: Digest
     quiet_hours: QuietHours | None
     brand_bar: bool
+    voice_example: str | None
 
 
 class BrandCreatedOut(BaseModel):
@@ -220,6 +232,7 @@ def _brand(brand: Brand) -> BrandOut:
         if start is None or end is None
         else QuietHours(start=f"{start:%H:%M}", end=f"{end:%H:%M}"),
         brand_bar=brand.brand_bar,
+        voice_example=brand.voice_example,
     )
 
 

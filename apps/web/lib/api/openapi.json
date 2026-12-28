@@ -2605,7 +2605,56 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VoiceImportOut"
+                  "$ref": "#/components/schemas/VoiceJobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brands/{brand_id}/voice/samples": {
+      "post": {
+        "summary": "Write Samples",
+        "description": "Three captions for one idea, each in another tone. The job's result holds them:\n`{idea, captions: [{tone, caption}]}`.",
+        "operationId": "write_samples_v1_brands__brand_id__voice_samples_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceJobOut"
                 }
               }
             }
@@ -6201,6 +6250,17 @@
           "brand_bar": {
             "type": "boolean",
             "title": "Brand Bar"
+          },
+          "voice_example": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Example"
           }
         },
         "type": "object",
@@ -6212,7 +6272,8 @@
           "region",
           "digest",
           "quiet_hours",
-          "brand_bar"
+          "brand_bar",
+          "voice_example"
         ],
         "title": "BrandOut"
       },
@@ -6336,12 +6397,25 @@
           "brand_bar": {
             "type": "boolean",
             "title": "Brand Bar"
+          },
+          "voice_example": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Example"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "BrandSettingsIn",
-        "description": "Every key is optional. country and region are set together: country alone clears the\nregion, and country null clears both. quiet_hours null clears them."
+        "description": "Every key is optional. country and region are set together: country alone clears the\nregion, and country null clears both. quiet_hours null and voice_example null clear them."
       },
       "BrandSummaryOut": {
         "properties": {
@@ -10021,7 +10095,7 @@
         ],
         "title": "VersionSummaryOut"
       },
-      "VoiceImportOut": {
+      "VoiceJobOut": {
         "properties": {
           "brand_id": {
             "type": "string",
@@ -10039,7 +10113,7 @@
           "brand_id",
           "job_id"
         ],
-        "title": "VoiceImportOut"
+        "title": "VoiceJobOut"
       },
       "VoiceOut": {
         "properties": {
@@ -10095,6 +10169,17 @@
             },
             "type": "array",
             "title": "Posts"
+          },
+          "example": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example"
           }
         },
         "type": "object",
@@ -10104,7 +10189,8 @@
           "learned_at",
           "reading",
           "examples",
-          "posts"
+          "posts",
+          "example"
         ],
         "title": "VoiceOut"
       },

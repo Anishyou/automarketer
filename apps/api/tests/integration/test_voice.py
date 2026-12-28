@@ -21,7 +21,7 @@ from app.providers.aggregator import AggregatorClient, AggregatorError, build_ag
 from app.providers.text.base import ProviderError
 from app.providers.text.fake import CANNED
 from app.services import brands, post_generation, voice
-from app.workers.handlers import voice_import
+from app.workers.handlers import voice_import, voice_samples
 from tests.conftest import Committed
 from tests.helpers import as_, client_for, job_row, link_brand, make_app, make_worker, sql
 from tests.integration.test_brand_profile import profile, registry_for, seed
@@ -386,6 +386,7 @@ class TestRoutes:
             "reading": None,
             "examples": [],
             "posts": [],
+            "example": None,
         }
         r = await http.post(f"{url}/import", headers=headers)
         assert r.status_code == 202
@@ -420,3 +421,83 @@ class TestRoutes:
         url = f"/v1/brands/{rig.brand_id}/voice"
         assert (await http.get(url, headers=headers)).status_code == 200
         assert code(await http.post(f"{url}/import", headers=headers)) == (403, "forbidden")
+
+
+class TestCalibration:
+    """FR-N4: one idea in three tones; the picked caption becomes an example for the writer."""
+
+    async def _run(self, rig: Rig, job_id: str, *script: Any) -> tuple[dict[str, Any], Any]:
+        registry, fake = registry_for(rig.c.engine, *script)
+        run = partial(voice_samples.run, registry=registry)
+        await make_worker(rig.c.engine, handlers={"voice_samples": run}).run_once()
+        return await job_row(rig.c.engine, uuid.UUID(job_id)), fake
+
+    async def test_fr_n4_three_tones_then_the_pick_is_an_example(
+        self, rig: Rig, http: AsyncClient
+    ) -> None:
+        headers = as_(await rig.c.sign_in("editor"))
+        brand = f"/v1/brands/{rig.brand_id}"
+        r = await http.post(f"{brand}/voice/samples", headers=headers)
+        assert r.status_code == 202
+        again = await http.post(f"{brand}/voice/samples", headers=headers)
+        assert again.json() == r.json()  # one at a time
+        job, text_provider = await self._run(rig, r.json()["job_id"])
+        assert job["status"] == "succeeded", job["error"]
+        assert [c["tone"] for c in job["result"]["captions"]] == [
+            "Warm",
+            "Playful",
+            "Matter-of-fact",
+        ]
+        assert profile()["name"]["value"] in text_provider.calls[0]["prompt"]
+
+        picked = job["result"]["captions"][1]["caption"] + "\nSee you at noon."
+        r = await http.patch(brand, json={"voice_example": f" {picked} "}, headers=headers)
+        assert (r.status_code, r.json()["voice_example"]) == (200, picked)
+        assert (await http.get(f"{brand}/voice", headers=headers)).json()["example"] == picked
+        async with AsyncSession(rig.c.engine) as db:
+            assert await voice.for_prompt(db, rig.c.workspace_id, rig.brand_id) == {
+                "examples": [picked]
+            }
+        await rig.learn()  # what Instagram teaches comes on top, after the pick
+        async with AsyncSession(rig.c.engine) as db:
+            found = await voice.for_prompt(db, rig.c.workspace_id, rig.brand_id)
+        assert found is not None
+        assert (found["examples"][0], len(found["examples"])) == (picked, 4)
+
+        r = await http.patch(brand, json={"voice_example": None}, headers=headers)
+        assert r.json()["voice_example"] is None
+
+    @pytest.mark.parametrize("value", ["", "  \n", "a\x00b", "x" * 1001, 5])
+    async def test_fr_n4_a_bad_example_is_422(
+        self, rig: Rig, http: AsyncClient, value: Any
+    ) -> None:
+        headers = as_(await rig.c.sign_in("editor"))
+        r = await http.patch(
+            f"/v1/brands/{rig.brand_id}", json={"voice_example": value}, headers=headers
+        )
+        assert r.status_code == 422
+
+    async def test_fr_n4_what_the_model_writes_is_cleaned_and_a_failure_is_final(
+        self, rig: Rig
+    ) -> None:
+        async def run(*script: Any) -> dict[str, Any]:
+            async with AsyncSession(rig.c.engine, expire_on_commit=False) as db:
+                job = await voice.request_samples(db, rig.c.workspace_id, rig.brand_id)
+            return (await self._run(rig, str(job.id), *script))[0]
+
+        odd = {"tone": "War\x00m\n", "caption": "One\x00\nTwo 👩\u200d🍳 " + "x" * 900}
+        job = await run(json.dumps({"idea": "An\tidea", "captions": [odd] * 3}))
+        assert job["result"]["idea"] == "An idea"
+        (first, *_) = job["result"]["captions"]
+        assert first["tone"] == "War m"
+        assert first["caption"].startswith("One\nTwo 👩\u200d🍳 x")
+        assert len(first["caption"]) == 600
+        assert (await run(ProviderError("boom", retryable=True)))["status"] == "dead"
+
+    async def test_fr_n4_without_a_profile_there_is_nothing_to_write_from(
+        self, rig: Rig, http: AsyncClient
+    ) -> None:
+        headers = as_(await rig.c.sign_in("editor"))
+        await sql(rig.c.engine, "DELETE FROM brand_profile_versions")
+        r = await http.post(f"/v1/brands/{rig.brand_id}/voice/samples", headers=headers)
+        assert r.status_code == 404

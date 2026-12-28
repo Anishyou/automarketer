@@ -1,3 +1,4 @@
+import type { WizardVoice } from "@/components/brand/onboarding-wizard";
 import type { Voice } from "@/components/brand/voice-panel";
 
 const post = (
@@ -22,6 +23,8 @@ const post = (
 export const voices: Record<string, Voice> = {
   "nori-kitchen": {
     connected: true,
+    example:
+      "The broth has been on since dawn, and the first bowl is always our favourite. Come in and share it with us.",
     learnedAt: "2026-10-12T09:20:00Z",
     reading: {
       words: ["warm", "plain-spoken", "proud"],
@@ -51,5 +54,83 @@ export const voices: Record<string, Voice> = {
       }),
     ],
   },
-  "pulse-club": { connected: true, learnedAt: null, reading: null, posts: [] },
+  "pulse-club": { connected: true, example: null, learnedAt: null, reading: null, posts: [] },
+};
+
+// The Voice step's captions (FR-N4): one idea in three tones, and another set for "Show three
+// others".
+export const voiceSamples: Record<string, Pick<WizardVoice, "idea" | "captions">[]> = {
+  "nori-kitchen": [
+    {
+      idea: "The first bowl of the day",
+      captions: [
+        {
+          tone: "Warm",
+          caption:
+            "The broth has been on since dawn, and the first bowl is always our favourite. Come in and share it with us.",
+        },
+        {
+          tone: "Playful",
+          caption:
+            "Our broth got up at 5am so you didn't have to. The least you can do is show up hungry. 🍜",
+        },
+        {
+          tone: "Matter-of-fact",
+          caption: "Broth simmered since 5am. Noodles made today. Doors open at noon.",
+        },
+      ],
+    },
+    {
+      idea: "Gyoza folded by hand",
+      captions: [
+        {
+          tone: "Proud",
+          caption: "Every gyoza here is folded by hand, forty pleats a minute. You can taste it.",
+        },
+        {
+          tone: "Cheeky",
+          caption: "Yes, we fold them all by hand. No, we won't share the last one. 🥟",
+        },
+        {
+          tone: "Calm",
+          caption: "Flour, water, a quiet kitchen. Gyoza take their time, and so can you.",
+        },
+      ],
+    },
+  ],
+  "fresh-start": [
+    {
+      idea: "Coming home to a clean kitchen",
+      captions: [
+        {
+          tone: "Warm",
+          caption:
+            "There's nothing like coming home to a kitchen that's already done. We'll see to it.",
+        },
+        {
+          tone: "Playful",
+          caption: "Your oven has seen things. We've seen worse. Leave it with us. ✨",
+        },
+        {
+          tone: "Matter-of-fact",
+          caption: "One visit. Oven, worktops, floor. You come home, it's clean.",
+        },
+      ],
+    },
+    {
+      idea: "The same person every visit",
+      captions: [
+        {
+          tone: "Friendly",
+          caption: "Same face every week, same care every time. That's how we like to clean.",
+        },
+        {
+          tone: "Upbeat",
+          caption:
+            "Hello again! Your regular cleaner is on the way, and yes, they remember the cat.",
+        },
+        { tone: "Plain", caption: "One home, one cleaner. No strangers, no surprises." },
+      ],
+    },
+  ],
 };

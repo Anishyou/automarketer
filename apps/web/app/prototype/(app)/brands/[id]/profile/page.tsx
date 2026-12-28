@@ -21,7 +21,9 @@ export default async function ProfilePage({ params }: { params: Promise<{ id: st
       versions={profileVersions[id]}
       draft={profileDrafts[id] ?? null}
       conflict={conflictVersion.brandId === id ? conflictVersion : null}
-      voice={voices[id] ?? { connected: false, learnedAt: null, reading: null, posts: [] }}
+      voice={
+        voices[id] ?? { connected: false, example: null, learnedAt: null, reading: null, posts: [] }
+      }
       userName={user.name}
       now={NOW}
     />

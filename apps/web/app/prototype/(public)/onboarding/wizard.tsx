@@ -6,6 +6,7 @@ import {
   OnboardingWizard,
   type WizardCrawl,
   type WizardPath,
+  type WizardVoice,
 } from "@/components/brand/onboarding-wizard";
 import type { CalendarSlot, Platform, Shot, Strategy } from "@/components/brand/types";
 import { PrototypeAction, PrototypeStates } from "@/components/prototype/prototype-states";
@@ -19,10 +20,12 @@ export type WizardBrand = {
   strategy: Strategy;
   handles: Record<Platform, string>;
   slots: CalendarSlot[];
+  voices: Pick<WizardVoice, "idea" | "captions">[]; // two sets
 };
 
 // Groups the brand sheet shows once they are found: name and tagline first, then the look.
 const LOOK_GROUP = 6;
+const WRITE_MS = 800;
 const HEX = /^#[0-9a-f]{6}$/i;
 
 // The wizard on simulated answers: the crawl plays the fixture steps, one every stepMs, and fails
@@ -126,6 +129,18 @@ export function Wizard({
     };
   }
 
+  // The captions take a moment to write, and "Show three others" brings the other set.
+  const [set, setSet] = React.useState(0);
+  const [writing, setWriting] = React.useState(false);
+  const more = () => {
+    setWriting(true);
+    window.setTimeout(() => {
+      setSet((s) => (s + 1) % 2);
+      setWriting(false);
+    }, WRITE_MS);
+  };
+  const noOpen = React.useCallback(() => {}, []);
+
   const each = <T,>(f: (b: WizardBrand) => T) => ({ website: f(website), none: f(none) });
 
   return (
@@ -150,6 +165,13 @@ export function Wizard({
         slots: b.slots,
         timezone: b.timezone,
         start: calendarStart,
+      }))}
+      voiceSteps={each((b) => ({
+        load: writing ? "loading" : "ready",
+        ...b.voices[set],
+        onOpen: noOpen,
+        onMore: more,
+        save: async () => true,
       }))}
       finish={each((b) => ({
         label: "Go to calendar",

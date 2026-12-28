@@ -21,6 +21,7 @@ from app.workers.handlers import (
     strategy_pillars,
     video_render,
     voice_import,
+    voice_samples,
     webhook_delivery,
     workspace_export,
 )
@@ -45,6 +46,7 @@ HANDLERS: dict[str, Handler] = {
     "video_render": video_render.run,
     "photo_repick": photo_repick.run,
     "voice_import": voice_import.run,
+    "voice_samples": voice_samples.run,
     "webhook_delivery": webhook_delivery.run,
     "workspace_export": workspace_export.run,
     "workspace_export_cleanup": workspace_export.cleanup,
