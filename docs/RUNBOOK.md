@@ -68,6 +68,17 @@ that Instagram posts can't be removed through it (Remove is offered for Facebook
 only), and that the publish bucket (5 at once, then one every 72 minutes per profile and platform)
 fits the partner's per-profile limits.
 
+## Security headers
+
+The API and the web app send HSTS, `X-Content-Type-Options`, `X-Frame-Options` and a
+Content-Security-Policy (NFR-S4). The web app's policy (`apps/web/lib/csp.ts`) has a new nonce per
+response, so a proxy or CDN must not cache its pages. It allows photos and videos only from the web
+app itself, the API and `MEDIA_ORIGIN`.
+
+With `STORAGE_BACKEND=s3`, set `MEDIA_ORIGIN` on the web server to the scheme and host of the `url`
+that `GET /v1/brands/{brand_id}/assets` returns; unset, the browser blocks every photo and video. A
+malformed value makes every page answer 500, with the reason in the web server's log.
+
 ## Environment
 
 | Variable | Default | Required | Purpose |
@@ -92,6 +103,8 @@ fits the partner's per-profile limits.
 | `SENTRY_DSN` | unset (off) | no | Sentry for api and worker |
 | `METRICS_TOKEN` | unset (`/metrics` is 404) | no | bearer token for `GET /metrics`, at least 32 characters |
 | `PUBLIC_WEB_URL` | `http://localhost:5111` | no | the web origin that emailed links point to |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:5110` | no | web build: the API origin the browser calls; `next build` inlines it, so a change needs a rebuild |
+| `MEDIA_ORIGIN` | unset | with `STORAGE_BACKEND=s3` | web server, read at runtime: the exact origin of the signed S3 URLs, without the bucket path (see Security headers) |
 | `EMAIL_FROM` | none | with `PROVIDERS=real` | sender of photo request, approval and publish notice (failed / export ready) emails |
 | `SMTP_HOST` | none | with `PROVIDERS=real` | SMTP server |
 | `SMTP_PORT` | `587` | no | SMTP port (STARTTLS) |
@@ -128,6 +141,12 @@ renders cap it falls back to the post's one photo (outcome `fallback`, code `quo
 the job ends `succeeded`, not `dead`. Recover after the reset with the normal routes: retry a
 rejected post, retry a recheck, or generate the slot again. To raise a cap, change the env
 variable and restart the API and the workers.
+
+Signed-in API requests (NFR-S7): each user has a token bucket, whatever the number of sessions: 300
+requests at once, then 5 a second (`rate_limit.REQUEST_BUCKET_CAPACITY` and
+`REQUEST_BUCKET_INTERVAL`; `requests:user:{user_id}` in `rate_limits`). Over it every signed-in
+route answers 429 `rate_limited` with `Retry-After`. Sign-in and sign-up are limited per IP
+instead: 20 a minute.
 
 Slideshow videos (FR-F1): a video slot with at least 3 real photos is written in `generating` and
 waits for its `video_render` job, which renders the video and moves the post to `needs_review`.

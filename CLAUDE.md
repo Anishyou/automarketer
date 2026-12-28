@@ -42,6 +42,8 @@ Provider env: `PROVIDERS` (`fake` default, or `real`), `OPENAI_API_KEY` (require
 `TEXT_PROVIDER` (`openai`), `TEXT_MODEL` (default `gpt-6-luna`, must be priced),
 `TEXT_FALLBACK_PROVIDER` and `TEXT_FALLBACK_MODEL` (set both or neither), `IMAGE_MODEL` (default
 `gpt-image-2.6-flare`, must be in `IMAGE_PRICES`); `fake` checks the `TEXT_*` variables and `IMAGE_MODEL` at startup but doesn't use them.
+Web env: `NEXT_PUBLIC_API_URL` (inlined by `next build`) and, with `STORAGE_BACKEND=s3`, `MEDIA_ORIGIN` (read at
+runtime by the web server; the exact origin of the signed S3 URLs, or the Content-Security-Policy blocks them).
 Email env (photo requests): `PUBLIC_WEB_URL` (default `http://localhost:5111`, an exact origin; the
 links point there), `EMAIL_FROM` and `SMTP_HOST` (both required with `PROVIDERS=real`), `SMTP_PORT`
 (default 587, STARTTLS), `SMTP_USERNAME`, `SMTP_PASSWORD`; `fake` ignores all but `PUBLIC_WEB_URL`.
@@ -88,6 +90,8 @@ make build       # docker build api + next build
   `tests.e2e.ctl` offers `digest-due`, `publish-due` and `short-link`. Both tools run only with
   `PROVIDERS=fake` and a loopback `DATABASE_URL`. Locally, stop `make dev-worker` before
   `make test-e2e`, or it claims the journey's jobs without the fixture site.
+- E2E specs import `test` and `expect` from `e2e/fixtures.ts`, never `@playwright/test`: it fails a test when the
+  Content-Security-Policy blocked anything.
 - Name tests after the acceptance criterion: `test_fr_b2_rejects_private_ip`.
 - `tests/integration/test_tenant_isolation.py` (NFR-S5) reads the routes, tables and id fields from the app and fails on
   one it doesn't cover: a new table with a `workspace_id` needs a row in its `seed()`, and a new uuid query or body field a
@@ -132,6 +136,12 @@ make build       # docker build api + next build
 - Migrations: `cd apps/api && uv run alembic revision --autogenerate -m "<slug>"`, review the file,
   forward-only (new revisions keep the template's raising `downgrade()`).
 - Commits: short imperative one-liners, one per piece of work.
+- Security headers (NFR-S4): the API's are `SECURITY_HEADERS` in `app/core/middleware.py`; the web app's are in
+  `apps/web/next.config.ts`, and its Content-Security-Policy in `apps/web/lib/csp.ts`, sent by `apps/web/middleware.ts`
+  with a nonce per request. An inline `<script>` needs the nonce (`x-nonce` request header); a new outside origin
+  needs a directive there. Pages are never prerendered, because a nonce needs a request.
+- Request limits (NFR-S7): `current_session` charges `rate_limit.limit_requests` per user on every signed-in route
+  (300 at once, then 5 a second); API keys (FR-A4) must charge it per key.
 - UI: follow `docs/DESIGN.md` (shadcn components, design tokens, copy); no one-off colours or
   components; phone width first for the review queue. Design jobs (`[design]` lines) append their
   screens to `docs/DESIGN.md` and build them under `apps/web/app/prototype/`.
