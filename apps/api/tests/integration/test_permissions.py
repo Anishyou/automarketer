@@ -53,9 +53,9 @@ async def row_of(db: AsyncSession, table: str, row_id: Any) -> Any:
 
 async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[dict[str, Any], str]:
     """(the path's real ids, the table of the row the operation targets and must leave unchanged,
-    whose id is ids[<singular>_id]). A path with {job_id}, {api_key_id}, {asset_id} or
-    {brand_id} is aimed at a real row of that kind in `workspace`; every other path at the
-    workspace row itself."""
+    whose id is ids[<singular>_id]). A path with {job_id}, {api_key_id},
+    {membership_id}, {invite_id}, {asset_id} or {brand_id} is aimed at a real row of that kind in
+    `workspace`; every other path at the workspace row itself."""
     ids: dict[str, Any] = {"workspace_id": workspace.id}
     if "{job_id}" in path:
         ids["job_id"] = (await queue_cls().enqueue(db, workspace_id=workspace.id, type="noop")).id
@@ -77,6 +77,27 @@ async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[dict[s
         await db.flush()
         ids["api_key_id"] = key.id
         return ids, "api_keys"
+    if "{membership_id}" in path or "{invite_id}" in path:
+        mod = accounts()
+        row: Any
+        if "{invite_id}" in path:
+            row = mod.Invite(
+                workspace_id=workspace.id,
+                email=f"{uuid.uuid4().hex}@example.com",
+                role=mod.Role.viewer,
+                token_hash=uuid.uuid4().hex,
+                expires_at=datetime.now(UTC),
+            )
+        else:
+            person = mod.User(email=f"{uuid.uuid4().hex}@example.com")
+            db.add(person)
+            await db.flush()
+            row = mod.Membership(workspace_id=workspace.id, user_id=person.id, role=mod.Role.editor)
+        db.add(row)
+        await db.flush()
+        table = row.__tablename__
+        ids[table.removesuffix("s") + "_id"] = row.id
+        return ids, table
     if not any(p in path for p in ("{brand_id}", "{asset_id}", "{calendar_slot_id}", "{post_id}")):
         return ids, "workspaces"
     ids["brand_id"] = uuid.uuid4()

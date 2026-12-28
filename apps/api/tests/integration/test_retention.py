@@ -20,8 +20,14 @@ from structlog.testing import capture_logs
 from app.core.settings import Settings
 from tests.helpers import accounts
 
-COUNT_KEYS = {"crawl_pages", "jobs", "assets", "rate_limits"}
-DAILY_KEYS = {"purged_crawl_pages", "purged_jobs", "purged_assets", "purged_rate_limits"}
+COUNT_KEYS = {"crawl_pages", "jobs", "assets", "rate_limits", "audit_events"}
+DAILY_KEYS = {
+    "purged_crawl_pages",
+    "purged_jobs",
+    "purged_assets",
+    "purged_rate_limits",
+    "purged_audit_events",
+}
 
 
 def retention() -> Any:
@@ -187,7 +193,7 @@ class TestNFR_S8:
         with capture_logs() as logs:
             counts, done = await purge(w)
 
-        assert counts == {"crawl_pages": 0, "jobs": 3, "assets": 0, "rate_limits": 0}
+        assert counts == dict.fromkeys(COUNT_KEYS, 0) | {"jobs": 3}
         assert done is True
         assert await jobs_left(w) == {queued, running, recent}
         assert await one(scratch_engine, "SELECT count(*) FROM usage_records") == 1

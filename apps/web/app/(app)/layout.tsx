@@ -8,7 +8,8 @@ import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useBrands } from "@/lib/api/brands";
-import { api, ApiError, isUnauthenticated } from "@/lib/api/client";
+import { api, isUnauthenticated } from "@/lib/api/client";
+import { meQuery } from "@/lib/api/me";
 
 type Show = ReturnType<typeof useToast>["show"];
 
@@ -28,14 +29,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const toast = React.useRef<Show | null>(null);
-  const me = useQuery({
-    queryKey: ["me"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/v1/me");
-      if (!data) throw new ApiError(response.status, error);
-      return data;
-    },
-  });
+  const me = useQuery(meQuery);
   // The switcher's brands; it stays hidden until they load. Brands still setting up have no sections.
   const brands = useBrands(me.data?.memberships.map((m) => m.workspace_id));
   const shellBrands = (brands.data ?? []).filter((b) => !b.settingUp);
@@ -91,7 +85,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { email, memberships } = me.data;
   return (
     <AppShell
-      user={{ email, role: memberships[0].role }}
+      user={{ email, role: memberships[0]?.role ?? "viewer" }}
       workspaces={memberships.map((m) => ({ id: m.workspace_id, name: m.workspace_name }))}
       brands={shown.map((b) => ({
         id: b.id,

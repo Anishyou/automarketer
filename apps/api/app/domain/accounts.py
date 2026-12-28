@@ -121,6 +121,27 @@ class ApiKey(WorkspaceScoped, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Invite(WorkspaceScoped, Base):
+    """An open invite to join (FR-A5): the row goes when it is accepted, declined, cancelled or
+    replaced. Only the SHA-256 of the emailed token is stored."""
+
+    __tablename__ = "invites"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "email"),
+        CheckConstraint(
+            "role IN (" + ", ".join(f"'{r.value}'" for r in Role) + ")", name="role_valid"
+        ),
+    )
+
+    email: Mapped[str] = mapped_column(String(320))
+    role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False, length=16))
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class RateLimit(Base):
     """Fixed-window counter per key (app.services.rate_limit)."""
 

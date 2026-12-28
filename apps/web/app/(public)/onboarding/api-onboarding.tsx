@@ -25,6 +25,7 @@ import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiError, isUnauthenticated } from "@/lib/api/client";
+import { meQuery } from "@/lib/api/me";
 import { jobQuery, useJob } from "@/lib/api/jobs";
 import { toFields, toPatch } from "@/lib/api/profile";
 import {
@@ -322,14 +323,7 @@ function useAccounts(brandId: string | null): WizardAccounts {
 export function ApiOnboarding() {
   const { show: toast } = useToast();
   const queryClient = useQueryClient();
-  const me = useQuery({
-    queryKey: ["me"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/v1/me");
-      if (!data) throw new ApiError(response.status, error);
-      return data;
-    },
-  });
+  const me = useQuery(meQuery);
   const [run, setRun] = React.useState<Run | null>(null);
   const [manual, setManual] = React.useState<string | null>(null); // the no-website brand
   const [manualJob, setManualJob] = React.useState<string | null>(null);
@@ -352,7 +346,9 @@ export function ApiOnboarding() {
   // The no-website brand's profile exists once its manual_profile job finished.
   const manualStatus = useJob(manualJob).data?.status;
   const zoneOf = (brandId: string | null) => (brandId && zones[brandId]) || "UTC";
-  const workspaceId = me.data?.memberships[0].workspace_id;
+  // The new brand goes to the first workspace this person may add one to.
+  const memberships = me.data?.memberships ?? [];
+  const workspaceId = memberships.find((m) => m.role !== "viewer")?.workspace_id;
   const autoWrite = useQuery(workspaceQuery(workspaceId)).data?.auto_write ?? false;
   const website = usePlan(
     run?.brandId ?? null,
@@ -392,7 +388,17 @@ export function ApiOnboarding() {
       </div>
     );
   }
-  const workspace = me.data.memberships[0].workspace_id;
+  if (!workspaceId)
+    return (
+      <main className="mx-auto max-w-2xl px-4 py-16">
+        <Banner
+          variant="info"
+          title="You can't add a brand yet"
+          description="Ask a workspace owner to make you an editor, then come back."
+        />
+      </main>
+    );
+  const workspace = workspaceId;
 
   // A new brand plans in the browser's zone (FR-H7); when that fails it stays in UTC.
   const setZone = async (brandId: string) => {

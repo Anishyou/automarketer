@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.security import hash_password, hash_token, new_session_token, verify_password
 from app.domain.accounts import Membership, Role, User, UserSession, Workspace
-from app.services import rate_limit
+from app.services import audit, rate_limit
 
 log = structlog.get_logger()
 
@@ -57,7 +57,8 @@ async def signup(db: AsyncSession, email: str, password: str) -> tuple[User, str
     return user, token
 
 
-async def login(db: AsyncSession, email: str, password: str) -> tuple[User, str]:
+async def check_password(db: AsyncSession, email: str, password: str) -> User:
+    """The account the two match, else 401; 429 after LOGIN_LIMIT failures. Commits the count."""
     key = "login:" + email
     count, retry_after = await rate_limit.hit(db, key, LOGIN_WINDOW_SECONDS)
     if count > LOGIN_LIMIT:
@@ -73,7 +74,20 @@ async def login(db: AsyncSession, email: str, password: str) -> tuple[User, str]
             raise rate_limit.too_many(retry_after)
         raise AppError("invalid_credentials", 401, "That email and password don't match")
     await rate_limit.clear(db, key)
-    token = _new_session(db, user)
+    return user
+
+
+async def start_session(db: AsyncSession, user: User) -> str:
+    """The raw token of a new session, with a login event in each of the user's workspaces; no
+    commit."""
+    for workspace_id, _, _ in await memberships(db, user.id):
+        audit.record(db, workspace_id, "login", user.id)
+    return _new_session(db, user)
+
+
+async def login(db: AsyncSession, email: str, password: str) -> tuple[User, str]:
+    user = await check_password(db, email, password)
+    token = await start_session(db, user)
     await db.commit()
     log.info("login_succeeded", user_id=str(user.id))
     return user, token

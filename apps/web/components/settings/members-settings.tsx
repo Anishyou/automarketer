@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import { Mail, Trash2 } from "lucide-react";
-import { roles, type Member, type Role } from "@/components/settings/types";
+import { Rows, SettingsHeader } from "@/components/settings/section";
+import { roleLabel, roles, type Member, type Role } from "@/components/settings/types";
+import { isEmail } from "@/components/brand/photo-request-form";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,54 +38,63 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
-import { initials } from "@/lib/utils";
-import { Rows, SettingsHeader } from "../settings-frame";
+import { cn, initials } from "@/lib/utils";
 
 const assignable = roles.filter((r) => r.value !== "owner");
 const aRole = (r: Role) => `${r === "admin" || r === "editor" ? "an" : "a"} ${r}`;
-const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 
+// Members and invites (FR-A3, FR-A5): the people and open invites, Invite member, a role Select and
+// Remove. `onInvite` answers the error to show at the email, or null when it was sent; `onRole` and
+// `onRemove` whether they worked. The caller shows why those failed and gives the changed list.
+// Without `canManage` the list is only read.
 export function MembersSettings({
-  members: initial,
+  members,
   workspaceName,
   meId,
+  canManage = true,
+  onInvite,
+  onRole,
+  onRemove,
 }: {
   members: Member[];
   workspaceName: string;
   meId: string;
+  canManage?: boolean;
+  onInvite: (email: string, role: Role) => Promise<string | null>;
+  onRole: (member: Member, role: Role) => Promise<boolean>;
+  onRemove: (member: Member) => Promise<boolean>;
 }) {
   const { show: toast } = useToast();
-  const [members, setMembers] = React.useState(initial);
   const [inviteOpen, setInviteOpen] = React.useState(false);
   const [email, setEmail] = React.useState("");
   const [inviteRole, setInviteRole] = React.useState<Role>("editor");
   const [emailError, setEmailError] = React.useState<string | null>(null);
+  const [sending, setSending] = React.useState(false);
   const [removing, setRemoving] = React.useState<Member | null>(null);
   const inviteButton = React.useRef<HTMLButtonElement>(null);
   const removeFrom = React.useRef<HTMLElement | null>(null);
 
-  const setRole = (m: Member, role: Role) => {
-    setMembers((list) => list.map((x) => (x.id === m.id ? { ...x, role } : x)));
+  const setRole = async (m: Member, role: Role) => {
+    if (!(await onRole(m, role))) return;
     toast({
       title: `${m.name} is now ${aRole(role)}`,
-      action: {
-        label: "Undo",
-        altText: "Undo",
-        onClick: () =>
-          setMembers((list) => list.map((x) => (x.id === m.id ? { ...x, role: m.role } : x))),
-      },
+      // Someone who lowered their own role can't raise it again.
+      action:
+        m.id === meId
+          ? undefined
+          : { label: "Undo", altText: "Undo", onClick: () => void onRole(m, m.role) },
     });
   };
 
-  const sendInvite = () => {
+  const sendInvite = async () => {
     const e = email.trim().toLowerCase();
     if (!isEmail(e)) return setEmailError("Enter an email address, like ken@example.com.");
-    if (members.some((m) => m.email === e))
+    if (members.some((m) => m.email === e && !m.invited))
       return setEmailError(`${e} is already in this workspace.`);
-    setMembers((list) => [
-      ...list,
-      { id: `inv-${list.length}`, name: e, email: e, role: inviteRole, invited: true },
-    ]);
+    setSending(true);
+    const error = await onInvite(e, inviteRole);
+    setSending(false);
+    if (error) return setEmailError(error);
     setInviteOpen(false);
     toast({
       title: "Invite sent",
@@ -92,24 +103,28 @@ export function MembersSettings({
     });
   };
 
+  const self = removing?.id === meId;
+
   return (
     <>
       <SettingsHeader
         title="Members"
         lead={`Everyone who can see ${workspaceName}, and what they can do.`}
         action={
-          <Button
-            ref={inviteButton}
-            className="w-full lg:w-auto"
-            onClick={() => {
-              setEmail("");
-              setInviteRole("editor");
-              setEmailError(null);
-              setInviteOpen(true);
-            }}
-          >
-            Invite member
-          </Button>
+          canManage && (
+            <Button
+              ref={inviteButton}
+              className="w-full lg:w-auto"
+              onClick={() => {
+                setEmail("");
+                setInviteRole("editor");
+                setEmailError(null);
+                setInviteOpen(true);
+              }}
+            >
+              Invite member
+            </Button>
+          )
         }
       />
 
@@ -129,19 +144,30 @@ export function MembersSettings({
                     {m.name}
                     {me && <span className="text-muted-foreground"> (you)</span>}
                   </span>
-                  <span className="truncate text-caption text-muted-foreground">
-                    {m.invited ? "Invite sent, not accepted yet" : m.email}
-                  </span>
+                  {(m.invited || m.name !== m.email) && (
+                    <span className="truncate text-caption text-muted-foreground">
+                      {m.expired
+                        ? "The invite expired. Invite them again to send a new link."
+                        : m.invited
+                          ? "Invite sent, not accepted yet"
+                          : m.email}
+                    </span>
+                  )}
                 </div>
                 {m.invited && <Badge className="ml-auto sm:ml-0">Invited</Badge>}
               </div>
-              {m.role === "owner" ? (
-                <span className="pl-11 text-body text-muted-foreground sm:mr-11 sm:w-36 sm:px-3">
-                  Owner
+              {m.role === "owner" || !canManage ? (
+                <span
+                  className={cn(
+                    "pl-11 text-body text-muted-foreground sm:w-36 sm:px-3",
+                    canManage && "sm:mr-11",
+                  )}
+                >
+                  {roleLabel(m.role)}
                 </span>
               ) : (
                 <div className="flex items-center gap-2 pl-11 sm:pl-0">
-                  <Select value={m.role} onValueChange={(v) => setRole(m, v as Role)}>
+                  <Select value={m.role} onValueChange={(v) => void setRole(m, v as Role)}>
                     <SelectTrigger aria-label={`Role for ${m.name}`} className="w-36">
                       <SelectValue />
                     </SelectTrigger>
@@ -156,7 +182,13 @@ export function MembersSettings({
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={m.invited ? `Cancel invite for ${m.name}` : `Remove ${m.name}`}
+                    aria-label={
+                      m.invited
+                        ? `Cancel invite for ${m.name}`
+                        : me
+                          ? `Leave ${workspaceName}`
+                          : `Remove ${m.name}`
+                    }
                     onClick={(e) => {
                       removeFrom.current = e.currentTarget;
                       setRemoving(m);
@@ -198,7 +230,7 @@ export function MembersSettings({
             className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault();
-              sendInvite();
+              void sendInvite();
             }}
           >
             <Field className="max-w-none">
@@ -241,7 +273,9 @@ export function MembersSettings({
                   Cancel
                 </Button>
               </DialogClose>
-              <Button type="submit">Send invite</Button>
+              <Button type="submit" loading={sending}>
+                Send invite
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -259,26 +293,36 @@ export function MembersSettings({
           >
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {removing.invited ? "Cancel this invite?" : `Remove ${removing.name}?`}
+                {removing.invited
+                  ? "Cancel this invite?"
+                  : self
+                    ? `Leave ${workspaceName}?`
+                    : `Remove ${removing.name}?`}
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {removing.invited
                   ? `The link we sent to ${removing.email} stops working.`
-                  : `They lose access to ${workspaceName} straight away. Posts they made stay.`}
+                  : self
+                    ? "You lose access straight away. Posts you made stay."
+                    : `They lose access to ${workspaceName} straight away. Posts they made stay.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>{removing.invited ? "Keep invite" : "Cancel"}</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
-                onClick={() => {
-                  setMembers((list) => list.filter((x) => x.id !== removing.id));
+                onClick={async () => {
+                  if (!(await onRemove(removing))) return;
                   toast({
-                    title: removing.invited ? "Invite cancelled" : `${removing.name} removed`,
+                    title: removing.invited
+                      ? "Invite cancelled"
+                      : self
+                        ? `You left ${workspaceName}`
+                        : `${removing.name} removed`,
                   });
                 }}
               >
-                {removing.invited ? "Cancel invite" : "Remove member"}
+                {removing.invited ? "Cancel invite" : self ? "Leave" : "Remove member"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

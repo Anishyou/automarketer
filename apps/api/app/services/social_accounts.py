@@ -25,6 +25,7 @@ from app.domain.social_accounts import (
 )
 from app.domain.strategy import Platform
 from app.providers.aggregator import AggregatorClient, AggregatorError, AggregatorInDoubt
+from app.services import audit
 
 ReturnTo = Literal["settings", "onboarding"]
 AccountStatus = Literal["connected", "disconnected", "not_connected"]
@@ -176,10 +177,31 @@ async def _sync(
                     consented_at=profile.connect_requested_at,
                 )
             )
+            audit.record(
+                db,
+                profile.workspace_id,
+                "social_account.connected",
+                profile.connect_requested_by_id,
+                by_caller=False,
+                brand_id=str(profile.brand_id),
+                platform=platform,
+                handle=linked[platform] or "",
+            )
         elif platform in linked and row is not None:
             row.handle = linked[platform]
         elif row is not None:
             row.disconnected_at = func.now()
+            # Found while syncing: whoever unlinked it did so at the partner.
+            audit.record(
+                db,
+                profile.workspace_id,
+                "social_account.disconnected",
+                None,
+                by_caller=False,
+                brand_id=str(profile.brand_id),
+                platform=platform,
+                handle=row.handle or "",
+            )
 
 
 async def list_accounts(db: AsyncSession, brand_id: uuid.UUID) -> list[AccountView]:

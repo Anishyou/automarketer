@@ -17,7 +17,7 @@ from app.core.security import hash_token
 from app.db.base import Base
 from app.db.session import get_db
 from app.domain.accounts import ApiKey, Membership, User, UserSession
-from app.services import api_keys, rate_limit, workspaces
+from app.services import api_keys, audit, rate_limit, workspaces
 
 SESSION_COOKIE = "am_session"
 AUTH_IP_LIMIT = 20
@@ -59,12 +59,14 @@ async def caller(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> User | ApiKey:
     """An `Authorization: Bearer` header decides alone: a wrong key never falls back to a cookie."""
+    db.info[audit.API_KEY] = None
     if credentials is None:
         return (await current_session(db, token)).user
     key = await api_keys.authenticate(db, credentials.credentials)
     if key is None:
         raise AppError("unauthenticated", 401, "This API key isn't valid.")
     await rate_limit.limit_requests(db, f"key:{key.id}")
+    db.info[audit.API_KEY] = key.id
     return key
 
 

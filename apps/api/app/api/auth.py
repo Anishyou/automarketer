@@ -31,13 +31,13 @@ class MeOut(BaseModel):
     memberships: list[MembershipOut]
 
 
-async def _me(db: Db, user: User) -> MeOut:
+async def me_out(db: Db, user: User) -> MeOut:
     rows = await auth.memberships(db, user.id)
     memberships = [MembershipOut(workspace_id=w, workspace_name=n, role=r) for w, n, r in rows]
     return MeOut(id=user.id, email=user.email, memberships=memberships)
 
 
-def _set_session_cookie(response: Response, token: str) -> None:
+def set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         SESSION_COOKIE,
         token,
@@ -52,15 +52,15 @@ def _set_session_cookie(response: Response, token: str) -> None:
 @router.post("/auth/signup", status_code=201, dependencies=[Depends(auth_ip_limit)])
 async def signup(body: Credentials, db: Db, response: Response) -> MeOut:
     user, token = await auth.signup(db, body.email, body.password)
-    _set_session_cookie(response, token)
-    return await _me(db, user)
+    set_session_cookie(response, token)
+    return await me_out(db, user)
 
 
 @router.post("/auth/login", dependencies=[Depends(auth_ip_limit)])
 async def login(body: Credentials, db: Db, response: Response) -> MeOut:
     user, token = await auth.login(db, body.email, body.password)
-    _set_session_cookie(response, token)
-    return await _me(db, user)
+    set_session_cookie(response, token)
+    return await me_out(db, user)
 
 
 @router.post("/auth/logout", status_code=204)
@@ -73,4 +73,4 @@ async def logout(db: Db, session: Annotated[UserSession, Depends(current_session
 
 @router.get("/me")
 async def me(db: Db, user: Annotated[User, Depends(current_user)]) -> MeOut:
-    return await _me(db, user)
+    return await me_out(db, user)

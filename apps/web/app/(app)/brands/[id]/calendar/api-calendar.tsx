@@ -8,6 +8,7 @@ import type { Refusal, SlotEditing } from "@/components/brand/add-post-sheet";
 import { addDays, CalendarScreen, type CalendarItem } from "@/components/brand/calendar-screen";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiError, isFinal, isUnauthenticated } from "@/lib/api/client";
+import { useMembership } from "@/lib/api/me";
 import { jobQuery, useJob } from "@/lib/api/jobs";
 import { answer } from "@/lib/api/post-detail";
 import type { components } from "@/lib/api/schema";
@@ -88,7 +89,7 @@ const COULD_NOT_SWITCH = {
 // may edit also adds and removes slots and asks for new ideas (followed through their job), shown
 // once the API has answered. Write posts
 // queues the posts for every open slot; the Switch row is the workspace's auto_write (FR-E1) for
-// the first membership.
+// the brand's workspace.
 export function ApiCalendar({ brandId }: { brandId: string }) {
   const router = useRouter();
   const { show: toast } = useToast();
@@ -207,15 +208,7 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
     }
   };
 
-  const me = useQuery({
-    queryKey: ["me"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/v1/me");
-      if (!data) throw new ApiError(response.status, error);
-      return data;
-    },
-  });
-  const member = me.data?.memberships[0];
+  const member = useMembership(brandId);
   const workspaceId = member?.workspace_id;
   const workspace = useQuery(workspaceQuery(workspaceId));
   // The value shown while a change is saved; null shows the saved value.

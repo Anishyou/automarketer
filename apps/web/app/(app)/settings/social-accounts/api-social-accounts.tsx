@@ -14,7 +14,8 @@ import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { api, ApiError } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/client";
+import { useMembership } from "@/lib/api/me";
 import {
   connectSocialAccount,
   PARTNER_PROBLEM as PARTNER,
@@ -60,14 +61,7 @@ export function ApiSocialAccounts({ brandId }: { brandId: string | null }) {
 function Accounts({ brandId }: { brandId: string }) {
   const { show: toast } = useToast();
   const queryClient = useQueryClient();
-  const me = useQuery({
-    queryKey: ["me"],
-    queryFn: async () => {
-      const { data, error, response } = await api.GET("/v1/me");
-      if (!data) throw new ApiError(response.status, error);
-      return data;
-    },
-  });
+  const member = useMembership(brandId);
   const brand = useBrandHeader(brandId);
   // useBrandHeader's query, read from the cache (this component re-renders with it).
   const profileState = queryClient.getQueryState(["profile", brandId]);
@@ -156,7 +150,7 @@ function Accounts({ brandId }: { brandId: string }) {
           rows: toRows(list.data),
         },
       ]}
-      canConnect={me.data?.memberships[0]?.role !== "viewer"}
+      canConnect={member !== undefined && member.role !== "viewer"}
       pending={pending}
       onConnect={(_, platform) => void connect(platform)}
       notice={

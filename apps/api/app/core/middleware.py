@@ -15,12 +15,15 @@ REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
 PHOTO_TOKEN_RE = re.compile(r"^/v1/photo-requests/[^/]+")
 # So is an approval link token (FR-G7); a following /undo stays.
 APPROVAL_TOKEN_RE = re.compile(r"^/v1/approval-links/[^/]+")
+# And an invite link token (FR-A5); a following /accept or /decline stays.
+INVITE_TOKEN_RE = re.compile(r"^/v1/invite-links/[^/]+")
 
 
 def redact_path(path: str) -> str:
     """The path as every log line writes it: credentials in it replaced."""
     path = PHOTO_TOKEN_RE.sub("/v1/photo-requests/{token}", path)
-    return APPROVAL_TOKEN_RE.sub("/v1/approval-links/{token}", path)
+    path = APPROVAL_TOKEN_RE.sub("/v1/approval-links/{token}", path)
+    return INVITE_TOKEN_RE.sub("/v1/invite-links/{token}", path)
 
 
 SECURITY_HEADERS = {

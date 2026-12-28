@@ -21,6 +21,9 @@ PUBLIC = {
     ("POST", "/v1/photo-requests/{token}/files"),
     ("POST", "/v1/approval-links/{token}"),
     ("POST", "/v1/approval-links/{token}/undo"),
+    ("GET", "/v1/invite-links/{token}"),
+    ("POST", "/v1/invite-links/{token}/accept"),
+    ("POST", "/v1/invite-links/{token}/decline"),
     ("GET", "/l/{code}"),  # the short-link redirect (FR-I7)
 }
 SESSION_ONLY = {("POST", "/v1/auth/logout"), ("GET", "/v1/me")}

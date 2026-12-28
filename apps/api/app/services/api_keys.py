@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.security import API_KEY_PREFIX_LENGTH, hash_token, new_api_key
 from app.domain.accounts import ApiKey, Role, User, Workspace
+from app.services import audit
 
 log = structlog.get_logger()
 
@@ -45,6 +46,9 @@ async def create(
         created_by=user_id,
     )
     db.add(key)
+    audit.record(
+        db, workspace_id, "api_key.created", user_id, key=name, prefix=key.prefix, role=role.value
+    )
     await db.commit()
     log.info("api_key_created", api_key_id=str(key.id), user_id=str(user_id), role=role.value)
     return key, secret
@@ -63,12 +67,23 @@ async def list_active(db: AsyncSession, workspace_id: uuid.UUID) -> list[tuple[A
 
 async def revoke(db: AsyncSession, api_key_id: uuid.UUID, user_id: uuid.UUID) -> None:
     """Stops the key at once; a revoked key stays revoked, so a repeat changes nothing."""
-    revoked = await db.scalar(
-        sql_update(ApiKey)
-        .where(ApiKey.id == api_key_id, ApiKey.revoked_at.is_(None))
-        .values(revoked_at=func.now())
-        .returning(ApiKey.id)
-    )
+    revoked = (
+        await db.execute(
+            sql_update(ApiKey)
+            .where(ApiKey.id == api_key_id, ApiKey.revoked_at.is_(None))
+            .values(revoked_at=func.now())
+            .returning(ApiKey.workspace_id, ApiKey.name, ApiKey.prefix)
+        )
+    ).one_or_none()
+    if revoked is not None:
+        audit.record(
+            db,
+            revoked.workspace_id,
+            "api_key.revoked",
+            user_id,
+            key=revoked.name,
+            prefix=revoked.prefix,
+        )
     await db.commit()
     if revoked is not None:
         log.info("api_key_revoked", api_key_id=str(api_key_id), user_id=str(user_id))
