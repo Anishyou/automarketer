@@ -526,6 +526,7 @@ class TestFR_E1:
         b = r.json()
         assert set(b) == {
             "id",
+            "auto_approve_at",
             "brand_id",
             "slot_id",
             "job_id",
