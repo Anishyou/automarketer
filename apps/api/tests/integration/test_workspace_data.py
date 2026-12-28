@@ -574,8 +574,9 @@ class TestExport:
         everything = json.dumps(files)
         assert "Bravo" not in everything and "bravo" not in everything
         assert hash_token("key-Alpha") not in everything
-        (photo,) = files["media.json"]  # not the deleted one
-        assert photo["asset_id"] == str(a.tenant.ids["asset_id"])
+        media = {m["asset_id"]: m for m in files["media.json"]}
+        assert len(media) == 2  # a photo and a video, not the deleted photo
+        photo = media[str(a.tenant.ids["asset_id"])]
         assert photo["url"].startswith("http")
 
         (sent,) = email.sent
