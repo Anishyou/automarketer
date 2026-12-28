@@ -88,6 +88,7 @@ class TestNFR_R8:
             "error",
             "cancel_requested",
             "dedupe_key",
+            "trace_parent",
         }
         defs = [
             r[0]

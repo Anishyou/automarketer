@@ -232,7 +232,12 @@ class Settings(BaseSettings):
         if not value:
             return None  # empty means off, like an unset one
         url = urlsplit(value)
-        if url.scheme not in ("http", "https") or not url.hostname or url.query or url.username:
+        if (
+            url.scheme not in ("http", "https")
+            or not url.hostname
+            or url.query
+            or "@" in url.netloc
+        ):
             raise ValueError("must be an http(s) URL without credentials or a query")
         return value
 

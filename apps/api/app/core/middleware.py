@@ -79,10 +79,10 @@ class RequestContextMiddleware:
         # A new trace each time: a caller's own traceparent is not trusted to choose the id.
         with (
             tracing.span(
-                scope["method"],
+                tracing.method(scope["method"]),
                 SpanKind.SERVER,
                 root=True,
-                http__request__method=scope["method"],
+                http__request__method=tracing.method(scope["method"]),
                 request_id=request_id,
             ) as current,
             structlog.contextvars.bound_contextvars(
@@ -95,7 +95,7 @@ class RequestContextMiddleware:
                 # The route's template, never the path: it can hold a token.
                 route = getattr(scope.get("route"), "path", None)
                 if route is not None:
-                    current.update_name(f"{scope['method']} {route}")
+                    current.update_name(f"{tracing.method(scope['method'])} {route}")
                     current.set_attribute("http.route", route)
                 current.set_attribute("http.response.status_code", status_code)
                 if status_code >= 500:

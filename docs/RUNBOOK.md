@@ -269,6 +269,8 @@ made carry the same `trace_id`. With `OTEL_EXPORTER_OTLP_ENDPOINT` set (such as 
 worker also send spans: the request by its route, `job {type}`, and each outbound HTTP and provider call. Spans never
 hold a URL, a token or an error's text. The other standard OpenTelemetry variables, such as
 `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_TRACES_SAMPLER`, must be in the process environment, not only in `.env`.
+Set the endpoint for the api and the worker together: a job queued by a process that records nothing isn't recorded either.
+While the collector is down nothing else waits for it, except that a stop takes up to 5 seconds longer.
 
 ## Backups and restore
 

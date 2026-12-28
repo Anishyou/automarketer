@@ -1,6 +1,8 @@
 """NFR-O2: one trace from the API request through the queue to the job and its outbound calls."""
 
 import re
+import threading
+import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -183,8 +185,27 @@ class TestNFR_O2:
         tracing.flush()
         assert tracing._provider.resource.attributes["service.name"] == "automarketer-worker"
 
+    def test_nfr_o2_a_collector_that_hangs_does_not_hold_up_the_stop(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        never = threading.Event()
+
+        class Stuck:
+            def force_flush(self) -> None:
+                never.wait(30)
+
+        monkeypatch.setattr(tracing, "_provider", Stuck())
+        monkeypatch.setattr(tracing, "FLUSH_SECONDS", 0.05)
+        started = time.monotonic()
+        tracing.flush()
+        never.set()
+        assert time.monotonic() - started < 5
+
+    def test_nfr_o2_a_made_up_method_is_not_recorded(self) -> None:
+        assert [tracing.method(m) for m in ("GET", "SEKRIT")] == ["GET", "_OTHER"]
+
     @pytest.mark.parametrize(
-        "value", ["collector:4318", "ftp://c", "http://u:p@c", "http://c?key=1"]
+        "value", ["collector:4318", "ftp://c", "http://u:p@c", "http://:p@c", "http://c?key=1"]
     )
     def test_nfr_o2_a_bad_endpoint_stops_the_start(self, value: str) -> None:
         with pytest.raises(ValueError, match="must be an http"):

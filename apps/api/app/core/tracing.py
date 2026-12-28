@@ -3,6 +3,7 @@ outbound calls. Spans are made by hand through `span()`, never by an auto-instru
 URL, token, SQL or exception text can reach a collector. Without OTEL_EXPORTER_OTLP_ENDPOINT
 nothing is recorded or sent, but the ids still exist, for X-Trace-Id and logs."""
 
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Literal
@@ -18,7 +19,8 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 from app.core.settings import Settings
 
-FLUSH_MS = 5000
+FLUSH_SECONDS = 5.0
+METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 
 _propagator = TraceContextTextMapPropagator()
 # Not OpenTelemetry's global provider, which can be set only once per process.
@@ -33,15 +35,25 @@ def init_tracing(settings: Settings, component: Literal["api", "worker"]) -> Non
         _provider = TracerProvider(sampler=ALWAYS_OFF)
         return
     _provider = TracerProvider(
-        resource=Resource.create({"service.name": f"automarketer-{component}"})
+        resource=Resource.create({"service.name": f"automarketer-{component}"}),
+        shutdown_on_exit=False,  # flush() sends the rest, in bounded time
     )
     endpoint = f"{settings.otel_exporter_otlp_endpoint.rstrip('/')}/v1/traces"
     _provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint)))
 
 
 def flush() -> None:
-    """Sends what is still buffered, before the process ends."""
-    _provider.force_flush(FLUSH_MS)
+    """Sends what is still buffered before the process ends, for FLUSH_SECONDS at most: the SDK
+    ignores its own timeout and retries every batch, so with the collector down it would hold up the
+    stop. The daemon thread is left behind."""
+    sending = threading.Thread(target=_provider.force_flush, daemon=True)
+    sending.start()
+    sending.join(FLUSH_SECONDS)
+
+
+def method(value: str) -> str:
+    """The request's method, or _OTHER: callers can send any word."""
+    return value if value in METHODS else "_OTHER"
 
 
 @contextmanager
