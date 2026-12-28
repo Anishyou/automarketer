@@ -121,7 +121,8 @@ const platformsOf = (item: CalendarItem) =>
 // `onRange` hears the grid's days as [from, to) on every change.
 // `onWritePosts` and `autoWrite` are the real app's Write posts button and Switch row (the
 // prototype passes neither). `slotEditing` adds Add post, and New idea and Remove post on a slot
-// that can still change (FR-D4); it is left out for a viewer. `children` is the prototype's Prototype states pill.
+// that can still change (FR-D4); it is left out for a viewer. `children` is the prototype's
+// Prototype states pill.
 export function CalendarScreen({
   brand,
   basePath,
