@@ -136,6 +136,21 @@ class TestFR_D1:
         assert b["pillars"] == []
         assert await n_strategies(env.c.engine) == 0
 
+    async def test_fr_d6_get_and_put_return_the_brands_country(self, env: Env) -> None:
+        await seed(env.c, env.brand_id, profile())
+        assert (await env.req("GET")).json()["country"] is None  # proposed, without a row
+        url = f"/v1/brands/{env.brand_id}"
+        r = await env.client.patch(url, json={"country": "DE"}, headers=as_(env.token))
+        assert r.status_code == 200, r.text
+        got = (await env.req("GET")).json()
+        assert got["country"] == "DE"
+        own = ("brand_id", "proposed", "saved_at", "pillars_job_id", "country")
+        body = {k: v for k, v in got.items() if k not in own}
+        put = await env.req("PUT", json={**body, "pillars": four()})
+        assert put.status_code == 200, put.text
+        assert put.json()["country"] == "DE"
+        assert (await env.req("GET")).json()["country"] == "DE"  # saved
+
     async def test_fr_d1_2_no_profile_is_404(self, env: Env) -> None:
         r = await env.req("GET")
         assert r.status_code == 404

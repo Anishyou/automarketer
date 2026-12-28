@@ -8,22 +8,24 @@ const DAY = 24 * 60 * 60 * 1000;
 export const zoneName = (timezone: string) =>
   timezone === "UTC" ? "UTC" : `${timezone.split("/").at(-1)!.replaceAll("_", " ")} time`;
 
-// The first 4 weeks of proposed slots as an agenda: a date block, the idea, where and why now.
+// The first `weeks` weeks of proposed slots as an agenda: a date block, the idea, where and why now.
 // Times are in the brand's timezone.
 export function CalendarPreview({
   slots,
   start,
   timezone,
+  weeks: count = 4,
 }: {
   slots: CalendarSlot[];
   start: string; // the day the plan starts, ISO
   timezone: string;
+  weeks?: number;
 }) {
   // Weeks start at local midnight, so a clock change inside the plan moves no boundary.
   const first = Date.parse(`${formatInTimeZone(start, timezone, "yyyy-MM-dd")}T00:00:00Z`);
   const midnight = (w: number) =>
     fromZonedTime(new Date(first + w * 7 * DAY).toISOString().slice(0, 10), timezone).getTime();
-  const weeks = [0, 1, 2, 3].map((w) => {
+  const weeks = Array.from({ length: count }, (_, w) => {
     const from = midnight(w);
     const to = midnight(w + 1);
     return {

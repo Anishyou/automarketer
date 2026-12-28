@@ -155,9 +155,7 @@ test.describe("NFR-T3 V0 journey on the real API and worker", () => {
     });
 
     await test.step("AC5 the first calendar is planned and opens", async () => {
-      await expect(
-        page.getByRole("heading", { level: 1, name: "Your first 4 weeks" }),
-      ).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Your first weeks" })).toBeVisible();
       await expect(page.getByText(/^\d+ posts planned\./)).toBeVisible({ timeout: 60_000 });
       await page.getByRole("link", { name: "Go to calendar" }).click();
       await expect(page).toHaveURL(/\/brands\/[^/]+\/calendar$/);

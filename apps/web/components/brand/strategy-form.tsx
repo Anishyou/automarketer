@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DisabledReason } from "@/components/ui/tooltip";
+import { countries } from "@/lib/countries";
 import { cn } from "@/lib/utils";
 import {
   platforms,
@@ -57,6 +58,13 @@ const mixes = [
 const NAME_MAX = 40;
 const ANGLE_MAX = 120;
 const ANGLES_MAX = 5;
+// Made once: the closed Select keeps every item mounted, so typing in the form skips them.
+const NO_COUNTRY = "none";
+const countryItems = [{ code: NO_COUNTRY, name: "No country" }, ...countries].map((c) => (
+  <SelectItem key={c.code} value={c.code}>
+    {c.name}
+  </SelectItem>
+));
 const newCadence: Cadence = { perWeek: 2, auto: true, days: [], time: "18:00" };
 
 export type StrategyErrors = {
@@ -136,7 +144,7 @@ function CheckRow({
   );
 }
 
-// Goal, platforms with cadence, pillars, language, content mix and autopilot (FR-D1, FR-D2),
+// Goal, platforms with cadence, pillars, language, country, content mix and autopilot (FR-D1, FR-D2),
 // under a live one-line summary of the plan. Controlled; the screen or wizard step owns saving
 // and passes errors after a submit.
 export function StrategyForm({
@@ -407,6 +415,33 @@ export function StrategyForm({
           ))}
         </div>
         {errors.languages && <FieldError>{errors.languages}</FieldError>}
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <h2 id={`${id}-country`} className="text-title">
+          Country
+        </h2>
+        <div className="flex max-w-xl flex-col gap-2">
+          <Select
+            value={value.country ?? ""}
+            onValueChange={(v) => set({ country: v === NO_COUNTRY ? null : v })}
+          >
+            <SelectTrigger
+              aria-labelledby={`${id}-country`}
+              aria-describedby={`${id}-country-help`}
+              className="max-w-sm"
+            >
+              <SelectValue placeholder="Choose a country" />
+            </SelectTrigger>
+            <SelectContent>{countryItems}</SelectContent>
+          </Select>
+          <FieldDescription id={`${id}-country-help`}>
+            {value.country === null
+              ? "Without a country, we plan no public holidays and use the northern hemisphere's seasons."
+              : "We plan around its public holidays and seasons."}{" "}
+            Posts already planned stay as they are until you generate the calendar again.
+          </FieldDescription>
+        </div>
       </section>
 
       <section className="flex flex-col gap-4">

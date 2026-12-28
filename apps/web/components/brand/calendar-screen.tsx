@@ -137,6 +137,7 @@ export function CalendarScreen({
   onRange,
   generating,
   onGenerate,
+  weeks = 4,
   onWritePosts,
   writing = false,
   autoWrite,
@@ -161,6 +162,7 @@ export function CalendarScreen({
   onRange?: (from: string, to: string) => void;
   generating: CalendarGenerating | null;
   onGenerate: () => void;
+  weeks?: number; // what onGenerate plans
   onWritePosts?: () => void;
   writing?: boolean; // a Write posts request is running
   autoWrite?: CalendarAutoWrite;
@@ -683,7 +685,7 @@ export function CalendarScreen({
                 </DisabledReason>
               )}
               <Button onClick={onGenerate} loading={Boolean(generating)}>
-                Generate the next 4 weeks
+                {`Generate the next ${weeks} weeks`}
               </Button>
             </>
           )
@@ -753,9 +755,9 @@ export function CalendarScreen({
             Nothing planned yet
           </h2>
           <p className="max-w-prose text-body text-muted-foreground">
-            We write four weeks of posts from your strategy. Nothing goes out until you approve it.
+            {`We write ${weeks} weeks of posts from your strategy. Nothing goes out until you approve it.`}
           </p>
-          <Button onClick={onGenerate}>Generate the next 4 weeks</Button>
+          <Button onClick={onGenerate}>{`Generate the next ${weeks} weeks`}</Button>
         </div>
       ) : (
         <Tabs value={view} onValueChange={(v) => setView(v as CalendarView)} className="gap-4">

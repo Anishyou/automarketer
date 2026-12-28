@@ -32,9 +32,10 @@ import {
   socialAccountsQuery,
   useSocialAccountsSync,
 } from "@/lib/api/social-accounts";
-import { NEXT_4_WEEKS, toSlot, toView, useStrategy } from "@/lib/api/strategy";
+import { toSlot, toView, useStrategy } from "@/lib/api/strategy";
 import { upload } from "@/lib/api/upload";
 import { workspaceQuery } from "@/lib/api/workspace";
+import { browserCountry } from "@/lib/countries";
 
 // Crawl failure codes by the failure block they show; any other code is "other".
 const KINDS: Record<string, WizardFailure["kind"]> = {
@@ -70,13 +71,14 @@ const FINISHED = ["succeeded", "dead", "cancelled"];
 const BROWSER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // One path's Strategy and First calendar. The strategy loads once the step is reached and the
-// brand has a profile; saving it starts the first calendar's generation, shown from tomorrow in
-// the brand's zone. `autoWrite` is the workspace's: without it no draft waits for anything.
+// brand has a profile, with the browser's country until one is saved; saving it (the country first)
+// starts the first calendar's generation, shown from tomorrow in the brand's zone. `autoWrite` is the workspace's: without it no draft waits for anything.
 function usePlan(brandId: string | null, ready: boolean, zone: string, autoWrite: boolean) {
   const { show: toast } = useToast();
   const [opened, setOpened] = React.useState(false);
-  const strategy = useStrategy(ready && opened ? brandId : null);
+  const strategy = useStrategy(ready && opened ? brandId : null, browserCountry());
   const [gen, setGen] = React.useState<string | null>(null); // the job, or "failed" (the POST)
+  const [weeks, setWeeks] = React.useState(4); // what the job plans
   const job = useJob(gen && gen !== "failed" ? gen : null);
   const status = job.data?.status;
   // Saved again while it planned (a second Continue gets the running job back): plan again.
@@ -84,7 +86,7 @@ function usePlan(brandId: string | null, ready: boolean, zone: string, autoWrite
     status === "succeeded" &&
     (job.data?.result as { outcome?: string } | null)?.outcome === "skipped";
   const from = addDays(formatInTimeZone(Date.now(), zone, "yyyy-MM-dd"), 1);
-  const to = addDays(from, 28);
+  const to = addDays(from, 7 * weeks);
   const calendar = useQuery({
     // Per job, so an earlier plan never shows while a new one runs.
     queryKey: ["calendar", brandId, from, to, gen],
@@ -104,9 +106,12 @@ function usePlan(brandId: string | null, ready: boolean, zone: string, autoWrite
     try {
       const { data } = await api.POST("/v1/brands/{brand_id}/calendar/generate", {
         params: { path: { brand_id: brandId! } },
-        body: NEXT_4_WEEKS,
+        body: {},
       });
-      if (data) return setGen(data.job_id);
+      if (data) {
+        setWeeks(data.weeks);
+        return setGen(data.job_id);
+      }
     } catch {}
     setGen("failed");
   }, [brandId]);
@@ -149,6 +154,7 @@ function usePlan(brandId: string | null, ready: boolean, zone: string, autoWrite
                 slots: calendar.data.slots.map((s) => toSlot(s, brandId!)),
                 timezone: zone,
                 start: fromZonedTime(from, zone).toISOString(),
+                weeks,
                 // Only the server's latest answer: a skip releases the hold for good, and a link
                 // sent after it holds nothing.
                 held:

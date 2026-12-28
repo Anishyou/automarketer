@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.errors import AppError
-from app.domain.brands import BrandProfile
+from app.domain.brands import Brand, BrandProfile
 from app.domain.jobs import Job, JobStatus
 from app.domain.strategy import (
     LANGUAGE,
@@ -95,7 +95,7 @@ async def get(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) ->
     """The brand's strategy, else the proposed defaults (nothing is written)."""
     row = await _row(db, workspace_id, brand_id)
     if row is not None:
-        return _out(row)
+        return _out(row, await _country(db, workspace_id, brand_id))
     current = await brand_profile.get(db, workspace_id, brand_id)
     fields = propose(BrandProfile.model_validate(current.fields))
     return StrategyOut(
@@ -105,6 +105,7 @@ async def get(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) ->
         proposed=True,
         saved_at=None,
         pillars_job_id=None,
+        country=await _country(db, workspace_id, brand_id),
     )
 
 
@@ -120,9 +121,10 @@ async def save(
     row.fields = body.model_dump(mode="json", exclude={"autopilot"})
     row.autopilot = body.autopilot
     row.saved_at = datetime.now(UTC)
+    country = await _country(db, workspace_id, brand_id)
     await db.commit()
     log.info("strategy_saved", brand_id=str(brand_id))
-    return _out(row)
+    return _out(row, country)
 
 
 async def request_pillars(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> Job:
@@ -220,7 +222,13 @@ async def _row(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -
     )
 
 
-def _out(row: Strategy) -> StrategyOut:
+async def _country(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> str | None:
+    return await db.scalar(
+        select(Brand.country).where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
+    )
+
+
+def _out(row: Strategy, country: str | None) -> StrategyOut:
     return StrategyOut(
         brand_id=row.brand_id,
         **StrategyFields.model_validate(row.fields).model_dump(),
@@ -228,4 +236,5 @@ def _out(row: Strategy) -> StrategyOut:
         proposed=row.saved_at is None,
         saved_at=row.saved_at,
         pillars_job_id=row.pillars_job_id,
+        country=country,
     )

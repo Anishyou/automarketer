@@ -141,6 +141,8 @@ beforeEach(() => {
     [SYNC("b1")]: () => json(200, NONE),
     [SKIP]: () => json(204, null), // both paths use b1 where they reach Photos
   };
+  // A language without a country: no guess, unless a test names one.
+  vi.spyOn(navigator, "language", "get").mockReturnValue("en");
   opened = [];
   blocked = false;
   vi.stubGlobal(
@@ -193,6 +195,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -465,6 +468,7 @@ const STRATEGY = {
   proposed: true,
   saved_at: null,
   pillars_job_id: null,
+  country: null as string | null,
 };
 const slotOut = (id: string, starts_at: string) => ({
   id,
@@ -480,14 +484,17 @@ const generateJob = (status: string, extra: object = {}) =>
   job(status, { id: "j2", type: "calendar_generation", ...extra });
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 function withStrategy(tz: string | null = "Europe/London") {
-  routes["PATCH /v1/brands/b1"] = () =>
-    tz
-      ? json(200, { id: "b1", website_url: null, timezone: tz, country: null, region: null })
+  routes["PATCH /v1/brands/b1"] = (body) => {
+    const { country = null } = body as { country?: string | null };
+    return tz
+      ? json(200, { id: "b1", website_url: null, timezone: tz, country, region: null })
       : json(500, err("internal"));
+  };
   routes["GET /v1/brands/b1/strategy"] = () => json(200, STRATEGY);
   routes["PUT /v1/brands/b1/strategy"] = () => json(200, { ...STRATEGY, proposed: false });
+  // A new brand's drafts are held, so its first plan is a week longer.
   routes["POST /v1/brands/b1/calendar/generate"] = () =>
-    json(202, { brand_id: "b1", job_id: "j2" });
+    json(202, { brand_id: "b1", job_id: "j2", weeks: 5 });
 }
 async function toStrategyStep() {
   await toProfileStep();
@@ -503,7 +510,7 @@ async function toFirstCalendar() {
   click("Skip for now");
   await h1(/photos/i);
   click("Skip for now");
-  await h1("Your first 4 weeks");
+  await h1("Your first weeks");
 }
 
 describe("FR-M1 real onboarding wizard strategy and calendar", () => {
@@ -599,7 +606,8 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
       ).toBeVisible();
       expect(screen.getByText("Times in London time.")).toBeVisible();
       expect(screen.getByText("Week of 10 Nov")).toBeVisible();
-      expect(screen.getByText("Week of 1 Dec")).toBeVisible();
+      expect(screen.getByText("Week of 8 Dec")).toBeVisible(); // the fifth and last
+      expect(screen.queryByText("Week of 15 Dec")).toBeNull();
       expect(screen.getByRole("link", { name: "Go to calendar" })).toHaveAttribute(
         "href",
         "/brands/b1/calendar",
@@ -609,7 +617,7 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     }
   }, 20000);
 
-  test("ac12_the_calendar_request_spans_28_days_from_tomorrow_and_a_failed_patch_means_utc", async () => {
+  test("ac12_the_calendar_request_spans_the_planned_weeks_from_tomorrow_and_a_failed_patch_means_utc", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-09T23:30:00Z"));
     try {
@@ -628,7 +636,7 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
       await toFirstCalendar();
       expect(await screen.findByText("Times in UTC.", {}, SLOW)).toBeVisible();
       // 23:30 UTC on 9 Nov is still 9 Nov in UTC, so tomorrow is 10 Nov.
-      expect(searches).toContain("?from=2026-11-10&to=2026-12-08");
+      expect(searches).toContain("?from=2026-11-10&to=2026-12-15");
     } finally {
       vi.useRealTimers();
     }
@@ -638,7 +646,7 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     withStrategy();
     routes["GET /v1/jobs/j2"] = () => json(200, generateJob("dead"));
     await toFirstCalendar();
-    expect(await screen.findByText("Couldn't plan your first 4 weeks", {}, SLOW)).toBeVisible();
+    expect(await screen.findByText("Couldn't plan your first weeks", {}, SLOW)).toBeVisible();
     expect(screen.getByText("Try again, or plan it later from the calendar.")).toBeVisible();
     const before = count("POST /v1/brands/b1/calendar/generate");
     click("Try again");
@@ -654,7 +662,7 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     await skipFrom("Connect your accounts");
     await h1(/photos/i);
     click("Skip for now");
-    await h1("Your first 4 weeks");
+    await h1("Your first weeks");
     expect(await screen.findByText("Nothing planned yet")).toBeVisible();
     expect(screen.getByText("Save your strategy, then plan your calendar.")).toBeVisible();
     expect(screen.getByRole("link", { name: "Go to calendar" })).toHaveAttribute(
@@ -678,7 +686,7 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     withStrategy();
     let posts = 0;
     routes["POST /v1/brands/b1/calendar/generate"] = () =>
-      json(202, { brand_id: "b1", job_id: ++posts === 1 ? "j2" : "j3" });
+      json(202, { brand_id: "b1", job_id: ++posts === 1 ? "j2" : "j3", weeks: 5 });
     // The first job was saved over meanwhile; the second plans.
     routes["GET /v1/jobs/j2"] = () =>
       json(200, generateJob("succeeded", { progress: 100, result: { outcome: "skipped" } }));
@@ -703,6 +711,111 @@ describe("FR-M1 real onboarding wizard strategy and calendar", () => {
     ).toBeVisible();
     expect(count("POST /v1/brands/b1/calendar/generate")).toBe(2);
     expect(screen.queryByText(/^0 posts planned/)).toBeNull();
+  });
+});
+
+describe("FR-D6 the brand's country in onboarding", { timeout: 20000 }, () => {
+  const PATCH = "PATCH /v1/brands/b1";
+  const language = (tag: string) => vi.spyOn(navigator, "language", "get").mockReturnValue(tag);
+  const countryField = () => screen.getByRole("combobox", { name: "Country" });
+  const sentCountries = () =>
+    calls
+      .filter((c) => `${c.method} ${c.path}` === PATCH && "country" in (c.body as object))
+      .map((c) => c.body);
+  const steps = () =>
+    calls
+      .filter((c) => c.method !== "GET" && !c.path.endsWith("/social-accounts/sync"))
+      .map((c) => (c.body && "country" in (c.body as object) ? "country" : c.path))
+      .slice(-3);
+  const PLANNED = ["country", "/v1/brands/b1/strategy", "/v1/brands/b1/calendar/generate"];
+
+  test("the_browser_country_is_prefilled_and_saved_before_planning", async () => {
+    language("de-DE");
+    withStrategy();
+    await toStrategyStep();
+    expect(countryField()).toHaveTextContent("Germany");
+    expect(sentCountries()).toEqual([]);
+    click("Continue");
+    await h1("Connect your accounts");
+    expect(sentCountries()).toEqual([{ country: "DE" }]);
+    expect(steps()).toEqual(PLANNED);
+  });
+
+  test("the_no_website_path_saves_the_changed_country_before_planning", async () => {
+    language("de-DE");
+    withStrategy();
+    routes["POST /v1/workspaces/w1/brands/manual"] = () =>
+      json(202, { brand_id: "b1", job_id: "j1" });
+    routes["GET /v1/jobs/j1"] = () => json(200, job("succeeded", { type: "manual_profile" }));
+    mount();
+    await h1("What's your website?");
+    click("I don't have a website");
+    await h1("Tell us about your business");
+    fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Nori" } });
+    fireEvent.change(screen.getByLabelText("What you do"), { target: { value: "Sushi." } });
+    fireEvent.click(screen.getByLabelText("Industry"));
+    fireEvent.click(await screen.findByRole("option", { name: "Restaurant" }));
+    click("Continue");
+    await h1("Choose how you'll post");
+    await screen.findByText("Proposed", {}, SLOW);
+    expect(countryField()).toHaveTextContent("Germany");
+    fireEvent.click(countryField());
+    fireEvent.click(await screen.findByRole("option", { name: "Australia" }));
+    expect(countryField()).toHaveTextContent("Australia");
+    click("Continue");
+    await h1("Connect your accounts");
+    expect(sentCountries()).toEqual([{ country: "AU" }]);
+    expect(steps()).toEqual(PLANNED);
+  });
+
+  test.each(["de", "de-419"])(
+    "a_language_without_a_country_asks_and_does_not_block_%s",
+    async (tag) => {
+      language(tag);
+      withStrategy();
+      await toStrategyStep();
+      expect(countryField()).toHaveTextContent("Choose a country");
+      expect(screen.getByText(/^Without a country, we plan no public holidays/)).toBeVisible();
+      click("Continue");
+      await h1("Connect your accounts");
+      expect(sentCountries()).toEqual([]);
+      expect(count("POST /v1/brands/b1/calendar/generate")).toBe(1);
+    },
+  );
+
+  test("a_cleared_guess_is_not_saved", async () => {
+    language("de-DE");
+    withStrategy();
+    await toStrategyStep();
+    fireEvent.click(countryField());
+    fireEvent.click(await screen.findByRole("option", { name: "No country" }));
+    expect(countryField()).toHaveTextContent("Choose a country");
+    click("Continue");
+    await h1("Connect your accounts");
+    expect(sentCountries()).toEqual([]);
+  });
+
+  test("a_guess_never_replaces_a_saved_country", async () => {
+    language("de-DE");
+    withStrategy();
+    routes["GET /v1/brands/b1/strategy"] = () => json(200, { ...STRATEGY, country: "AU" });
+    await toStrategyStep();
+    expect(countryField()).toHaveTextContent("Australia");
+    click("Continue");
+    await h1("Connect your accounts");
+    expect(sentCountries()).toEqual([]);
+  });
+
+  test("a_failed_country_save_says_so_and_plans_nothing", async () => {
+    language("de-DE");
+    withStrategy(null);
+    await toStrategyStep();
+    click("Continue");
+    expect(await screen.findByText("Couldn't save the strategy", {}, SLOW)).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1, name: "Choose how you'll post" })).toBeVisible();
+    expect(countryField()).toHaveTextContent("Germany");
+    expect(count("PUT /v1/brands/b1/strategy")).toBe(0);
+    expect(count("POST /v1/brands/b1/calendar/generate")).toBe(0);
   });
 });
 
@@ -771,7 +884,7 @@ describe("FR-N1 onboarding photos skip releases the draft hold", { timeout: 2500
       click("Skip for now");
       expect(screen.getByRole("heading", { level: 1, name: "Ask for real photos" })).toBeVisible();
       held.answer(json(204, null));
-      await h1("Your first 4 weeks");
+      await h1("Your first weeks");
       expect(count(SKIP)).toBe(1);
       expect(control("Exit")).toBeEnabled();
     },
@@ -784,7 +897,7 @@ describe("FR-N1 onboarding photos skip releases the draft hold", { timeout: 2500
       skip.click();
       skip.click();
     });
-    await h1("Your first 4 weeks");
+    await h1("Your first weeks");
     expect(count(SKIP)).toBe(1);
   });
 
@@ -826,7 +939,7 @@ describe("FR-N1 onboarding photos skip releases the draft hold", { timeout: 2500
     held.answer(json(201, PHOTO_LINK));
     expect(await screen.findByText("Link sent to owner@example.com", {}, SLOW)).toBeVisible();
     click("Continue");
-    await h1("Your first 4 weeks");
+    await h1("Your first weeks");
     expect(count(SKIP)).toBe(0);
   });
 });
@@ -904,7 +1017,7 @@ describe("FR-E1 first calendar says drafts wait for photos", { timeout: 25000 },
     await waitFor(() => expect(count(CALENDAR)).toBe(2), SLOW);
     click("Continue");
     expect(await screen.findByText(PLANNED, {}, SLOW)).toBeVisible();
-    expect(screen.queryByText("Couldn't plan your first 4 weeks")).toBeNull();
+    expect(screen.queryByText("Couldn't plan your first weeks")).toBeNull();
   });
 });
 

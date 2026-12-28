@@ -31,13 +31,15 @@ slot_router = APIRouter(prefix="/v1/calendar-slots", dependencies=[Depends(slot_
 class GenerateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    weeks: int = Field(default=4, ge=1, le=8)
+    # calendar.default_weeks when None
+    weeks: int | None = Field(default=None, ge=1, le=8)
     starts_on: date | None = None  # a local date; tomorrow in the brand's time zone when None
 
 
 class CalendarJobOut(BaseModel):
     brand_id: uuid.UUID
     job_id: uuid.UUID
+    weeks: int  # what the job plans; a job already waiting keeps its own
 
 
 class CitesOut(BaseModel):
@@ -82,6 +84,7 @@ class CalendarOut(BaseModel):
     timezone: str
     # While in the future, no post is written automatically: the brand waits for its owner photos.
     drafts_held_until: datetime | None
+    default_weeks: int  # what a generate without weeks plans now
     slots: list[SlotOut]
 
 
@@ -117,7 +120,7 @@ async def generate_calendar(
     job = await calendar.request(
         db, member.workspace_id, brand_id, weeks=body.weeks, starts_on=body.starts_on
     )
-    return CalendarJobOut(brand_id=brand_id, job_id=job.id)
+    return CalendarJobOut(brand_id=brand_id, job_id=job.id, weeks=job.payload["weeks"])
 
 
 @router.get("/{brand_id}/calendar")
@@ -133,6 +136,7 @@ async def get_calendar(
         brand_id=brand_id,
         timezone=timezone,
         drafts_held_until=held,
+        default_weeks=calendar.default_weeks(held),
         slots=[SlotOut.of(*r) for r in rows],
     )
 

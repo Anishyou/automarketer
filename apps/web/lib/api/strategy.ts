@@ -46,6 +46,7 @@ export function toStrategy(out: Out): Strategy {
     pillars: out.pillars,
     languages: out.languages.map((tag) => ({ name: languageName(tag), on: true })),
     mix: out.mix,
+    country: out.country,
     autopilot: out.autopilot,
     proposed: out.proposed,
     savedAt: out.saved_at,
@@ -53,7 +54,8 @@ export function toStrategy(out: Out): Strategy {
 }
 
 // The PUT body: the view's choices on the strategy they were loaded from (its language tags and
-// campaign dates), with names trimmed and blank angles dropped.
+// campaign dates), with names trimmed and blank angles dropped. The country is the brand's own
+// setting, not in it.
 export function toStrategyIn(view: Strategy, out: Out): In {
   return {
     objective: view.objective,
@@ -104,13 +106,18 @@ export const strategyQuery = (brandId: string) =>
   });
 
 // A brand's strategy as a form (FR-M1): loads it, holds the edits, suggests pillars once per visit
-// when a proposed strategy has none (FR-D2) and saves with PUT. `brandId` null waits.
-export function useStrategy(brandId: string | null) {
+// when a proposed strategy has none (FR-D2) and saves with PUT, after the brand's country when that
+// changed. `brandId` null waits. `guess` is the country a strategy not saved yet starts with when
+// the brand has none.
+export function useStrategy(brandId: string | null, guess: string | null = null) {
   const queryClient = useQueryClient();
   const path = { params: { path: { brand_id: brandId ?? "" } } };
   const query = useQuery({ ...strategyQuery(brandId ?? ""), enabled: brandId !== null });
   const out = query.data;
-  const loaded = React.useMemo(() => out && toStrategy(out), [out]);
+  const loaded = React.useMemo(
+    () => out && toStrategy(out.proposed ? { ...out, country: out.country ?? guess } : out),
+    [out, guess],
+  );
   // Edits belong to the strategy they were made on: language rows map to its tags by position, so
   // a different strategy underneath (another brand, a new proposal) starts the form again.
   const [edits, setEdits] = React.useState<{ out: Out; value: Strategy } | null>(null);
@@ -166,6 +173,19 @@ export function useStrategy(brandId: string | null) {
   const save = async (v: Strategy): Promise<StrategySave> => {
     if (!out) return "error";
     try {
+      if (v.country !== out.country) {
+        const { data, response } = await api.PATCH("/v1/brands/{brand_id}", {
+          ...path,
+          body: { country: v.country },
+        });
+        if (!data) return response.status === 422 ? "invalid" : "error";
+        // Saved, whatever the PUT answers; the other edits stay in the form.
+        const now = queryClient.setQueryData<Out>(["strategy", brandId], {
+          ...out,
+          country: data.country,
+        });
+        setEdits(now ? { out: now, value: v } : null);
+      }
       const { data, response } = await api.PUT("/v1/brands/{brand_id}/strategy", {
         ...path,
         body: toStrategyIn(v, out),
@@ -218,7 +238,3 @@ export function useBrandHeader(brandId: string): HeaderBrand {
     colour: fields?.colours.value.find((c) => HEX.test(c)) ?? null,
   };
 }
-
-// POST …/calendar/generate on the API's defaults: 4 weeks from tomorrow in the brand's zone. The
-// generated type marks the defaulted `weeks` required, so `{}` needs the cast.
-export const NEXT_4_WEEKS = {} as components["schemas"]["GenerateIn"];
