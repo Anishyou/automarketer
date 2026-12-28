@@ -17,7 +17,7 @@ from sqlalchemy.orm import contains_eager
 from app.core.errors import AppError
 from app.core.permissions import MATRIX, Permission
 from app.core.settings import get_settings
-from app.domain.accounts import Membership, Role, User, not_deleting
+from app.domain.accounts import Membership, User, not_deleting
 from app.domain.brands import Brand
 from app.domain.calendar import CalendarSlot
 from app.domain.jobs import Job, JobStatus
@@ -219,7 +219,7 @@ async def _recipients(db: AsyncSession, workspace_id: uuid.UUID) -> list[str]:
         )
     ).all()
     wanted = [m.email for m in members if m.approval_emails]
-    return wanted or [m.email for m in members if m.role == Role.owner]
+    return wanted or [m.email for m in members if m.role in MATRIX[Permission.own]]
 
 
 def render(cards: list[dict[str, str]], brand: str, until: str, to: str) -> Email:
