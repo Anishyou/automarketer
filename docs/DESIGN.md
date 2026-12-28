@@ -456,8 +456,9 @@ provider and viewport once.
   post, likes, comments, Badge "Example" and a Switch "Learn from this post", saved at once. A
   draft the reading left has the Banner "Your Instagram suggests changes" / "We read your latest
   posts on {d MMM}. Review the draft before it replaces your profile." Toasts: "We read your posts.
-  Review the draft for your profile.", "We read your posts. Your profile already fits them.", "We
-  need at least 3 posts with text to learn how you write.", "Instagram is disconnected" or
+  Review the draft for your profile.", "We read your posts. There's nothing to change in your profile.", "We
+  need at least 3 posts with text to learn how you write.", "Your profile is being updated. Try
+  again in a minute." (409, here and on "Re-crawl website"), "Instagram is disconnected" or
   "Couldn't read your Instagram posts". A viewer sees no buttons or switches.
 - `/brands/[id]/assets` (in the shell, title "Assets · AutoMarketer", no pill): the Asset library
   on the API, the brand name from its profile and no website line. Pages of 100 with a secondary

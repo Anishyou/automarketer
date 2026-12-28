@@ -19,7 +19,7 @@ from app.domain.accounts import Workspace
 from app.domain.assets import Asset
 from app.domain.brands import Brand, BrandProfileVersion
 from app.domain.calendar import CalendarSlot
-from app.domain.jobs import Job, JobStatus
+from app.domain.jobs import Job
 from app.domain.posts import Post
 from app.domain.social_accounts import SOCIAL_PLATFORMS, SocialAccount
 from app.providers.storage.base import Storage
@@ -146,21 +146,8 @@ async def recrawl(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID
     )
     if url is None:
         raise AppError("no_website", 422, "This brand has no website to crawl.")
-    if await brand_profile.has_draft(db, workspace_id, brand_id):
-        raise AppError(
-            "draft_pending", 409, "A draft is already waiting. Accept or discard it first."
-        )
-    pending = await db.scalar(
-        select(Job)
-        .where(
-            Job.workspace_id == workspace_id,
-            Job.type == "crawl",
-            Job.status.in_([JobStatus.queued, JobStatus.running]),
-            Job.payload["brand_id"].astext == str(brand_id),
-        )
-        .order_by(Job.created_at.desc())
-        .limit(1)
-    )
+    await brand_profile.refuse_busy(db, workspace_id, brand_id, other="voice_import")
+    pending = await brand_profile.pending_job(db, workspace_id, brand_id, "crawl")
     if pending is not None:
         return pending
     job = await _enqueue_crawl(db, workspace_id, brand_id)

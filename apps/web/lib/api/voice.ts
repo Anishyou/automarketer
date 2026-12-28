@@ -66,6 +66,7 @@ export function useVoice(brandId: string, onDraft: () => void) {
   React.useEffect(() => {
     if (!jobId || !status || !FINISHED.includes(status) || told.current === jobId) return;
     told.current = jobId;
+    queryClient.setQueryData<VoiceOut>(["voice", brandId], (v) => (v ? { ...v, job_id: null } : v));
     void refetch();
     onDraft();
     const outcome = status === "succeeded" ? result?.outcome : "failed";
@@ -75,7 +76,10 @@ export function useVoice(brandId: string, onDraft: () => void) {
         variant: "success",
       });
     else if (outcome === "unchanged")
-      toast({ title: "We read your posts. Your profile already fits them.", variant: "success" });
+      toast({
+        title: "We read your posts. There's nothing to change in your profile.",
+        variant: "success",
+      });
     else if (outcome === "too_few_posts")
       toast({ title: "We need at least 3 posts with text to learn how you write." });
     else if (result?.code === "account_disconnected")
@@ -85,7 +89,7 @@ export function useVoice(brandId: string, onDraft: () => void) {
         description: "Connect it again in Settings, then try again.",
       });
     else toast(failed);
-  }, [jobId, status, result, refetch, onDraft, toast]);
+  }, [jobId, status, result, refetch, onDraft, toast, queryClient, brandId]);
 
   const onImport = async () => {
     try {
@@ -99,6 +103,8 @@ export function useVoice(brandId: string, onDraft: () => void) {
       const code = new ApiError(response.status, error).code;
       if (code === "draft_pending")
         return toast({ title: "A draft is already waiting. Accept or discard it first." });
+      if (code === "profile_busy")
+        return toast({ title: "Your profile is being updated. Try again in a minute." });
       if (code === "instagram_not_connected") return void refetch();
     } catch {}
     toast(failed);

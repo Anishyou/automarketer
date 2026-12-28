@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.errors import AppError
 from app.domain.brands import Brand, BrandProfile, BrandProfileVersion, PageExtraction
+from app.domain.jobs import Job, JobStatus
 from app.providers.registry import ProviderRegistry
 
 log = structlog.get_logger()
@@ -346,6 +347,37 @@ async def discard_draft(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uui
 async def has_draft(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> bool:
     query = select(BrandProfileVersion.id).where(*_draft(workspace_id, brand_id))
     return await db.scalar(query) is not None
+
+
+async def pending_job(
+    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, type_: str
+) -> Job | None:
+    """The brand's queued or running job of this type."""
+    job: Job | None = await db.scalar(
+        select(Job)
+        .where(
+            Job.workspace_id == workspace_id,
+            Job.type == type_,
+            Job.status.in_([JobStatus.queued, JobStatus.running]),
+            Job.payload["brand_id"].astext == str(brand_id),
+        )
+        .order_by(Job.created_at.desc())
+        .limit(1)
+    )
+    return job
+
+
+async def refuse_busy(
+    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, other: str
+) -> None:
+    """A re-crawl and a voice import each leave a draft, so neither starts while the `other` runs
+    or while a draft waits: the later one would replace or relabel the earlier one's."""
+    if await has_draft(db, workspace_id, brand_id):
+        raise AppError(
+            "draft_pending", 409, "A draft is already waiting. Accept or discard it first."
+        )
+    if await pending_job(db, workspace_id, brand_id, other) is not None:
+        raise AppError("profile_busy", 409, "The profile is being updated. Try again in a minute.")
 
 
 def _invalid(errors: list[dict[str, Any]]) -> AppError:

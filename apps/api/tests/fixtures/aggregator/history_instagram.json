@@ -20,7 +20,7 @@
       "posts": [
         {
           "id": "18012345678901234",
-          "post": "Broth on since 5am \ud83c\udf5c\u0000\n#ramen",
+          "post": "Broth on since 5am \ud83c\udf5c\u0000\n#ramen\u202e",
           "postUrl": "https://www.instagram.com/p/abc/",
           "created": "2026-10-20T11:00:00.000Z",
           "mediaType": "IMAGE",
@@ -31,7 +31,7 @@
           "id": "18012345678901235",
           "post": null,
           "postUrl": "javascript:alert(1)",
-          "created": "yesterday",
+          "created": "9999-12-31T23:59:59-14:00",
           "mediaType": null,
           "likeCount": true,
           "commentsCount": -1

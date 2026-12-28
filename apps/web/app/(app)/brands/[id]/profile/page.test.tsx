@@ -487,7 +487,7 @@ describe("FR-N3 the voice from Instagram", () => {
 
   test.each([
     ["too_few_posts", "We need at least 3 posts with text to learn how you write."],
-    ["unchanged", "We read your posts. Your profile already fits them."],
+    ["unchanged", "We read your posts. There's nothing to change in your profile."],
     ["failed", "Couldn't read your Instagram posts"],
   ])("fr_n3_an_import_that_ends_%s_says_so", async (outcome, message) => {
     let state: object = voice({ job_id: "j5" });

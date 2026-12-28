@@ -14,12 +14,13 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError
 from app.core.settings import get_settings
 from app.domain.voice import VoicePost, VoiceReading
 from app.providers.aggregator import AggregatorClient, AggregatorError, build_aggregator
 from app.providers.text.base import ProviderError
 from app.providers.text.fake import CANNED
-from app.services import post_generation, voice
+from app.services import brands, post_generation, voice
 from app.workers.handlers import voice_import
 from tests.conftest import Committed
 from tests.helpers import as_, client_for, job_row, link_brand, make_app, make_worker, sql
@@ -114,7 +115,11 @@ class TestReading:
         assert reading.posts == 3
 
     def test_fr_n3_a_tag_used_once_is_no_habit(self) -> None:
-        posts = [post("#a #b #c #d"), post("#a and more"), post("plain ©")]
+        posts = [
+            post("#a #b #c #d #12 https://x.example/p#menu it&#39;s"),
+            post("#a and more"),
+            post("plain ©"),
+        ]
         reading = voice.read(posts, analysis())
         assert (reading.hashtags, reading.emoji) == (["#a"], "rarely")
 
@@ -251,6 +256,48 @@ class TestImport:
         ]
         assert again[0].id == first[0].id and again[0].likes == 77
         assert "Caption 1" not in text_provider.calls[0]["prompt"]
+
+    async def test_fr_n3_too_few_posts_left_ends_the_old_voice(self, rig: Rig) -> None:
+        await rig.learn()
+        await sql(rig.c.engine, "DELETE FROM brand_profile_versions WHERE version IS NULL")
+        async with AsyncSession(rig.c.engine) as db:
+            for p in (await rig.posts())[:3]:
+                await voice.set_excluded(db, p.id, True)
+        job, _ = await rig.learn()
+        assert job["result"] == {"outcome": "too_few_posts"}
+        async with AsyncSession(rig.c.engine) as db:
+            assert await voice.for_prompt(db, rig.c.workspace_id, rig.brand_id) is None
+        assert [p.excluded for p in await rig.posts()] == [True, True, True, False, False]
+
+    async def test_fr_n3_an_empty_answer_forgets_nothing(self, rig: Rig) -> None:
+        await rig.learn()
+        await sql(rig.c.engine, "DELETE FROM brand_profile_versions WHERE version IS NULL")
+        rig.fake.history[rig.key] = []
+        await rig.learn()
+        assert len(await rig.posts()) == 5
+        async with AsyncSession(rig.c.engine) as db:
+            assert await voice.for_prompt(db, rig.c.workspace_id, rig.brand_id) is not None
+
+    async def test_fr_n3_a_post_without_an_address_still_gives_evidence(self, rig: Rig) -> None:
+        rig.fake.history[rig.key] = [wire(i, f"No {i} #ramen", postUrl=None) for i in range(4)]
+        await rig.learn()
+        draft = await rig.draft()
+        assert draft is not None
+        for name in ("tone", "hashtags"):
+            assert draft["fields"][name]["evidence"]["url"] == "https://www.instagram.com/nori/"
+
+    async def test_fr_n3_an_import_and_a_recrawl_never_run_together(self, rig: Rig) -> None:
+        async with AsyncSession(rig.c.engine) as db:
+            await brands.recrawl(db, rig.c.workspace_id, rig.brand_id)
+        with pytest.raises(AppError) as caught:
+            await rig.request()
+        assert (caught.value.code, caught.value.status) == ("profile_busy", 409)
+        await sql(rig.c.engine, "DELETE FROM jobs")
+        await rig.request()
+        async with AsyncSession(rig.c.engine) as db:
+            with pytest.raises(AppError) as caught:
+                await brands.recrawl(db, rig.c.workspace_id, rig.brand_id)
+        assert caught.value.code == "profile_busy"
 
     @pytest.mark.parametrize("history", [[], [wire(0, "One"), wire(1, "Two"), wire(2, "")]])
     async def test_fr_n3_too_few_posts_say_nothing_about_a_voice(

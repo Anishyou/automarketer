@@ -376,7 +376,9 @@ make build       # docker build api + next build
   up to 5 signed photo covers, in a fixed number of statements per page)
 - Voice from Instagram (FR-N3): models `VoicePost` (`voice_posts`, the brand's last 50 posts, `excluded`) and
   `VoiceProfile` (`voice_profiles`, one `VoiceReading` per brand) in `app/domain/voice.py`; service
-  `app/services/voice.py`: `request` (one import at a time; 409 `instagram_not_connected`, `draft_pending`), `learn`
+  `app/services/voice.py`: `request` (one import at a time; 409
+  `instagram_not_connected`, `draft_pending`, and `profile_busy` while a re-crawl runs, as a re-crawl gets while an
+  import runs: `brand_profile.refuse_busy`), `learn`
   (the `voice_import` job: `AggregatorClient.recent_posts`, counts in code (`read`), tone and themes from the model
   (`VoiceAnalysis`); outcomes `draft`, `unchanged`, `too_few_posts`, `failed`), which leaves tone and hashtags as a
   profile draft through `brand_profile.suggest` (note `NOTE`, never over a field the user edited), and `for_prompt`,

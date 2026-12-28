@@ -13,7 +13,7 @@ from app.core.permissions import Permission
 from app.domain.accounts import Membership
 from app.domain.brands import Brand
 from app.domain.voice import VoicePost, VoiceReading
-from app.services import social_accounts, voice
+from app.services import brand_profile, social_accounts, voice
 
 brand_access = authorize(read=Permission.view, write=Permission.edit, resource=Brand)
 post_access = authorize(read=Permission.view, write=Permission.edit, resource=VoicePost)
@@ -60,7 +60,7 @@ class VoicePostPatch(BaseModel):
 async def get_voice(brand_id: uuid.UUID, db: Db, member: BrandAccess) -> VoiceOut:
     row = await voice.profile(db, member.workspace_id, brand_id)
     posts = await voice.posts(db, member.workspace_id, brand_id)
-    job = await voice.running(db, member.workspace_id, brand_id)
+    job = await brand_profile.pending_job(db, member.workspace_id, brand_id, voice.TYPE)
     key = await social_accounts.publish_key(db, brand_id, "instagram")
     return VoiceOut(
         connected=key is not None,

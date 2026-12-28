@@ -163,6 +163,8 @@ export function ApiProfile({ brandId }: { brandId: string }) {
       const code = new ApiError(response.status, error).code;
       if (code === "draft_pending")
         return toast({ title: "A draft is already waiting. Accept or discard it first." });
+      if (code === "profile_busy")
+        return toast({ title: "Your profile is being updated. Try again in a minute." });
       if (code === "no_website") return toast({ title: "This brand has no website to re-crawl." });
     } catch {}
     toast({

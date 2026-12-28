@@ -20,8 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.core.errors import AppError
 from app.core.security import SecretBox, SecretUnreadable
 from app.domain.brands import Brand, Strs
-from app.domain.jobs import Job, JobStatus
-from app.domain.social_accounts import read_profile_key
+from app.domain.jobs import Job
+from app.domain.social_accounts import SocialAccount, read_profile_key
 from app.domain.voice import EmojiUse, VoicePost, VoiceProfile, VoiceReading, VoiceTheme
 from app.providers.aggregator import AggregatorClient, AggregatorError
 from app.providers.aggregator.client import RecentPost
@@ -41,7 +41,10 @@ TAGS_MAX = 10
 SNIPPET_MAX_CHARS = 200
 NOTE = "From your Instagram posts"
 
-HASHTAG = re.compile(r"#(\w{1,60})")
+# Not the end of a link or an HTML entity, and with a letter in it.
+HASHTAG = re.compile(r"(?<![\w&/#])#(?=\w*[^\W\d_])(\w{1,60})")
+LINK = re.compile(r"https?://\S+")
+HANDLE = re.compile(r"@?([A-Za-z0-9._]{1,30})")
 # One emoji as people see it: flags, skin tones and joined ones count once.
 _EMOJI = "[\U0001f300-\U0001faff\u2600-\u27bf\u2b50\u2b55]"
 EMOJI = re.compile(
@@ -84,15 +87,12 @@ async def request(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID
         .where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
         .with_for_update(key_share=True)
     )
-    if (job := await running(db, workspace_id, brand_id)) is not None:
+    if (job := await brand_profile.pending_job(db, workspace_id, brand_id, TYPE)) is not None:
         return job
     if await social_accounts.publish_key(db, brand_id, "instagram") is None:
         raise AppError("instagram_not_connected", 409, "Connect the brand's Instagram first.")
     await brand_profile.get(db, workspace_id, brand_id)  # 404 without a profile to add to
-    if await brand_profile.has_draft(db, workspace_id, brand_id):
-        raise AppError(
-            "draft_pending", 409, "A draft is already waiting. Accept or discard it first."
-        )
+    await brand_profile.refuse_busy(db, workspace_id, brand_id, other="crawl")
     job = await JobQueue.enqueue(
         db,
         workspace_id=workspace_id,
@@ -101,21 +101,6 @@ async def request(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID
         max_attempts=3,
     )
     await db.commit()
-    return job
-
-
-async def running(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> Job | None:
-    job: Job | None = await db.scalar(
-        select(Job)
-        .where(
-            Job.workspace_id == workspace_id,
-            Job.type == TYPE,
-            Job.status.in_([JobStatus.queued, JobStatus.running]),
-            Job.payload["brand_id"].astext == str(brand_id),
-        )
-        .order_by(Job.created_at.desc())
-        .limit(1)
-    )
     return job
 
 
@@ -164,7 +149,7 @@ async def for_prompt(
         "emojis": reading.emojis,
         "typical_length": reading.typical_length,
         "best_themes": [t.name for t in reading.themes[:3]],
-        "examples": [p.caption[:EXAMPLE_MAX_CHARS] for p in best],
+        "examples": [LINK.sub("", p.caption)[:EXAMPLE_MAX_CHARS].strip() for p in best],
     }
 
 
@@ -268,12 +253,17 @@ async def learn(
         return {"outcome": "failed", "code": exc.code}
     await ctx.raise_if_cancelled()
 
+    if not recent:  # more likely a hiccup than an emptied account: keep what we have
+        return {"outcome": "too_few_posts"}
     async with AsyncSession(engine, expire_on_commit=False) as db:
         await _store(db, workspace_id, brand_id, recent)
-        await db.commit()
         usable = [
             p for p in await posts(db, workspace_id, brand_id) if p.caption and not p.excluded
         ]
+        if len(usable) < MIN_POSTS:
+            # What an earlier import read from posts that no longer count must not go on.
+            await db.execute(delete(VoiceProfile).where(VoiceProfile.brand_id == brand_id))
+        await db.commit()
     if len(usable) < MIN_POSTS:
         return {"outcome": "too_few_posts"}
     await ctx.set_progress(40)
@@ -308,10 +298,11 @@ async def learn(
             reading,
             usable[shows_it - 1] if 1 <= shows_it <= len(usable) else usable[0],
         )
-        changed = await brand_profile.suggest(db, workspace_id, brand_id, job_id, fields, NOTE)
+        await brand_profile.suggest(db, workspace_id, brand_id, job_id, fields, NOTE)
         await db.commit()
-    log.info("voice_learned", brand_id=str(brand_id), posts=len(usable), draft=changed)
-    return {"outcome": "draft" if changed else "unchanged"}
+        draft = await brand_profile.has_draft(db, workspace_id, brand_id)
+    log.info("voice_learned", brand_id=str(brand_id), posts=len(usable), draft=draft)
+    return {"outcome": "draft" if draft else "unchanged"}
 
 
 async def _store(
@@ -322,8 +313,6 @@ async def _store(
     await db.execute(
         delete(VoicePost).where(VoicePost.brand_id == brand_id, VoicePost.remote_id.not_in(keep))
     )
-    if not recent:
-        return
     stmt = insert(VoicePost).values(
         [{"workspace_id": workspace_id, "brand_id": brand_id, **vars(p)} for p in recent]
     )
@@ -343,13 +332,22 @@ async def _fields(
     reading: VoiceReading,
     shows_it: VoicePost,
 ) -> dict[str, dict[str, Any]]:
-    """The profile fields the posts speak for, as ProfileField dumps with the post as evidence.
-    The account's hashtags come first, then the profile's own."""
+    """The profile fields the posts speak for, as ProfileField dumps with the post as evidence
+    (the account's address when the post's is unknown: without evidence a field counts as typed
+    in). The account's hashtags come first, then the profile's own."""
+    handle = await db.scalar(
+        select(SocialAccount.handle)
+        .where(SocialAccount.brand_id == brand_id, SocialAccount.platform == "instagram")
+        .order_by(SocialAccount.disconnected_at.desc().nulls_first(), SocialAccount.id.desc())
+        .limit(1)
+    )
+    known = HANDLE.fullmatch(handle or "")
+    account = f"https://www.instagram.com/{known[1] + '/' if known else ''}"
 
-    def field(value: Any, post: VoicePost | None) -> dict[str, Any]:
-        evidence = post and post.url and {"url": post.url, "snippet": _snippet(post)}
+    def field(value: Any, post: VoicePost) -> dict[str, Any]:
+        evidence = {"url": post.url or account, "snippet": post.caption[:SNIPPET_MAX_CHARS]}
         confidence = 0.9 if reading.posts >= SURE_FROM else 0.7
-        return {"value": value, "confidence": confidence, "evidence": evidence or None}
+        return {"value": value, "confidence": confidence, "evidence": evidence}
 
     fields = {
         "tone": field(reading.model_dump(include={"words", "dos", "donts"}), shows_it),
@@ -366,11 +364,7 @@ async def _fields(
                 for p in await posts(db, workspace_id, brand_id)
                 if not p.excluded and top in p.caption.casefold()
             ),
-            None,
+            shows_it,
         )
         fields["hashtags"] = field([*reading.hashtags, *rest][:30], used_in)
     return fields
-
-
-def _snippet(post: VoicePost) -> str:
-    return post.caption[:SNIPPET_MAX_CHARS]

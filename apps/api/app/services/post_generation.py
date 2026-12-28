@@ -131,8 +131,9 @@ POST_SYSTEM = (
     "When there is a first_comment, it adds one short thought to the post. When the data has "
     "rejected, a reviewer turned down the previous version of this post for those reasons, and "
     "the new post must avoid them. When the data has banned_words, never use any of them. When "
-    "the data has voice, it shows how the brand writes its own posts: match that length, use of "
-    "emoji and style, but never copy an example or reuse its offers, dates or facts."
+    "the data has voice, it shows how the brand writes on Instagram: match its style and use of "
+    "emoji, and on Instagram its length, but never copy an example or reuse its offers, dates or "
+    "facts."
 )
 
 POST_PROMPT_HEADER = "Brand profile, vertical guide, post, objective and language:\n"

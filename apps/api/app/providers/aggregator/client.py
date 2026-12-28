@@ -6,7 +6,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from app.core.errors import AppError
@@ -36,6 +36,7 @@ MAX_HANDLE = 200
 RECENT_POSTS = 50
 RECENT_MAX_BYTES = 4 * 1024 * 1024  # 50 captions and their media addresses
 MAX_CAPTION = 5_000
+HIDDEN = ("Cc", "Cf", "Cs")
 # PostMetrics field -> analytics wire name (FR-I1); a dict: publishers.base would be a cycle.
 METRIC_FIELDS = {
     "impressions": "impressionsCount",
@@ -107,23 +108,27 @@ def _url(value: Any) -> str | None:
 def _handle(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
-    kept = "".join(c for c in value if unicodedata.category(c) not in ("Cc", "Cf", "Cs"))
+    kept = "".join(c for c in value if unicodedata.category(c) not in HIDDEN)
     return kept[:MAX_HANDLE] or None
 
 
 def _caption(value: Any) -> str:
     if not isinstance(value, str):
         return ""
-    kept = "".join(c for c in value if c == "\n" or unicodedata.category(c) not in ("Cc", "Cs"))
+    # The joiners stay: emoji and some scripts need them. Other invisible characters go.
+    kept = "".join(
+        c for c in value if c in "\n\u200c\u200d" or unicodedata.category(c) not in HIDDEN
+    )
     return kept[:MAX_CAPTION].strip()
 
 
 def _when(value: Any) -> datetime | None:
     try:
         at = datetime.fromisoformat(value)
-    except (TypeError, ValueError):
+        at = at.astimezone(UTC) if at.tzinfo else at.replace(tzinfo=UTC)
+    except (TypeError, ValueError, OverflowError):
         return None
-    return at if at.tzinfo else at.replace(tzinfo=UTC)
+    return at if at.year >= 2010 and at <= datetime.now(UTC) + timedelta(days=1) else None
 
 
 def _recent(value: Any) -> RecentPost | None:

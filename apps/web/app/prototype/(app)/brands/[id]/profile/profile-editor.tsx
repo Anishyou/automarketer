@@ -74,7 +74,10 @@ export function ProfileEditor({
     if (reading >= 100) {
       setReading(null);
       setVoice((v) => ({ ...v, learnedAt: now }));
-      toast({ title: "We read your posts. Your profile already fits them.", variant: "success" });
+      toast({
+        title: "We read your posts. There's nothing to change in your profile.",
+        variant: "success",
+      });
       return;
     }
     const timer = window.setTimeout(() => setReading(reading + 10), RECRAWL_MS / 10);
