@@ -119,6 +119,19 @@ describe("FR-M1 session gate", () => {
     expect(nav.replace).not.toHaveBeenCalled();
   }, 30000);
 
+  test("a_failed_refetch_keeps_the_page", async () => {
+    calls.mockResolvedValue(json(200, ME));
+    mount();
+    await screen.findByText("page body");
+    const before = meCalls().length;
+    calls.mockResolvedValue(json(500, err("internal")));
+    window.dispatchEvent(new Event("visibilitychange")); // back on the tab: refetch, 3 retries
+    await waitFor(() => expect(meCalls().length).toBe(before + 4), { timeout: 12000 });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.getByText("page body")).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load your account")).toBeNull();
+  }, 30000);
+
   test("ac10_pending_request_shows_an_aria_busy_container", async () => {
     calls.mockReturnValue(new Promise(() => {}));
     mount();

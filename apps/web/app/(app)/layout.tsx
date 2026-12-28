@@ -63,7 +63,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     });
   };
 
-  if (me.isError && !isUnauthenticated(me.error)) {
+  // A failed refetch keeps the page: it may hold what can't be shown again, like a new API key.
+  if (me.isError && !me.data && !isUnauthenticated(me.error)) {
     return (
       <main className="mx-auto max-w-2xl px-4 py-16">
         <Banner
