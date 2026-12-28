@@ -1135,9 +1135,9 @@ Purpose: approve, edit or reject each post waiting for you, fastest path first.
   another post or brand with changes asks the same, then goes on (focus back on what was pressed);
   an Undo from a toast meanwhile does not take the screen away from the form. Field errors mirror
   the API's limits ("Write a caption.", "Keep it under {limit} characters. It's {n} now.", "Use up
-  to 15 hashtags.", "Each hashtag can be up to 30 characters.", "Hashtags can't contain # or
-  spaces.", "Use each hashtag once.", compared after NFKC and case folding as the API does,
-  "Describe the photo in a few words.", "Keep it under 250 characters. It's {n} now." for the photo
+  to 5 hashtags." on Instagram and "Use up to 15 hashtags." elsewhere, "Each hashtag can be up to
+  30 characters.", "Hashtags can't contain # or spaces.", "Use each hashtag once.",
+  compared after NFKC and case folding as the API does, "Describe the photo in a few words.", "Keep it under 250 characters. It's {n} now." for the photo
   description, "Pick a time in the future, at most 366 days ahead."); other failures are a danger
   Banner in the form ("Couldn't save changes" / "Check the values and try again." or "Check your
   connection and try again."; "Someone changed this post" / "Cancel to load their version, then edit

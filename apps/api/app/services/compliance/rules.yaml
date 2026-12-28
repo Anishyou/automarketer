@@ -4,7 +4,7 @@
 #       ai_label (any AI-generated image -> flag). Phrases match whole words, ignoring case.
 
 platforms:
-  instagram: {max_hashtags: 15}
+  instagram: {max_hashtags: 5}
   facebook: {max_hashtags: 15}
   gbp: {max_hashtags: 15}
   linkedin: {max_hashtags: 15}

@@ -19,7 +19,7 @@ export const CAPTION_LIMIT: Record<Platform, number> = {
   google_business: 1500,
   linkedin: 3000,
 };
-const MAX_TAGS = 15;
+const maxTags = (p: Platform) => (p === "instagram" ? 5 : 15);
 const MAX_TAG = 30;
 const MAX_ALT = 250;
 const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
@@ -127,7 +127,8 @@ export function checkEdit(e: EditState, tz: string, now: number) {
   }
   if (tagsSent) {
     const seen = new Set(d.hashtags.map(norm));
-    if (d.hashtags.length > MAX_TAGS) errors.hashtags = `Use up to ${MAX_TAGS} hashtags.`;
+    const max = maxTags(o.platform);
+    if (d.hashtags.length > max) errors.hashtags = `Use up to ${max} hashtags.`;
     else if (d.hashtags.some((t) => length(t) > MAX_TAG))
       errors.hashtags = `Each hashtag can be up to ${MAX_TAG} characters.`;
     else if (d.hashtags.some((t) => /[#\p{Cc}\p{Cf}]/u.test(t)))
@@ -239,7 +240,7 @@ export function EditForm({
             onChange={(e) => onChange({ tags: e.target.value })}
           />
           <FieldDescription id={`${id}-tags-help`}>
-            Up to {MAX_TAGS}, separated by spaces.
+            Up to {maxTags(platform)}, separated by spaces.
           </FieldDescription>
           {error("hashtags")}
         </Field>

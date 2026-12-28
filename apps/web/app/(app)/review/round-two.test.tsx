@@ -571,7 +571,7 @@ describe("FR-G1 review queue, round 2", () => {
     const tags = inCard().getByRole("textbox", { name: "Hashtags" });
     type(tags, Array.from({ length: 16 }, (_, i) => `#t${i}`).join(" "));
     save();
-    expect(await inCard().findByText("Use up to 15 hashtags.", {}, SLOW)).toBeVisible();
+    expect(await inCard().findByText("Use up to 5 hashtags.", {}, SLOW)).toBeVisible();
     await waitFor(() => expect(document.activeElement).toBe(tags));
   });
 

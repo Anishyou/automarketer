@@ -370,7 +370,7 @@ class TestFR_E1:
         assert v["first_comment"]
         assert v["link"] is None
         assert v["visual_reason"]
-        assert 5 <= len(v["hashtags"]) <= 15
+        assert 3 <= len(v["hashtags"]) <= 5
         assert v["hashtags"][:2] == ["norikitchen", "handrolls"]
         assert not any(t.startswith("#") for t in v["hashtags"])
 

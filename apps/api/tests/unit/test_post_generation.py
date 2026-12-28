@@ -11,7 +11,7 @@ from pydantic import BaseModel, ValidationError
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 LIMITS = {"instagram": 2200, "facebook": 63206, "gbp": 1500, "linkedin": 3000}
-TAGS = {"instagram": (5, 15), "facebook": (5, 15), "gbp": (0, 0), "linkedin": (5, 15)}
+TAGS = {"instagram": (3, 5), "facebook": (5, 15), "gbp": (0, 0), "linkedin": (5, 15)}
 
 
 def pg() -> Any:

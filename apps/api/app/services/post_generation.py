@@ -76,7 +76,7 @@ class PlatformRule:
 
 
 PLATFORM_RULES: dict[Platform, PlatformRule] = {
-    "instagram": PlatformRule(2200, 5, 15, link=False, first_comment=True, aspect="4:5"),
+    "instagram": PlatformRule(2200, 3, 5, link=False, first_comment=True, aspect="4:5"),
     "facebook": PlatformRule(63206, 5, 15, link=True, first_comment=False, aspect="1:1"),
     "gbp": PlatformRule(1500, 0, 0, link=True, first_comment=False, aspect="1:1"),
     "linkedin": PlatformRule(3000, 5, 15, link=True, first_comment=False, aspect="1:1"),
