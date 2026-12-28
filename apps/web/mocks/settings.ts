@@ -111,11 +111,13 @@ export const webhooks: Webhook[] = [
     url: "https://hooks.example.com/catch/48213/automarketer",
     events: ["post.needs_review", "post.published"],
     lastDelivery: { at: "2026-10-22T08:40:00Z", status: 200 },
+    off: false,
   },
   {
     id: "wh-ops",
     url: "https://ops.satohospitality.example/automarketer",
     events: ["post.failed"],
     lastDelivery: { at: "2026-10-21T18:02:00Z", status: 500 },
+    off: false,
   },
 ];

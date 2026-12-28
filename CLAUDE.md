@@ -266,7 +266,8 @@ make build       # docker build api + next build
   `secret_aad(id)`), `apps/api/app/services/webhooks.py`: `enqueue(s, post_id, event)` in the transaction that changed
   the post (a savepoint, never raises), called where a post becomes ready to review (`post_generation.generate`,
   `review.regenerate`, `video_render`), is published or fails (`publishing.settle`, `scheduler._reconcile`; never for
-  `exported`); one `webhook_delivery` job per address, its id the delivery id; `signature`; an address may hold a secret,
+  `exported`); one `webhook_delivery` job per address, its id the delivery id, claimed only when no other
+  work is due; `signature`; `failures` at `OFF_AFTER` (50) in a row switch an address off until a test gets through; an address may hold a secret,
   so log and audit only its host. Router `apps/api/app/api/webhooks.py` (`GET/POST
   /v1/workspaces/{workspace_id}/webhooks`, `DELETE /v1/webhooks/{webhook_id}`, `POST …/test`; no API keys)
 - Members and invites (FR-A3/A5): `Invite` in `app/domain/accounts.py` (`invites`, one open per (workspace, email), the

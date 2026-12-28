@@ -27,6 +27,7 @@ def upgrade() -> None:
     sa.Column('secret', sa.LargeBinary(), nullable=False),
     sa.Column('last_delivery_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('last_status', sa.Integer(), nullable=True),
+    sa.Column('failures', sa.Integer(), server_default='0', nullable=False),
     sa.Column('workspace_id', sa.Uuid(), nullable=False),
     sa.Column('id', sa.Uuid(), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),

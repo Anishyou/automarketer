@@ -25,7 +25,7 @@ async def run(
     ctx: JobContext, payload: dict[str, Any], *, client: SafeHttpClient | None = None
 ) -> dict[str, Any]:
     p = WebhookDeliveryPayload.model_validate(payload)
-    http = client or SafeHttpClient()
+    http = client or SafeHttpClient(timeout=webhooks.TIMEOUT)
     try:
         return await webhooks.deliver(
             ctx.queue.engine,

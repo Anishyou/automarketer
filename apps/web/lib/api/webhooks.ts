@@ -23,6 +23,7 @@ export const webhooksQuery = (workspaceId: string | undefined) =>
               status: h.last_status,
             }
           : null,
+        off: h.off,
       }));
     },
   });

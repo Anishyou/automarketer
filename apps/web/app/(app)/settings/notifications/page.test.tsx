@@ -62,6 +62,7 @@ beforeEach(() => {
       created_at: "2026-10-01T08:00:00Z",
       last_delivery_at: "2026-10-22T08:40:00Z",
       last_status: 500,
+      off: false,
     },
   ];
   items = [
@@ -216,6 +217,15 @@ describe("FR-G6 webhooks", () => {
     expect(one).toHaveTextContent("error 500");
   });
 
+  test("fr_g6_one_that_was_switched_off_says_how_to_switch_it_on", async () => {
+    hooks[0].off = true;
+    mount();
+    const one = await row("https://hooks.example/one");
+    expect(one).toHaveTextContent("Switched off");
+    expect(one).toHaveTextContent("A test that gets through switches it on again.");
+    expect(one).not.toHaveTextContent("Failing");
+  });
+
   test("fr_g6_adding_one_shows_its_secret_once", async () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Add webhook" }));
@@ -234,6 +244,8 @@ describe("FR-G6 webhooks", () => {
         { url: "https://hooks.example/two", events: ["post.needs_review"] },
       ],
     ]);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(dialog.getByRole("textbox", { name: "Signing secret" })).toBeVisible();
     fireEvent.click(dialog.getByRole("button", { name: "Done" }));
     expect(await row("https://hooks.example/two")).toHaveTextContent("No deliveries yet");
     expect(screen.queryByDisplayValue("whsec_abc")).toBeNull();

@@ -3102,6 +3102,8 @@ export interface components {
             last_delivery_at: string | null;
             /** Last Status */
             last_status: number | null;
+            /** Off */
+            off: boolean;
             /** Secret */
             secret: string;
         };
@@ -3114,7 +3116,8 @@ export interface components {
         };
         /**
          * WebhookOut
-         * @description Never the secret. `last_status` is null when the last attempt had no answer.
+         * @description Never the secret. `last_status` is null when the last attempt had no answer; `off`: it failed
+         *     so often that nothing is sent until a test gets through.
          */
         WebhookOut: {
             /**
@@ -3135,6 +3138,8 @@ export interface components {
             last_delivery_at: string | null;
             /** Last Status */
             last_status: number | null;
+            /** Off */
+            off: boolean;
         };
         /** WebhookTestOut */
         WebhookTestOut: {

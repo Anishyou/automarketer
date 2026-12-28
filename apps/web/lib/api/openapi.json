@@ -9638,6 +9638,10 @@
             ],
             "title": "Last Status"
           },
+          "off": {
+            "type": "boolean",
+            "title": "Off"
+          },
           "secret": {
             "type": "string",
             "title": "Secret"
@@ -9651,6 +9655,7 @@
           "created_at",
           "last_delivery_at",
           "last_status",
+          "off",
           "secret"
         ],
         "title": "WebhookCreatedOut"
@@ -9736,6 +9741,10 @@
               }
             ],
             "title": "Last Status"
+          },
+          "off": {
+            "type": "boolean",
+            "title": "Off"
           }
         },
         "type": "object",
@@ -9745,10 +9754,11 @@
           "events",
           "created_at",
           "last_delivery_at",
-          "last_status"
+          "last_status",
+          "off"
         ],
         "title": "WebhookOut",
-        "description": "Never the secret. `last_status` is null when the last attempt had no answer."
+        "description": "Never the secret. `last_status` is null when the last attempt had no answer; `off`: it failed\nso often that nothing is sent until a test gets through."
       },
       "WebhookTestOut": {
         "properties": {

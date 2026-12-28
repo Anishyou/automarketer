@@ -115,7 +115,9 @@ expected = hmac.new(secret.encode(), t.encode() + b"." + raw_body, hashlib.sha25
 ok = hmac.compare_digest(expected, v1) and abs(time.time() - int(t)) < 300
 ```
 
-Any answer outside 200 to 299 (a redirect too), or none, is tried again, 12 times over about 3 hours. A repeat has
+Any answer outside 200 to 299 (a redirect too), or none within 5 seconds, is tried again, 12 times over 3 to 4 hours.
+After 50 failed attempts in a row a webhook is switched off: its events are dropped until a Send test gets through.
+Deliveries wait until the worker has no other work due. A repeat has
 the same `id` and `X-AutoMarketer-Delivery`, so a receiver can ignore one it has seen; events can arrive out of order.
 Only public addresses are called. Secrets are encrypted with `TOKEN_ENCRYPTION_KEY`: after changing it, remove each
 webhook and add it again.

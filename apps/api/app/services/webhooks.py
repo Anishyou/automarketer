@@ -22,14 +22,20 @@ from app.core.security import SecretBox, SecretUnreadable, new_webhook_secret
 from app.domain.accounts import Workspace
 from app.domain.calendar import CalendarSlot
 from app.domain.posts import Post, PostVariant
-from app.domain.webhooks import Webhook, WebhookEvent, secret_aad
-from app.services import audit
+from app.domain.webhooks import OFF_AFTER, Webhook, WebhookEvent, secret_aad
+from app.services import audit, rate_limit
 from app.workers.queue import JobContext, JobQueue
 
 log = structlog.get_logger()
 
 MAX_WEBHOOKS = 10  # per workspace; each event makes a job for every one
+TIMEOUT = 5.0  # seconds for one request: a worker runs one job at a time
+TEST_LIMIT = 10  # tests of one webhook a minute
 MAX_ATTEMPTS = 12  # backoff 10 s doubling up to an hour: the last one over 3 hours after the first
+
+
+# What trying again can't change.
+NEVER = {"invalid_url", "blocked_scheme", "blocked_address"}
 
 
 def _host(url: str) -> str:
@@ -49,10 +55,10 @@ async def create(
     await db.execute(
         select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(key_share=True)
     )
-    count = await db.scalar(
-        select(func.count()).select_from(Webhook).where(Webhook.workspace_id == workspace_id)
-    )
-    if (count or 0) >= MAX_WEBHOOKS:
+    urls = list(await db.scalars(select(Webhook.url).where(Webhook.workspace_id == workspace_id)))
+    if url in urls:
+        raise AppError("webhook_exists", 409, "This address is already in the list.")
+    if len(urls) >= MAX_WEBHOOKS:
         raise AppError(
             "too_many_webhooks",
             409,
@@ -119,7 +125,9 @@ async def enqueue(s: AsyncSession, post_id: uuid.UUID, event: WebhookEvent) -> i
                 await s.scalars(
                     select(Webhook.id)
                     .where(
-                        Webhook.workspace_id == post.workspace_id, Webhook.events.contains([event])
+                        Webhook.workspace_id == post.workspace_id,
+                        Webhook.events.contains([event]),
+                        Webhook.failures < OFF_AFTER,
                     )
                     .order_by(Webhook.id)
                 )
@@ -154,8 +162,13 @@ async def enqueue(s: AsyncSession, post_id: uuid.UUID, event: WebhookEvent) -> i
                     max_attempts=MAX_ATTEMPTS,
                 )
             return len(hooks)
-    except Exception:
-        log.warning("webhook_enqueue_failed", post_id=str(post_id), webhook_event=event)
+    except Exception as exc:
+        log.warning(
+            "webhook_enqueue_failed",
+            post_id=str(post_id),
+            webhook_event=event,
+            error=type(exc).__name__,
+        )
         return 0
 
 
@@ -169,7 +182,7 @@ def signature(secret: str, timestamp: int, body: bytes) -> str:
 async def _send(
     client: SafeHttpClient, url: str, secret: str, delivery_id: uuid.UUID, body: dict[str, Any]
 ) -> int | None:
-    """The answer's status, or None without one (or with one longer than we read)."""
+    """The answer's status, or None without one. Its body is never read."""
     raw = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
     headers = {
         "Content-Type": "application/json",
@@ -178,9 +191,11 @@ async def _send(
         "X-AutoMarketer-Signature": signature(secret, int(time.time()), raw),
     }
     try:
-        return (await client.post(url, json=raw, headers=headers)).status
+        return (await client.post(url, json=raw, headers=headers, read_body=False)).status
     except FetchError as exc:
         log.info("webhook_no_answer", webhook_host=_host(url), code=exc.code)
+        if exc.code in NEVER:
+            raise
         return None
 
 
@@ -210,13 +225,24 @@ async def _attempt(
             "webhook_secret_unreadable", 409, "Remove this webhook and add it again."
         ) from None
     await db.commit()
-    status = await _send(client, url, secret, delivery_id, body)
+    refused: FetchError | None = None
+    status = None
+    try:
+        status = await _send(client, url, secret, delivery_id, body)
+    except FetchError as exc:
+        refused = exc
     await db.execute(
         update(Webhook)
         .where(Webhook.id == webhook_id)
-        .values(last_delivery_at=func.now(), last_status=status)
+        .values(
+            last_delivery_at=func.now(),
+            last_status=status,
+            failures=0 if delivered(status) else Webhook.failures + 1,
+        )
     )
     await db.commit()
+    if refused is not None:
+        raise refused
     return status
 
 
@@ -227,12 +253,19 @@ def delivered(status: int | None) -> bool:
 async def test(
     db: AsyncSession, client: SafeHttpClient, box: SecretBox, webhook_id: uuid.UUID
 ) -> int | None:
-    """Sends a `webhook.test` now, once; the answer's status or None."""
+    """Sends a `webhook.test` now, once; the answer's status or None. One that gets through also
+    switches a webhook on again."""
+    count, retry_after = await rate_limit.hit(db, f"webhook_test:{webhook_id}", 60)
+    if count > TEST_LIMIT:
+        raise rate_limit.too_many(retry_after)
     hook = await db.get(Webhook, webhook_id)
     if hook is None:
         raise AppError("webhook_not_found", 404, "Webhook not found")
     at = datetime.now(UTC).isoformat()
-    return await _attempt(db, client, box, hook, uuid7(), "webhook.test", at, {})
+    try:
+        return await _attempt(db, client, box, hook, uuid7(), "webhook.test", at, {})
+    except FetchError:
+        return None
 
 
 async def deliver(
@@ -246,16 +279,19 @@ async def deliver(
     data: dict[str, Any],
 ) -> dict[str, Any]:
     """The `webhook_delivery` job. Every attempt has the job's id as its delivery id, so a receiver
-    can ignore a repeat; anything but a 2xx makes the queue try again."""
+    can ignore a repeat; anything but a 2xx makes the queue try again, unless that can't help."""
     async with AsyncSession(engine) as db:
         hook = await db.scalar(
             select(Webhook).where(
                 Webhook.id == webhook_id, Webhook.workspace_id == ctx.workspace_id
             )
         )
-        if hook is None:
+        if hook is None or hook.off:
             return {"outcome": "skipped"}
-        status = await _attempt(db, client, box, hook, ctx.job_id, event, occurred_at, data)
+        try:
+            status = await _attempt(db, client, box, hook, ctx.job_id, event, occurred_at, data)
+        except AppError as exc:  # its secret can't be read, or its address may not be called
+            return {"outcome": "failed", "code": exc.code}
     if not delivered(status):
         answer = "nothing" if status is None else str(status)
         raise AppError("webhook_failed", 502, f"The webhook's address answered {answer}")

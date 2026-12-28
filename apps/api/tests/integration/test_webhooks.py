@@ -23,7 +23,7 @@ from app.main import app
 from app.services import webhooks
 from app.workers.handlers import webhook_delivery
 from tests.conftest import Committed
-from tests.helpers import SignIn, as_, job_row, make_worker, queue_cls, seed_post, sql
+from tests.helpers import SignIn, add_job, as_, job_row, make_worker, queue_cls, seed_post, sql
 from tests.integration.test_crawl_job import other_workspace
 from tests.integration.test_publish_notices import isolate, storage  # noqa: F401  (fixtures)
 from tests.integration.test_publishing import Rig as Publishing
@@ -40,6 +40,7 @@ class Receiver:
         self.requests: list[httpx.Request] = []
         self.answers: list[int | Exception] = []
         self.address = "93.184.216.34"
+        self.headers: dict[str, str] = {}
 
     async def resolve(self, host: str, port: int) -> list[str]:
         return [self.address]
@@ -49,7 +50,7 @@ class Receiver:
         answer = self.answers.pop(0) if self.answers else 200
         if isinstance(answer, Exception):
             raise answer
-        return Response(answer)
+        return Response(answer, headers=self.headers)
 
     def client(self) -> SafeHttpClient:
         return SafeHttpClient(
@@ -154,8 +155,8 @@ class TestManage:
         assert (await hooks.post(**body)).status_code == 422
 
     async def test_fr_g6_a_workspace_can_have_ten(self, hooks: Hooks) -> None:
-        for _ in range(webhooks.MAX_WEBHOOKS):
-            await hooks.create()
+        for n in range(webhooks.MAX_WEBHOOKS):
+            await hooks.create(url=f"{URL}/{n}")
         assert code(await hooks.post()) == (409, "too_many_webhooks")
 
     async def test_fr_g6_a_removed_one_is_gone_and_both_changes_are_in_the_audit_log(
@@ -212,6 +213,35 @@ class TestSendTest:
         assert item["last_status"] == status
         assert item["last_delivery_at"] is not None
 
+    async def test_fr_g6_the_same_address_twice_is_409(self, hooks: Hooks) -> None:
+        await hooks.create()
+        assert code(await hooks.post(events=["post.published"])) == (409, "webhook_exists")
+
+    async def test_fr_g6_the_answers_body_does_not_matter(
+        self, hooks: Hooks, receiver: Receiver
+    ) -> None:
+        receiver.headers = {"Content-Encoding": "br", "Content-Length": "99999999"}
+        made = await hooks.create()
+        assert (await hooks.test(made["id"])).json()["delivered"] is True
+
+    async def test_nfr_s7_ten_tests_a_minute(self, hooks: Hooks) -> None:
+        made = await hooks.create()
+        answers = [(await hooks.test(made["id"])).status_code for _ in range(11)]
+        assert answers == [200] * 10 + [429]
+
+    async def test_fr_g6_a_test_that_gets_through_switches_it_on_again(
+        self, hooks: Hooks, receiver: Receiver, db_session: AsyncSession
+    ) -> None:
+        made = await hooks.create()
+        assert made["off"] is False
+        await db_session.execute(text("UPDATE webhooks SET failures = 50"))
+        assert (await hooks.items())[0]["off"] is True
+        receiver.answers = [500, 200]
+        await hooks.test(made["id"])
+        assert (await hooks.items())[0]["off"] is True
+        await hooks.test(made["id"])
+        assert (await hooks.items())[0]["off"] is False
+
     async def test_nfr_s3_an_address_inside_our_network_is_never_called(
         self, hooks: Hooks, receiver: Receiver
     ) -> None:
@@ -229,7 +259,7 @@ async def add_hook(c: Committed, events: list[str], workspace_id: uuid.UUID | No
             app.state.secret_box,
             workspace_id or c.workspace_id,
             user,
-            URL,
+            f"{URL}/{uuid.uuid4().hex}",
             events,  # type: ignore[arg-type]
         )
 
@@ -322,6 +352,70 @@ class TestDelivery:
             ).run_once()
         assert (await job_row(committed.engine, job["id"]))["result"] == {"outcome": "skipped"}
         assert receiver.requests == []
+
+    async def _deliver_once(self, c: Committed, receiver: Receiver) -> dict[str, Any]:
+        """Queues a post.failed delivery and runs it once; its job row."""
+        post = await seed_post(c.engine, c.workspace_id, status="failed")
+        assert await announce(c, post.post_id, "post.failed") == 1
+        job = (await deliveries(c.engine))[-1]
+        async with receiver.client() as client:
+            await make_worker(
+                c.engine,
+                handlers={"webhook_delivery": partial(webhook_delivery.run, client=client)},
+            ).run_once()
+        return await job_row(c.engine, job["id"])
+
+    async def test_fr_g6_what_can_never_work_is_not_tried_again(
+        self, committed: Committed, receiver: Receiver
+    ) -> None:
+        await add_hook(committed, ["post.failed"])
+        receiver.address = "10.0.0.5"
+        row = await self._deliver_once(committed, receiver)
+        assert (row["status"], row["result"]) == (
+            "succeeded",
+            {"outcome": "failed", "code": "blocked_address"},
+        )
+        await sql(committed.engine, "UPDATE webhooks SET secret = 'x'")
+        row = await self._deliver_once(committed, receiver)
+        assert row["result"] == {"outcome": "failed", "code": "webhook_secret_unreadable"}
+
+    async def test_fr_g6_an_address_that_keeps_failing_is_switched_off(
+        self, committed: Committed, receiver: Receiver
+    ) -> None:
+        c = committed
+        await add_hook(c, ["post.failed"])
+        await sql(c.engine, "UPDATE webhooks SET failures = 49")
+        receiver.answers = [500]
+        row = await self._deliver_once(c, receiver)
+        assert row["status"] == "queued"  # its next attempt finds the webhook off
+        await sql(c.engine, "UPDATE jobs SET run_after = now()")
+        async with receiver.client() as client:
+            await make_worker(
+                c.engine,
+                handlers={"webhook_delivery": partial(webhook_delivery.run, client=client)},
+            ).run_once()
+        assert (await job_row(c.engine, row["id"]))["result"] == {"outcome": "skipped"}
+        assert len(receiver.requests) == 1
+        post = await seed_post(c.engine, c.workspace_id, status="failed")
+        assert await announce(c, post.post_id, "post.failed") == 0
+
+    async def test_fr_g6_deliveries_never_go_ahead_of_other_work(
+        self, committed: Committed
+    ) -> None:
+        c = committed
+        await add_hook(c, ["post.failed"])
+        post = await seed_post(c.engine, c.workspace_id, status="failed")
+        await announce(c, post.post_id, "post.failed")
+        other = await add_job(c.engine, c.workspace_id)  # queued later
+        ran: list[Any] = []
+
+        async def run(ctx: Any, payload: Any) -> None:
+            ran.append(ctx.job_id)
+
+        worker = make_worker(c.engine, handlers={"noop": run, "webhook_delivery": run})
+        await worker.run_once()
+        await worker.run_once()
+        assert ran == [other, (await deliveries(c.engine))[0]["id"]]
 
     async def test_fr_g6_a_problem_here_never_stops_the_posts_own_change(
         self, committed: Committed, monkeypatch: pytest.MonkeyPatch

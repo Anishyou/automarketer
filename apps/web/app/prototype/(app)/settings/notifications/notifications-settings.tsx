@@ -60,7 +60,7 @@ export function NotificationsSettings({
         onAdd={async (url, events) => {
           setHooks((list) => [
             ...list,
-            { id: `wh-${list.length + 1}`, url, events, lastDelivery: null },
+            { id: `wh-${list.length + 1}`, url, events, lastDelivery: null, off: false },
           ]);
           return "whsec_4be1f07c93a2d85e61b0";
         }}

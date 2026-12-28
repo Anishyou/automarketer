@@ -182,12 +182,17 @@ export function WebhooksSettings({
                       ))}
                     </ul>
                     <span className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-                      {h.lastDelivery && failed(h.lastDelivery) && (
-                        <Badge variant="danger">Failing</Badge>
+                      {h.off ? (
+                        <Badge variant="danger">Switched off</Badge>
+                      ) : (
+                        h.lastDelivery &&
+                        failed(h.lastDelivery) && <Badge variant="danger">Failing</Badge>
                       )}
                       {h.lastDelivery
                         ? `Last delivery ${formatInTimeZone(h.lastDelivery.at, timezone, "d MMM, HH:mm")}, ${answer(h.lastDelivery)}`
                         : "No deliveries yet"}
+                      {h.off &&
+                        ". It failed too often, so we stopped sending to it. A test that gets through switches it on again."}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -223,8 +228,9 @@ export function WebhooksSettings({
             e.preventDefault();
             addButton.current?.focus();
           }}
-          // The secret must not vanish on a stray click outside.
+          // The secret must not vanish on a stray click outside or Escape.
           onInteractOutside={(e) => step === "secret" && e.preventDefault()}
+          onEscapeKeyDown={(e) => step === "secret" && e.preventDefault()}
         >
           {step === "form" && (
             <>

@@ -31,7 +31,7 @@ router = APIRouter(prefix="/v1/webhooks/{webhook_id}", dependencies=[Depends(acc
 
 
 async def webhook_client() -> AsyncIterator[SafeHttpClient]:
-    async with SafeHttpClient() as client:
+    async with SafeHttpClient(timeout=webhooks.TIMEOUT) as client:
         yield client
 
 
@@ -68,7 +68,8 @@ class WebhookIn(BaseModel):
 
 
 class WebhookOut(BaseModel):
-    """Never the secret. `last_status` is null when the last attempt had no answer."""
+    """Never the secret. `last_status` is null when the last attempt had no answer; `off`: it failed
+    so often that nothing is sent until a test gets through."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -78,6 +79,7 @@ class WebhookOut(BaseModel):
     created_at: datetime
     last_delivery_at: datetime | None
     last_status: int | None
+    off: bool
 
 
 class WebhooksOut(BaseModel):

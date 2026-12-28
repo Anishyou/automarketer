@@ -1401,7 +1401,7 @@ by email (only an owner or admin can use them; others read "Only an owner or adm
 change goes back with the toast "Couldn't save the change". An owner or admin also gets the prototype's Webhooks
 section: adding one ends on "Copy your signing secret", shown this once; Send test says what the address answered;
 Remove asks "Remove this webhook?" and can't be undone; "Failing" marks an address whose last answer was an error or
-none.
+none, "Switched off" one that failed 50 times in a row, with how to switch it on again.
 
 Real app (`/settings/api-keys`): the prototype's screen for the workspace of the shell's current brand
 (else the first), times in the browser's zone and the creator's email instead of a name. Someone in

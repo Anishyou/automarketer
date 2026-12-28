@@ -40,8 +40,9 @@ export function ApiWebhooks({ workspaceId }: { workspaceId: string }) {
     return null;
   };
   const test = async (h: Webhook) => {
+    let description = RETRY;
     try {
-      const { data } = await api.POST("/v1/webhooks/{webhook_id}/test", {
+      const { data, error, response } = await api.POST("/v1/webhooks/{webhook_id}/test", {
         params: { path: { webhook_id: h.id } },
       });
       if (data) {
@@ -49,8 +50,15 @@ export function ApiWebhooks({ workspaceId }: { workspaceId: string }) {
         toast(testToast(h.url, data.status));
         return;
       }
+      const message = (error as { error?: { message?: string } } | undefined)?.error?.message;
+      if (response.status === 409 && message) description = message;
+      if (response.status === 429) description = "That was a lot of tests. Try again in a minute.";
+      if (response.status === 404) {
+        void reload();
+        description = "Someone removed this webhook.";
+      }
     } catch {}
-    toast({ variant: "error", title: "Couldn't send the test", description: RETRY });
+    toast({ variant: "error", title: "Couldn't send the test", description });
   };
   const remove = async (h: Webhook) => {
     try {
