@@ -79,6 +79,22 @@ With `STORAGE_BACKEND=s3`, set `MEDIA_ORIGIN` on the web server to the scheme an
 that `GET /v1/brands/{brand_id}/assets` returns; unset, the browser blocks every photo and video. A
 malformed value makes every page answer 500, with the reason in the web server's log.
 
+With `STORAGE_BACKEND=local` the signed photo and video URLs use `PUBLIC_API_URL`, so it must be the same
+origin as the web build's `NEXT_PUBLIC_API_URL` (`localhost` and `127.0.0.1` differ), or the policy blocks them.
+
+## API keys
+
+Owners and admins create and revoke keys under Settings, API keys (or `/v1/workspaces/{workspace_id}/api-keys`,
+signed in). A key is shown once and stored only as its SHA-256, so a lost one can't be recovered: revoke it and
+create another. Send it as a bearer token:
+
+```bash
+curl -H "Authorization: Bearer $AUTOMARKETER_API_KEY" "$PUBLIC_API_URL/v1/workspaces/$WORKSPACE_ID/brands"
+```
+
+A key works in one workspace, with its role and never more than its creator's current role; it stops working while
+its creator isn't a member. A leaked key stops the moment it is revoked.
+
 ## Environment
 
 | Variable | Default | Required | Purpose |
@@ -142,11 +158,11 @@ the job ends `succeeded`, not `dead`. Recover after the reset with the normal ro
 rejected post, retry a recheck, or generate the slot again. To raise a cap, change the env
 variable and restart the API and the workers.
 
-Signed-in API requests (NFR-S7): each user has a token bucket, whatever the number of sessions: 300
-requests at once, then 5 a second (`rate_limit.REQUEST_BUCKET_CAPACITY` and
-`REQUEST_BUCKET_INTERVAL`; `requests:user:{user_id}` in `rate_limits`). Over it every signed-in
-route answers 429 `rate_limited` with `Retry-After`. Sign-in and sign-up are limited per IP
-instead: 20 a minute.
+Signed-in API requests (NFR-S7): each user has a token bucket, whatever the number of sessions, and so
+has each API key: 300 requests at once, then 5 a second (`rate_limit.REQUEST_BUCKET_CAPACITY` and
+`REQUEST_BUCKET_INTERVAL`; `requests:user:{user_id}` and `requests:key:{api_key_id}` in
+`rate_limits`). Over it every such route answers 429 `rate_limited` with `Retry-After`. Sign-in and
+sign-up are limited per IP instead: 20 a minute.
 
 Slideshow videos (FR-F1): a video slot with at least 3 real photos is written in `generating` and
 waits for its `video_render` job, which renders the video and moves the post to `needs_review`.

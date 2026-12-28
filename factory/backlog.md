@@ -49,7 +49,7 @@ Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.
 
 ## V1 — agencies, quality, insight (claim only after V0 exit)
 
-- [ ] API keys: create (shown once)/list/revoke, SHA-256 hashed, bearer auth, last-used — docs/PRODUCT.md FR-A4
+- [x] API keys: create (shown once)/list/revoke, SHA-256 hashed, bearer auth, last-used — docs/PRODUCT.md FR-A4
 - [ ] Member invites by signed email link, audit log, admin and viewer roles in use — docs/PRODUCT.md FR-A5 FR-A6
 - [ ] OpenTelemetry traces across API, queue, worker and provider calls with trace id in responses — docs/PRODUCT.md NFR-O2
 - [ ] Quotas and monthly budgets with usage endpoints and UI bars, and cost per post on the post page and overview — docs/PRODUCT.md FR-L3 FR-L6
@@ -72,8 +72,8 @@ Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.
 - [ ] Analytics dashboard endpoints (aggregates, best pillar/format/time, filters) and CSV export — docs/PRODUCT.md FR-I2 FR-I6
 - [ ] Weekly learnings job, BrandLearnings editing, injection into generation prompts — docs/PRODUCT.md FR-I5
 - [ ] Web: analytics dashboard, learnings page, settings pages, usage bars — docs/PRODUCT.md FR-M1
-- [ ] Security hardening: CSP, per-key rate limiting, pytest-socket guard, route-protection sweep, dependency audit in make lint — docs/PRODUCT.md NFR-S4 NFR-S7 NFR-T2 NFR-S9
-- [ ] Tenant-isolation test sweep across every aggregate — docs/PRODUCT.md NFR-S5
+- [x] Security hardening: CSP, per-key rate limiting, pytest-socket guard, route-protection sweep, dependency audit in make lint — docs/PRODUCT.md NFR-S4 NFR-S7 NFR-T2 NFR-S9
+- [x] Tenant-isolation test sweep across every aggregate — docs/PRODUCT.md NFR-S5
 - [ ] Performance: hot-path indexes with EXPLAIN tests, keyset pagination everywhere, make bench; docs/DATA_MAP.md and API changelog — docs/PRODUCT.md NFR-P1 NFR-P3 NFR-D4
 
 ## V2 — scale and depth (decide each from V1 data)

@@ -141,7 +141,11 @@ make build       # docker build api + next build
   with a nonce per request. An inline `<script>` needs the nonce (`x-nonce` request header); a new outside origin
   needs a directive there. Pages are never prerendered, because a nonce needs a request.
 - Request limits (NFR-S7): `current_session` charges `rate_limit.limit_requests` per user on every signed-in route
-  (300 at once, then 5 a second); API keys (FR-A4) must charge it per key.
+  (300 at once, then 5 a second) and `caller` per API key.
+- API keys (FR-A4): `authorize` accepts `Authorization: Bearer am_live_…` as well as the session cookie (a bearer
+  header decides alone). A key reaches only its own workspace, needs the permission in its own role and in its
+  creator's current one, and the `Membership` it yields is its creator's. Pass `allow_keys=False` for a route that
+  only a signed-in person may call, such as managing keys.
 - UI: follow `docs/DESIGN.md` (shadcn components, design tokens, copy); no one-off colours or
   components; phone width first for the review queue. Design jobs (`[design]` lines) append their
   screens to `docs/DESIGN.md` and build them under `apps/web/app/prototype/`.
@@ -211,7 +215,10 @@ make build       # docker build api + next build
   lists and syncs on every arrival; its Connect opens a new window, calls connect and points the window at the partner,
   and each return to the tab sends one sync until that account is connected; `apps/web/app/(app)/settings/` — the `/settings` index (`settings-index.tsx`: `SectionList` from
   `components/settings/section.tsx` with Social accounts for the shell's brand, `useShellBrand()` from
-  `components/shell/app-shell.tsx`)
+  `components/shell/app-shell.tsx`, and API keys)
+- `apps/web/app/(app)/settings/api-keys/` — API keys for the workspace of the shell's brand (`ApiKeysSettings` in
+  `components/settings/api-keys-settings.tsx`; the prototype passes fixtures); `apps/web/lib/api/api-keys.ts` —
+  `apiKeysQuery`
 - `apps/web/app/(app)/brands/[id]/analytics/` — the minimal overview (`AnalyticsScreen` in
   `components/insights/analytics-screen.tsx`): 034's `GET …/analytics/overview` (first without a window; its `to`
   gives the server's today), 032's social accounts for the disconnected Banner, `GET …/posts?status=published|exported
@@ -231,6 +238,10 @@ make build       # docker build api + next build
 - `apps/api/app/core/permissions.py` — the permission matrix (`Permission`, `MATRIX`, `allows`)
 - Auth: `apps/api/app/core/security.py` (password hashing, session tokens, `SecretBox`/`secret_box`/
   `SecretUnreadable`: AES-256-GCM for stored secrets), `apps/api/app/db/session.py` (`get_db`), `apps/api/app/api/deps.py` (`current_user`, `authorize`, `auth_ip_limit`), `apps/api/app/services/auth.py` / `rate_limit.py`
+- API keys: `ApiKey` in `app/domain/accounts.py` (`api_keys`, the SHA-256 only), `apps/api/app/services/api_keys.py`
+  (`create`, `list_active`, `revoke`, `authenticate`; at most `MAX_KEYS` (25) active per workspace, `last_used_at`
+  written at most once a minute), `apps/api/app/api/api_keys.py` (`GET/POST /v1/workspaces/{workspace_id}/api-keys`,
+  `DELETE /v1/api-keys/{api_key_id}`)
 - `apps/api/app/db/base.py` — `Base` (UUIDv7 ids, timestamps) and the `WorkspaceScoped` mixin
 - `apps/api/app/domain/` — models per aggregate; import new model modules in `app/domain/__init__.py`
 - `apps/api/app/providers/*/base.py` — provider interfaces
