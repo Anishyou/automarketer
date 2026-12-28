@@ -39,9 +39,9 @@ temp dir), `STORAGE_SIGNING_KEY` (local signed URLs, at least 32 chars; random p
 `PUBLIC_API_URL`, and for s3 `S3_BUCKET` (required), `S3_ENDPOINT_URL`, `S3_REGION`; AWS
 credentials come from the standard `AWS_*` env vars.
 Provider env: `PROVIDERS` (`fake` default, or `real`), `OPENAI_API_KEY` (required with `real`),
-`TEXT_PROVIDER` (`openai`), `TEXT_MODEL` (default `gpt-4o-mini`, must be priced),
-`TEXT_FALLBACK_PROVIDER` and `TEXT_FALLBACK_MODEL` (set both or neither); `fake` ignores the `TEXT_*`
-variables.
+`TEXT_PROVIDER` (`openai`), `TEXT_MODEL` (default `gpt-6-luna`, must be priced),
+`TEXT_FALLBACK_PROVIDER` and `TEXT_FALLBACK_MODEL` (set both or neither), `IMAGE_MODEL` (default
+`gpt-image-2.6-flare`, must be in `IMAGE_PRICES`); `fake` ignores the `TEXT_*` variables and `IMAGE_MODEL`.
 Email env (photo requests): `PUBLIC_WEB_URL` (default `http://localhost:5111`, an exact origin; the
 links point there), `EMAIL_FROM` and `SMTP_HOST` (both required with `PROVIDERS=real`), `SMTP_PORT`
 (default 587, STARTTLS), `SMTP_USERNAME`, `SMTP_PASSWORD`; `fake` ignores all but `PUBLIC_WEB_URL`.
@@ -252,7 +252,7 @@ make build       # docker build api + next build
   `derived`; a failed render keeps the plain photo (`overlay_skipped`), every exit that stores no variant discards it
   (`discard_overlay`), and a review text edit reverts the variant to the base
 - `apps/api/app/providers/image/` — `ImageProvider`, `PromptSpec`, `build_prompt` (base), `FakeImageProvider` (fake),
-  `OpenAIImageProvider` (openai, gpt-image-1, priced in `IMAGE_PRICES`); call them only through
+  `OpenAIImageProvider` (openai, `IMAGE_MODEL`, priced in `IMAGE_PRICES`); call them only through
   `ProviderRegistry.images()`, which first moderates the built prompt (flagged → 422 `prompt_rejected`) and then holds a
   Postgres advisory-lock slot per workspace and per provider for each call
 - `apps/api/app/providers/moderation/` — `ModerationProvider`, `ModerationResult` (base), `FakeModerationProvider` (fake),
@@ -449,7 +449,8 @@ make build       # docker build api + next build
   `DELETE /api/post` with `{"id", "platforms"}`; `AggregatorError(code, retryable)`, `AggregatorInDoubt`,
   `ERROR_CODES`, `facebook_text`), `FakeAggregator` (`fake.py`: in-process server, `linked`, `fail_next`,
   `fail_after_record`, `deleted`), `build_aggregator` (`app.state.aggregator`; `.fake` in fake mode);
-  `app/providers/publishers/aggregator.py` — `AggregatorPublisher` (`MEDIA_RULES`, `MESSAGES`, the export fallback);
+  `app/providers/publishers/aggregator.py` — `AggregatorPublisher` (`MEDIA_RULES`, `MESSAGES`, the export fallback;
+  `validate` refuses an Instagram caption with more than `INSTAGRAM_HASHTAGS` (10) hashtags, typed ones included);
   `app/domain/social_accounts.py` — `AggregatorProfile` (`aggregator_profiles`, the profile key as a `SecretBox` blob
   under `profile_key_aad(brand_id)`), `SocialAccount` (`social_accounts`, one row per connection, the consent record);
   `app/services/social_accounts.py` — `connect`, `sync`, `list_accounts`, `publish_key`, `profile_key` (advisory
