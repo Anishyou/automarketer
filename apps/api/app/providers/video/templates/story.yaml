@@ -1,0 +1,6 @@
+label: Story
+description: Dark text on a white label near the top
+transition: smoothup
+zoom: 0.06
+card: white
+caption: {position: top, size: 0.055, box: white, weight: 0.012}

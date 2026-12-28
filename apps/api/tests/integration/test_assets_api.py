@@ -451,6 +451,7 @@ class TestFR_C4:
         assert (await c.get(f"/v1/assets/{kid}", headers=h)).status_code == 404
 
     async def test_fr_c4_11_a_delete_flags_only_the_children_it_removed(self, env: Env) -> None:
+        from app.domain.video import VideoScene, VideoScript
         from app.providers.video.base import RenderedVideo
         from app.providers.video.fake import FAKE_MP4
         from app.services import assets
@@ -467,7 +468,7 @@ class TestFR_C4:
             RenderedVideo(FAKE_MP4, 1080, 1920, 9.0, 30, "h264"),
             name="slideshow.mp4",
             source="uploaded",
-            scenes=[uuid.UUID(aid)],
+            script=VideoScript(template="clean", scenes=[VideoScene(asset_id=uuid.UUID(aid))]),
         )
         vid = str(video.id)
         assert (await c.delete(f"/v1/assets/{aid}", headers=h)).status_code == 204

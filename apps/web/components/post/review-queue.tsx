@@ -949,6 +949,13 @@ export function ReviewQueue(props: ReviewQueueProps) {
               <Button variant="secondary" size="sm" onClick={() => openAsk(p)}>
                 Ask for changes
               </Button>
+              {p.variants.some((x) => x.video) && (
+                <Button variant="secondary" size="sm" asChild>
+                  <Link href={`${basePath}/posts/${encodeURIComponent(p.id)}/video`}>
+                    Change the video
+                  </Link>
+                </Button>
+              )}
             </div>
           )}
 

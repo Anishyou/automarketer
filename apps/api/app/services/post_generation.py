@@ -35,6 +35,7 @@ from app.domain.calendar import CalendarSlot
 from app.domain.jobs import Job, JobStatus
 from app.domain.posts import Post, PostVariant
 from app.domain.strategy import PLATFORM_NAMES, Platform, StrategyFields
+from app.domain.video import VideoScript
 from app.providers.image.base import PromptSpec
 from app.providers.registry import ProviderRegistry, serving
 from app.providers.storage.base import Storage
@@ -575,9 +576,11 @@ class Draft:
         return values
 
 
-async def enqueue_render(db: AsyncSession, post: Post, avoid: Sequence[uuid.UUID]) -> Job:
+async def enqueue_render(
+    db: AsyncSession, post: Post, avoid: Sequence[uuid.UUID], script: VideoScript | None = None
+) -> Job:
     """FR-E2: the video_render job for the post's current version, in the caller's transaction;
-    the post waits for it."""
+    the post waits for it. `script` is one a reviewer made; without it the job writes one."""
     job = await JobQueue.enqueue(
         db,
         workspace_id=post.workspace_id,
@@ -587,6 +590,7 @@ async def enqueue_render(db: AsyncSession, post: Post, avoid: Sequence[uuid.UUID
             "post_id": str(post.id),
             "version": post.version,
             "avoid": [str(a) for a in avoid],
+            **({"script": script.model_dump(mode="json")} if script is not None else {}),
         },
         max_attempts=RENDER_ATTEMPTS,
     )
@@ -725,6 +729,9 @@ async def check_variant(
         if a is not None and not assets.is_rendered(a):
             data = await storage.get(asset_key(a.workspace_id, a.brand_id, a.id, a.ext))
             images.append(GateImage(data, a.source == "generated"))
+    # The words on a video's photos are read by the public like the caption is.
+    script = assets.script_of(asset) if asset is not None else None
+    on_screen = "\n".join(s.caption for s in script.scenes if s.caption) if script else None
     flags = await gate.check(
         registry,
         http,
@@ -732,7 +739,7 @@ async def check_variant(
         profile=profile,
         platform=platform,
         text="\n\n".join(
-            p for p in (compose(platform, text, hashtags), first_comment, alt_text) if p
+            p for p in (compose(platform, text, hashtags), first_comment, alt_text, on_screen) if p
         ),
         hashtags=hashtags,
         link=link,
@@ -1120,7 +1127,7 @@ async def _real_photos(
             video.model == assets.RENDER_MODEL,
             video.created_by.is_(None),
             video.deleted_at.is_(None),
-            # prompt_used is the JSON array of the scene ids, each in quotes.
+            # prompt_used is the script as JSON, with each scene's photo id in quotes.
             func.strpos(video.prompt_used, func.concat('"', sql_cast(Asset.id, String), '"')) > 0,
         )
         .scalar_subquery()

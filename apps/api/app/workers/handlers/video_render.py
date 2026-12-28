@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from app.core.safe_http import SafeHttpClient
 from app.core.settings import get_settings
 from app.domain.strategy import Platform
+from app.domain.video import VideoScript
 from app.providers.publishers import build_publishers
 from app.providers.publishers.base import Publisher
 from app.providers.registry import ProviderRegistry, build_registry
@@ -25,6 +26,7 @@ class RenderPayload(BaseModel):
     post_id: uuid.UUID
     version: int  # the post's version when the job was queued; any other makes it skip
     avoid: list[uuid.UUID] = []  # photos the render leaves out (a bad_image reject's old scenes)
+    script: VideoScript | None = None  # a reviewer's; None: the job writes one
 
 
 async def run(
@@ -53,6 +55,7 @@ async def run(
             post_id=p.post_id,
             version=p.version,
             avoid=p.avoid,
+            script=p.script,
             ctx=ctx,
             publishers=publishers,
         )

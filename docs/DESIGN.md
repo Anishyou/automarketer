@@ -1371,9 +1371,19 @@ and a missing post reads "We can't find this post." with "Go to review".
 
 ### Video preview (`/prototype/posts/[id]/video`)
 
-The script as scenes (photo, on-screen text, seconds), a 9:16 frame with the current scene's text,
-three template choice cards, Voice-over and Music Switches, Render video with progress and Cancel
-render. States: ready, rendering, render failed, render cancelled.
+The script as scenes (photo, Change photo, an Input for the words), a frame with the current scene,
+the template choice cards Clean, Bold and Story, Render video with progress and Cancel render. More
+than 12 words in a scene shows "Use at most 12 words." and Render video focuses it. While a render
+runs, everything is disabled. "Rendered" shows next to the title until the next change. A render that
+didn't work shows an info Banner "The video wasn't changed" with the reason and Render again; the
+changes stay on the screen. States: ready, rendering, render failed, render cancelled. The Voice-over
+and Music Switches are in the prototype only (FR-F4 and FR-F6 aren't built).
+
+Real app (`/posts/[id]/video`, "Change the video" in the review queue and on a post that needs
+review): the frame is drawn by the API half a second after the typing stops, in the post's aspect
+("5 scenes, 9:16"). A viewer, or a post that is past review, sees it all disabled, with the reason on
+Render video. A post whose first video is still being made shows the Banner "The video is being
+made"; a post without a video reads "This post has no video to change." with "Go to the post".
 
 ### Analytics (`/prototype/brands/[id]/analytics`)
 

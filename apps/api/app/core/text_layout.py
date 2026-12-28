@@ -3,7 +3,7 @@
 import io
 import math
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 SHRINK_STEPS = 30  # 0.9**30 is about 4 % of the starting text size
 
@@ -39,16 +39,34 @@ def wrap(draw: ImageDraw.ImageDraw, text: str, font: Font, width: int) -> str:
     return "\n".join(lines)
 
 
+def ink(colour: str) -> str:
+    """Black or white, whichever has the higher WCAG contrast on colour (the web's inkOn)."""
+    channels = [c / 255 for c in ImageColor.getrgb(colour)[:3]]
+    r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels)
+    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+    return "white" if 1.05 / lum >= lum / 0.05 else "black"
+
+
 def text_image(
-    text: str, font: Font, width: int, height: int, fill: str | tuple[int, ...] = "white"
+    text: str,
+    font: Font,
+    width: int,
+    height: int,
+    fill: str | tuple[int, ...] = "white",
+    stroke: int = 0,
 ) -> Image.Image | None:
-    """The wrapped text on a tight transparent image, or None when it exceeds width x height."""
+    """The wrapped text on a tight transparent image, or None when it exceeds width x height; a
+    `stroke` in the same colour makes it bolder."""
     draw = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-    wrapped = wrap(draw, text, font, width)
-    left, top, right, bottom = draw.multiline_textbbox((0, 0), wrapped, font=font, align="center")
+    wrapped = wrap(draw, text, font, width - 2 * stroke)
+    left, top, right, bottom = draw.multiline_textbbox(
+        (0, 0), wrapped, font=font, align="center", stroke_width=stroke
+    )
     box = (max(1, math.ceil(right - left)), max(1, math.ceil(bottom - top)))
     if box[0] > width or box[1] > height:  # checked before allocating: font metrics are untrusted
         return None
     im = Image.new("RGBA", box, (0, 0, 0, 0))
-    ImageDraw.Draw(im).multiline_text((-left, -top), wrapped, font=font, fill=fill, align="center")
+    ImageDraw.Draw(im).multiline_text(
+        (-left, -top), wrapped, font=font, fill=fill, align="center", stroke_width=stroke
+    )
     return im

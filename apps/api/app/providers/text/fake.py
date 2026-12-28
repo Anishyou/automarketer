@@ -124,6 +124,19 @@ def _post_copy(output: type[BaseModel]) -> str:
     return json.dumps({**_POST_COPY, "hashtags": _POST_TAGS[:n], **extra})
 
 
+def _video_script(output: type[BaseModel]) -> str:
+    n = output.model_json_schema()["properties"]["scenes"]["maxItems"]
+    lines = [_VIDEO_LINES[i % len(_VIDEO_LINES)] for i in range(n)]
+    return json.dumps({"scenes": [{"caption": c, "voice_over": v} for c, v in lines]})
+
+
+_VIDEO_LINES = [
+    ("This pot never sleeps.", "Our broth has been on since yesterday."),
+    ("Eighteen hours of patience.", "Bones, water and time, nothing else."),
+    ("Noodles cut this morning.", "We make them fresh for every lunch."),
+    ("Eight seats at the counter.", "Sit close and watch it happen."),
+    ("Save yours for lunch.", "Book a counter seat this week."),
+]
 _POST_HOOKS = ("First bowl at noon.", "Broth has a bedtime.", "Ask what's in the pot.")
 
 
@@ -185,6 +198,7 @@ CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
     "ContentPillars": json.dumps(_CONTENT_PILLARS),
     "PostAlternatives": _post_alternatives,
     "PostCopy": _post_copy,
+    "VideoScript": _video_script,
     "VoiceSamples": json.dumps(_VOICE_SAMPLES),
     "AltText": json.dumps({"alt_text": "A bowl of ramen on a wooden counter"}),
     "VoiceAnalysis": json.dumps(_VOICE_ANALYSIS),

@@ -1,0 +1,6 @@
+label: Bold
+description: Large capitals on a band in your colour
+transition: slideleft
+zoom: 0.16
+card: brand
+caption: {position: middle, size: 0.075, box: brand, band: true, uppercase: true, weight: 0.03}

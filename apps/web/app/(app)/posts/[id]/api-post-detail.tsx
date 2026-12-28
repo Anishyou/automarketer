@@ -446,6 +446,15 @@ function Loaded({
           setConfirmOpen(true);
         }}
         removing={removing}
+        actions={
+          canPublish &&
+          post.status === "needs_review" &&
+          post.variants.some((v) => v.video) && (
+            <Button variant="secondary" asChild>
+              <Link href={`/posts/${post.id}/video`}>Change the video</Link>
+            </Button>
+          )
+        }
         rewrite={stopped || waiting ? { waiting, onRetry: tryAgain } : undefined}
       />
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>

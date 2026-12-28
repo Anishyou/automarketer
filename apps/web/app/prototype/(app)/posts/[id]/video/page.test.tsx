@@ -62,12 +62,12 @@ describe("video preview", () => {
   test("video_shows_scenes_and_the_current_scene_in_a_9_16_frame", async () => {
     await mount();
     expect(main().getByRole("heading", { level: 1, name: "Video preview" })).toBeVisible();
-    expect(main().getByText("4 scenes, 14 seconds, 9:16 for Reels and Stories")).toBeVisible();
-    const script = within(main().getByRole("heading", { name: "Script" }).parentElement!);
-    expect(script.getAllByRole("button")).toHaveLength(4);
+    expect(main().getByText("4 scenes, 9:16")).toBeVisible();
+    const script = within(main().getByRole("heading", { name: "Script" }).closest("section")!);
+    expect(script.getAllByRole("textbox")).toHaveLength(4);
     expect(frame()).toHaveAccessibleName("Preview, scene 1 of 4");
     expect(within(frame()).getByText("Saturday is Halloween ramen night")).toBeInTheDocument();
-    fireEvent.click(script.getByRole("button", { name: /Pumpkin miso broth/ }));
+    fireEvent.click(script.getByRole("button", { name: "Show scene 3" }));
     expect(frame()).toHaveAccessibleName("Preview, scene 3 of 4");
     expect(within(frame()).getByRole("img")).toHaveAttribute(
       "src",
@@ -78,12 +78,28 @@ describe("video preview", () => {
     expect(main().getByRole("button", { name: "Next scene" })).toBeDisabled();
   });
 
+  test("video_scene_text_and_photo_can_be_changed", async () => {
+    await mount();
+    fireEvent.change(main().getByRole("textbox", { name: "Scene 1" }), {
+      target: { value: "Tonight only" },
+    });
+    expect(within(frame()).getByText("Tonight only")).toBeInTheDocument();
+    fireEvent.click(main().getByRole("button", { name: "Change photo of scene 1" }));
+    const picker = within(await screen.findByRole("dialog", { name: "Choose a photo" }));
+    const tiles = await picker.findAllByRole("button", { name: /omakase dinner/ });
+    fireEvent.click(tiles[0]);
+    expect(within(frame()).getByRole("img")).toHaveAttribute(
+      "src",
+      "/mock/assets/omakase-counter.jpg",
+    );
+  });
+
   test("video_template_and_sound_switches_change_local_state", async () => {
     await mount();
     const radios = main().getAllByRole("radio");
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-    fireEvent.click(main().getByRole("radio", { name: /Big type/ }));
-    expect(main().getByRole("radio", { name: /Big type/ })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(main().getByRole("radio", { name: /Bold/ }));
+    expect(main().getByRole("radio", { name: /Bold/ })).toHaveAttribute("aria-checked", "true");
     const voice = main().getByRole("switch", { name: "Voice-over" });
     const music = main().getByRole("switch", { name: "Music" });
     expect(voice).toBeChecked();
@@ -106,7 +122,7 @@ describe("video preview", () => {
     await mount();
     fireEvent.click(main().getByRole("button", { name: "Render video" }));
     fireEvent.click(main().getByRole("button", { name: "Cancel render" }));
-    expect(main().getByText("Render cancelled")).toBeInTheDocument();
+    expect(main().getByText(/The new video was cancelled/)).toBeInTheDocument();
     expect(main().getByRole("button", { name: "Render again" })).toBeInTheDocument();
   });
 
@@ -115,10 +131,10 @@ describe("video preview", () => {
     show("Rendering");
     expect(main().getByText("35%")).toBeInTheDocument();
     show("Render failed");
-    expect(within(main().getByRole("alert")).getByText("Couldn't render the video")).toBeVisible();
-    expect(main().getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(main().getByText("The video wasn't changed")).toBeVisible();
+    expect(main().getByRole("button", { name: "Render again" })).toBeInTheDocument();
     show("Render cancelled");
-    expect(main().getByText("Render cancelled")).toBeInTheDocument();
+    expect(main().getByText(/The new video was cancelled/)).toBeInTheDocument();
     expect(screen.getByRole("main").textContent).not.toMatch(/[!·]/);
   });
 

@@ -23,6 +23,7 @@ from app.domain.jobs import Job, JobStatus
 from app.domain.posts import Post, PostVariant
 from app.domain.social_accounts import SocialAccount
 from app.domain.strategy import Platform
+from app.domain.video import VideoScene, VideoScript
 from app.providers.publishers.base import Publisher
 from app.providers.registry import ProviderRegistry, serving
 from app.providers.storage.base import ObjectNotFound, Storage
@@ -30,7 +31,15 @@ from app.providers.storage.keys import asset_key
 from app.providers.text.base import ProviderError
 from app.providers.video import ffmpeg
 from app.providers.video.base import Scene, SlideshowSpec, VideoProvider
-from app.services import assets, brand_profile, post_generation, quotas, webhooks
+from app.providers.video.templates import DEFAULT, template
+from app.services import (
+    assets,
+    brand_profile,
+    post_generation,
+    quotas,
+    video_script,
+    webhooks,
+)
 from app.services.compliance.gate import ReviewFlag
 from app.services.post_generation import MIN_SCENES, RENDER_ATTEMPTS
 from app.workers.queue import JobCancelled, JobContext
@@ -38,8 +47,7 @@ from app.workers.queue import JobCancelled, JobContext
 log = structlog.get_logger()
 
 MAX_CANDIDATES = 10
-MAX_SCENES = 5
-SCENE_S = 3.0
+MAX_PHOTOS = 5
 TITLE_MAX, HANDLE_MAX = 80, 40  # SlideshowSpec's limits
 VIDEO_ASPECT: dict[Platform, Literal["9:16", "1:1", "16:9"]] = {
     "instagram": "9:16",
@@ -64,6 +72,14 @@ FALLBACKS = {
     "cancelled": "Planned as a video, but the video was cancelled, so it is one photo.",
     "render_failed": FAILED,
     "output_invalid": FAILED,
+}
+# A video a reviewer changed: the one before stays.
+EARLIER = "The new video couldn't be made, so this is the earlier one."
+EARLIER_FOR = {
+    "quota_exceeded": "Today's video limit is reached, so this is the earlier video.",
+    "request_limit": "Today's request limit is reached, so this is the earlier video.",
+    "photo_deleted": "One of the photos was deleted, so this is the earlier video.",
+    "cancelled": "The new video was cancelled, so this is the earlier one.",
 }
 SKIPPED = {"outcome": "skipped"}
 
@@ -92,6 +108,7 @@ async def render(
     post_id: uuid.UUID,
     version: int,
     avoid: Sequence[uuid.UUID],
+    script: VideoScript | None = None,
     ctx: JobContext,
     publishers: Mapping[Platform, Publisher],
 ) -> dict[str, Any]:
@@ -118,10 +135,11 @@ async def render(
                 video,
                 ctx,
                 workspace_id=workspace_id,
-                brand_id=brand_id,
+                post=post,
                 variant=variant,
                 profile=profile,
                 avoid=avoid,
+                script=script,
                 name=name_for(post_id, version),
             )
             stored.append(made)
@@ -178,6 +196,60 @@ async def render(
     return {"outcome": "fallback", "code": code} if post is not None else SKIPPED
 
 
+async def video_of(db: AsyncSession, post: Post) -> tuple[PostVariant, VideoScript]:
+    """The variant with the slideshow we made, and its script; 409 for any other post."""
+    for v in post.variants:
+        asset = await db.get(Asset, v.asset_id) if v.asset_id is not None else None
+        script = assets.script_of(asset) if asset is not None and not asset.deleted_at else None
+        if script is not None:
+            return v, script
+    raise AppError("not_a_video", 409, "This post has no video to change.")
+
+
+async def read(
+    db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID
+) -> tuple[Platform, str, VideoScript]:
+    """The platform, the frame's aspect and the script of a post's video."""
+    variant, script = await video_of(db, await post_generation.get(db, workspace_id, post_id))
+    platform = cast(Platform, variant.platform)
+    return platform, VIDEO_ASPECT[platform], script
+
+
+async def preview(
+    db: AsyncSession,
+    storage: Storage,
+    workspace_id: uuid.UUID,
+    post_id: uuid.UUID,
+    style: str,
+    scene: VideoScene,
+) -> bytes:
+    """FR-F7: one scene as a PNG, drawn by the code that draws it for the render."""
+    post = await post_generation.get(db, workspace_id, post_id)
+    variant, _ = await video_of(db, post)
+    script = VideoScript(template=style, scenes=[scene])
+    found = await _photos(db, workspace_id, post.brand_id, script)
+    current = await brand_profile.get(db, workspace_id, post.brand_id)
+    font = await _font(db, storage, workspace_id, post.brand_id)
+    photo = await _bytes(storage, found[0]) if found else None
+    if photo is None:
+        raise AppError("asset_not_usable", 422, "This photo can't be used.")
+    spec = SlideshowSpec(
+        aspect=VIDEO_ASPECT[cast(Platform, variant.platform)],
+        scenes=[Scene(image=photo, duration_s=3, caption=scene.caption)],
+        template=template(style),
+        colour=_colour(BrandProfile.model_validate(current.fields)),
+        font=font,
+    )
+    try:
+        return await asyncio.to_thread(ffmpeg.frame, spec)
+    except ProviderError:
+        raise AppError("asset_not_usable", 422, "This photo can't be used.") from None
+
+
+def _colour(profile: BrandProfile) -> str | None:
+    return profile.colours.value[0] if profile.colours.value else None
+
+
 async def recover(db: AsyncSession, post: Post, job: Job | None) -> None:
     """The tick's fallback (review.recover) for a locked `generating` post whose job ended without
     delivering or is gone, in the caller's transaction. It never renders again: a render that
@@ -191,9 +263,11 @@ async def recover(db: AsyncSession, post: Post, job: Job | None) -> None:
 
 
 async def _fall_back(db: AsyncSession, post: Post, code: str) -> None:
-    """The post waits for review on its interim photo."""
+    """The post waits for review on its interim photo, or on the video it had."""
     if (variant := _variant(post)) is not None:
-        variant.visual_reason = FALLBACKS[code]
+        shown = await db.get(Asset, variant.asset_id) if variant.asset_id is not None else None
+        kept = shown is not None and assets.is_rendered(shown)
+        variant.visual_reason = EARLIER_FOR.get(code, EARLIER) if kept else FALLBACKS[code]
     post.status = "needs_review"
     post.pending_job_id = None
     await webhooks.enqueue(db, post.id, "post.needs_review")
@@ -207,14 +281,17 @@ async def _make(
     ctx: JobContext,
     *,
     workspace_id: uuid.UUID,
-    brand_id: uuid.UUID,
+    post: Post,
     variant: PostVariant,
     profile: BrandProfile,
     avoid: Sequence[uuid.UUID],
+    script: VideoScript | None,
     name: str,
 ) -> Asset:
-    """Candidates, moderation, text layers, the charged render and the store."""
+    """Candidates, moderation, the script, the charged render and the store. A reviewer's
+    `script` decides the photos and the words."""
     platform = cast(Platform, variant.platform)
+    brand_id = post.brand_id
     async with AsyncSession(engine) as db:
         interim = None
         if variant.asset_id is not None:
@@ -225,10 +302,14 @@ async def _make(
                     Asset.type == "image",
                 )
             )
-        skip = [*avoid, *([variant.asset_id] if variant.asset_id else [])]
-        others = await post_generation._real_photos(
-            db, workspace_id, brand_id, skip, MAX_CANDIDATES
-        )
+        if script is not None:
+            candidates = await _photos(db, workspace_id, brand_id, script)
+        else:
+            skip = [*avoid, *([variant.asset_id] if variant.asset_id else [])]
+            others = await post_generation._real_photos(
+                db, workspace_id, brand_id, skip, MAX_CANDIDATES
+            )
+            candidates = [*([interim] if interim else []), *others]
         handle = await db.scalar(
             select(SocialAccount.handle)
             .where(
@@ -240,35 +321,56 @@ async def _make(
             .order_by(SocialAccount.created_at.desc())
             .limit(1)
         )
+        style = script.template if script is not None else await _last_template(db, post)
         logo = await _newest(db, workspace_id, brand_id, Asset.type == "logo")
-        font = await _newest(
-            db, workspace_id, brand_id, Asset.type == "font", Asset.ext.in_(["ttf", "otf"])
-        )
-    scenes: list[tuple[uuid.UUID, bytes]] = []
-    for photo in [*([interim] if interim else []), *others]:
-        if len(scenes) == MAX_SCENES:
+        font = await _font(db, storage, workspace_id, brand_id)
+    photos: dict[uuid.UUID, tuple[Asset, bytes]] = {}
+    for photo in candidates:
+        if script is None and len(photos) == MAX_PHOTOS:
             break
         too_big = (photo.width or 0) * (photo.height or 0) > ffmpeg.MAX_PIXELS
         if too_big or photo.size_bytes > ffmpeg.MAX_INPUT_BYTES:
             continue
         data = await _bytes(storage, photo)
         if data is not None and await _usable(registry, ctx, data):
-            scenes.append((photo.id, data))
+            photos[photo.id] = (photo, data)
+    if script is not None:
+        scenes = [s for s in script.scenes if s.asset_id in photos]
+    else:
+        scenes = [VideoScene(asset_id=i) for i in photos]
     if len(scenes) < MIN_SCENES:
         raise Fallback("too_few_photos", None)
+    if script is None:
+        order = video_script.cycled(list(photos))
+        shows = [photos[i][0].alt_text for i in order]
+        with serving(post.slot_id):
+            words = await video_script.write(engine, registry, ctx, post, variant.text, shows)
+        if words is not None:
+            scenes = [
+                VideoScene(asset_id=i, **w.model_dump()) for i, w in zip(order, words, strict=True)
+            ]
+    made = VideoScript(template=template(style).id, scenes=scenes)
 
     logo_data = await _bytes(storage, logo) if logo is not None else None
     if logo_data and not await _usable(registry, ctx, logo_data):
         logo_data = None  # left out, like a logo the renderer can't decode
-    font_data = await _bytes(storage, font) if font is not None else None
     title = profile.name.value
     spec = SlideshowSpec(
         aspect=VIDEO_ASPECT[platform],
-        scenes=[Scene(image=data, duration_s=SCENE_S) for _, data in scenes],
+        scenes=[
+            Scene(
+                image=photos[s.asset_id][1],
+                duration_s=video_script.seconds(s.caption),
+                caption=s.caption,
+            )
+            for s in scenes
+        ],
+        template=template(style),
+        colour=_colour(profile),
         title=title if len(title) <= TITLE_MAX else None,
         handle=f"@{handle}" if handle and len(handle) < HANDLE_MAX else None,
         logo=logo_data,
-        font=font_data if font_data and await _passes(ffmpeg.check_font, font_data) else None,
+        font=font,
     )
 
     await ctx.raise_if_cancelled()
@@ -292,8 +394,8 @@ async def _make(
                 brand_id,
                 out,
                 name=name,
-                source=variant.visual_source,  # the interim photo's tier
-                scenes=[ident for ident, _ in scenes],
+                source=photos[scenes[0].asset_id][0].source,  # the first photo's tier
+                script=made,
             )
         except AppError as exc:  # the bytes are not an MP4, or too large
             raise Fallback("output_invalid", exc.code) from None
@@ -316,12 +418,18 @@ async def _attach(
             await db.commit()
             return SKIPPED
         variant = next(v for v in post.variants if v.id == variant_id)
+        before = variant.asset_id
         variant.asset_id = video.id
+        variant.visual_source = video.source
+        variant.ai_generated = False
         variant.visual_reason = RENDERED.format(n=len(assets.scene_ids(video)))
         variant.review_flags = [f.model_dump(mode="json") for f in flags]
         post.status = "needs_review"
         post.pending_job_id = None
         await webhooks.enqueue(db, post.id, "post.needs_review")
+        old = await db.get(Asset, before) if before is not None else None
+        if old is not None and old.id != video.id and assets.is_rendered(old):
+            await post_generation.discard_video(db, old.id)  # a reviewer's script replaced it
         await db.commit()
     log.info("video_attached", post_id=str(post_id), asset_id=str(video.id))
     return {"outcome": "rendered", "post_id": str(post_id), "asset_id": str(video.id)}
@@ -379,6 +487,37 @@ def _live(workspace_id: uuid.UUID, brand_id: uuid.UUID) -> tuple[ColumnElement[b
     )
 
 
+async def _photos(
+    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, script: VideoScript
+) -> list[Asset]:
+    """The script's photos that still exist, each once."""
+    ids = [s.asset_id for s in script.scenes]
+    return list(
+        await db.scalars(
+            select(Asset).where(
+                *_live(workspace_id, brand_id), Asset.id.in_(ids), Asset.type == "image"
+            )
+        )
+    )
+
+
+async def _last_template(db: AsyncSession, post: Post) -> str:
+    """The template of the brand's newest video, so a style someone picked stays."""
+    script = None
+    video = await _newest(
+        db,
+        post.workspace_id,
+        post.brand_id,
+        Asset.type == "video",
+        Asset.created_by.is_(None),
+        Asset.provider == assets.RENDER_PROVIDER,
+        Asset.model == assets.RENDER_MODEL,
+    )
+    if video is not None:
+        script = assets.script_of(video)
+    return script.template if script is not None else DEFAULT
+
+
 async def _newest(
     db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, *where: ColumnElement[bool]
 ) -> Asset | None:
@@ -388,6 +527,17 @@ async def _newest(
         .order_by(Asset.created_at.desc(), Asset.id.desc())
         .limit(1)
     )
+
+
+async def _font(
+    db: AsyncSession, storage: Storage, workspace_id: uuid.UUID, brand_id: uuid.UUID
+) -> bytes | None:
+    """The brand's newest font the renderer can load."""
+    font = await _newest(
+        db, workspace_id, brand_id, Asset.type == "font", Asset.ext.in_(["ttf", "otf"])
+    )
+    data = await _bytes(storage, font) if font is not None else None
+    return data if data and await _passes(ffmpeg.check_font, data) else None
 
 
 async def _bytes(storage: Storage, asset: Asset) -> bytes | None:

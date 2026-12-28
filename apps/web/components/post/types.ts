@@ -25,7 +25,10 @@ export const statusVariant = {
   failed: "danger",
 } as const satisfies Record<PostStatus, string>;
 
-export type Scene = { photo: { src: string; alt: string }; text: string; seconds: number };
+// A slideshow video's script (FR-F3): the photo and the words of each scene.
+export type VideoScene = { assetId: string; caption: string; voiceOver: string | null };
+export type VideoEdit = { template: string; scenes: VideoScene[] };
+export type VideoTemplate = { id: string; label: string; description: string };
 
 export type Post = {
   id: string;
@@ -44,11 +47,9 @@ export type Post = {
   attempts: { at: string; platform: Platform; ok: boolean; reason?: string }[];
   liveUrl: string | null;
   metrics: { reach: number; likes: number; clicks: number } | null;
-  video?: { template: VideoTemplate; voice: boolean; music: boolean; scenes: Scene[] };
+  video?: VideoEdit & { voice: boolean; music: boolean };
   clip?: { src: string; poster: string }; // the rendered video the Instagram tab plays
 };
-
-export type VideoTemplate = "caption-bar" | "big-type" | "minimal";
 
 // ---- The review queue (FR-G1..G3). Statuses and flags are the API's own values. ----
 
