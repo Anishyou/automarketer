@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 const email = `smoke-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
 const password = "correct-horse-battery";
