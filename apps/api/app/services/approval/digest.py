@@ -265,7 +265,11 @@ async def send(
             await db.execute(
                 select(User.id, User.email)
                 .join(Membership, Membership.user_id == User.id)
-                .where(Membership.workspace_id == ctx.workspace_id, Membership.role.in_(roles))
+                .where(
+                    Membership.workspace_id == ctx.workspace_id,
+                    Membership.role.in_(roles),
+                    Membership.approval_emails,
+                )
                 .order_by(User.email)
             )
         ).all()

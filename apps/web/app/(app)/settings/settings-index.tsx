@@ -1,12 +1,12 @@
 "use client";
 
-import { Gauge, KeyRound, Share2, Users } from "lucide-react";
+import { Bell, Building2, Gauge, KeyRound, Share2, Users } from "lucide-react";
 import { SectionList } from "@/components/settings/section";
 import { useShellBrand } from "@/components/shell/app-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 
-// The settings index (FR-M1): the phone's section list at every width. Social accounts,
-// for the shell's current brand, Members, API keys and Usage are the real sections so far.
+// The settings index (FR-M1): the phone's section list at every width. Social accounts
+// is for the shell's current brand, the others for its workspace.
 export function SettingsIndex() {
   const { brand, loading } = useShellBrand();
   return (
@@ -25,6 +25,12 @@ export function SettingsIndex() {
         <SectionList
           layout="list"
           sections={[
+            {
+              href: "/settings/workspace",
+              label: "Workspace",
+              description: "Name, time zone and banned words",
+              Icon: Building2,
+            },
             {
               href: `/settings/social-accounts${brand ? `?brand=${encodeURIComponent(brand.id)}` : ""}`,
               label: "Social accounts",
@@ -48,6 +54,12 @@ export function SettingsIndex() {
               label: "Usage",
               description: "What you've used, and the monthly budget",
               Icon: Gauge,
+            },
+            {
+              href: "/settings/notifications",
+              label: "Notifications",
+              description: "The review digest and who gets it",
+              Icon: Bell,
             },
           ]}
         />

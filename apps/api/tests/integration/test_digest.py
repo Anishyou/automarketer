@@ -452,6 +452,21 @@ class TestFR_G6_DigestJob:
         assert job["result"] == {"outcome": "skipped"}
         assert outbox.attempts == []
 
+    async def test_fr_l4_someone_without_approval_emails_gets_no_digest(
+        self, rig: Rig, storage: Any
+    ) -> None:
+        people = await team(rig.c)
+        post = await needs_review(rig.engine, rig.c.workspace_id, None)
+        outbox = Outbox()
+        await sql(
+            rig.engine,
+            "UPDATE memberships SET approval_emails = false WHERE user_id = :u",
+            u=people.owner.id,
+        )
+        job = await run_digest(rig, outbox, storage, [post.brand_id])
+        assert job["result"]["emails"] == 1
+        assert [e.to for e in outbox.sent] == people.emails[1:]
+
     async def test_fr_g6_15_an_off_brand_is_left_out(self, rig: Rig, storage: Any) -> None:
         engine, ws = rig.engine, rig.c.workspace_id
         await team(rig.c)

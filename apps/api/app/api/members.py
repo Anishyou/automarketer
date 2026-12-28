@@ -4,10 +4,10 @@ The invited person reads, accepts or declines at the public /v1/invite-links/{to
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from app.api.auth import MeOut, me_out, set_session_cookie
 from app.api.deps import Db, auth_ip_limit, authorize
@@ -38,6 +38,19 @@ class RoleIn(BaseModel):
     role: Assignable
 
 
+class MemberIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Assignable | None = None
+    approval_emails: StrictBool | None = None
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> Self:
+        if self.role is None and self.approval_emails is None:
+            raise ValueError("send role or approval_emails")
+        return self
+
+
 class InviteIn(RoleIn):
     email: Annotated[str, AfterValidator(normalize_email)]
 
@@ -47,6 +60,8 @@ class MemberOut(BaseModel):
     user_id: uuid.UUID
     email: str
     role: Role
+    # Whether they get the approval emails; a role that may not approve never does.
+    approval_emails: bool
     joined_at: datetime
 
 
@@ -87,6 +102,7 @@ def _member(member: Membership, email: str) -> MemberOut:
         user_id=member.user_id,
         email=email,
         role=member.role,
+        approval_emails=member.approval_emails,
         joined_at=member.created_at,
     )
 
@@ -113,13 +129,14 @@ async def invite_member(
 
 
 @member_router.patch("/{membership_id}")
-async def change_member_role(
+async def update_member(
     membership_id: uuid.UUID,
-    body: RoleIn,
+    body: MemberIn,
     db: Db,
     me: Annotated[Membership, Depends(member_access)],
 ) -> MemberOut:
-    return _member(*await members.change_role(db, membership_id, me.user_id, body.role))
+    changed = await members.update(db, membership_id, me.user_id, body.role, body.approval_emails)
+    return _member(*changed)
 
 
 @member_router.delete("/{membership_id}", status_code=204)

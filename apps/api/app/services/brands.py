@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.errors import AppError
+from app.domain.accounts import Workspace
 from app.domain.assets import Asset
 from app.domain.brands import Brand, BrandProfileVersion
 from app.domain.calendar import CalendarSlot
@@ -57,15 +58,27 @@ class BrandSummary:
     covers: list[str] = field(default_factory=list)
 
 
+async def _new_brand(db: AsyncSession, workspace_id: uuid.UUID, url: str | None) -> Brand:
+    """The brand, added and flushed, in the workspace's default time zone (FR-L4)."""
+    zone = await db.scalar(select(Workspace.timezone).where(Workspace.id == workspace_id))
+    brand = Brand(
+        workspace_id=workspace_id,
+        website_url=url,
+        timezone=zone or "UTC",
+        drafts_held_until=_first_hold(),
+    )
+    db.add(brand)
+    await db.flush()
+    return brand
+
+
 def _first_hold() -> datetime:
     """A new brand's drafts wait for its owner photos as long as an unanswered request would."""
     return datetime.now(UTC) + photo_requests.LIFETIME
 
 
 async def create_from_url(db: AsyncSession, workspace_id: uuid.UUID, url: str) -> tuple[Brand, Job]:
-    brand = Brand(workspace_id=workspace_id, website_url=url, drafts_held_until=_first_hold())
-    db.add(brand)
-    await db.flush()
+    brand = await _new_brand(db, workspace_id, url)
     job = await _enqueue_crawl(db, workspace_id, brand.id)
     await db.commit()
     return brand, job
@@ -74,9 +87,7 @@ async def create_from_url(db: AsyncSession, workspace_id: uuid.UUID, url: str) -
 async def create_manual(
     db: AsyncSession, workspace_id: uuid.UUID, *, name: str, description: str, vertical: str
 ) -> tuple[Brand, Job]:
-    brand = Brand(workspace_id=workspace_id, website_url=None, drafts_held_until=_first_hold())
-    db.add(brand)
-    await db.flush()
+    brand = await _new_brand(db, workspace_id, None)
     job = await JobQueue.enqueue(
         db,
         workspace_id=workspace_id,
@@ -93,6 +104,15 @@ async def create_manual(
     )
     await db.commit()
     return brand, job
+
+
+async def get(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> Brand:
+    brand = await db.scalar(
+        select(Brand).where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
+    )
+    if brand is None:  # deleted after authorize
+        raise AppError("brand_not_found", 404, "Brand not found")
+    return brand
 
 
 async def update_settings(

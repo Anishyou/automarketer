@@ -1,7 +1,10 @@
-"""Control-character checks for request text that ends up in JSONB, which rejects NUL."""
+"""Control-character checks for request text that ends up in JSONB, which rejects NUL,
+and the time zone name."""
 
 import re
+from typing import Annotated
 
+from dateutil.zoneinfo import get_zonefile_instance
 from pydantic import AfterValidator
 
 CONTROL_CHARS = r"\x00-\x1f\x7f-\x9f"  # C0 and C1, as the body of a regex character class
@@ -17,3 +20,13 @@ def refuse(pattern: re.Pattern[str]) -> AfterValidator:
         return value
 
     return AfterValidator(check)
+
+
+def _zone_name(name: str) -> str:
+    if name not in get_zonefile_instance().zones:
+        raise ValueError("must be an IANA time zone name, such as Europe/London")
+    return name
+
+
+# An IANA name dateutil's bundled zones know: what calendar.zone reads.
+ZoneName = Annotated[str, AfterValidator(_zone_name)]

@@ -349,7 +349,8 @@ export function ApiOnboarding() {
   // The new brand goes to the first workspace this person may add one to.
   const memberships = me.data?.memberships ?? [];
   const workspaceId = memberships.find((m) => m.role !== "viewer")?.workspace_id;
-  const autoWrite = useQuery(workspaceQuery(workspaceId)).data?.auto_write ?? false;
+  const settings = useQuery(workspaceQuery(workspaceId)).data;
+  const autoWrite = settings?.auto_write ?? false;
   const website = usePlan(
     run?.brandId ?? null,
     Boolean(fields),
@@ -400,8 +401,11 @@ export function ApiOnboarding() {
     );
   const workspace = workspaceId;
 
-  // A new brand plans in the browser's zone (FR-H7); when that fails it stays in UTC.
+  // A new brand plans in the workspace's default zone (FR-L4), which it already has, else in the
+  // browser's (FR-H7); when that fails it stays in UTC.
   const setZone = async (brandId: string) => {
+    const own = settings?.timezone;
+    if (own) return setZones((z) => ({ ...z, [brandId]: own }));
     try {
       const { data } = await api.PATCH("/v1/brands/{brand_id}", {
         params: { path: { brand_id: brandId } },
