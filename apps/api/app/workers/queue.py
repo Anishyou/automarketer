@@ -11,6 +11,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.core.tracing import traceparent
 from app.domain.jobs import Job, JobStatus
 
 LEASE_EXPIRED = {
@@ -57,6 +58,7 @@ class JobQueue:
             "payload": dict(payload or {}),
             "dedupe_key": dedupe_key,
             "max_attempts": max_attempts,
+            "trace_parent": traceparent(),
         }
         if run_after is not None:
             values["run_after"] = run_after

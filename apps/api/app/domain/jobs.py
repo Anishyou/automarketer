@@ -55,3 +55,5 @@ class Job(WorkspaceScoped, Base):
     error: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # {"code", "message"}
     cancel_requested: Mapped[bool] = mapped_column(server_default="false")
     dedupe_key: Mapped[str | None] = mapped_column(String(200))
+    # The W3C traceparent of the request or job that queued it (NFR-O2); NULL for the scheduler's.
+    trace_parent: Mapped[str | None] = mapped_column(String(55))

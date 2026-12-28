@@ -12,10 +12,12 @@ from uuid import UUID
 
 import openai
 import structlog
+from opentelemetry.trace import SpanKind
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
+from app.core import tracing
 from app.core.errors import AppError
 from app.core.settings import CAP_REQUESTS_DEFAULT, Settings
 from app.domain.usage import UsageRecord
@@ -248,7 +250,8 @@ class ProviderRegistry:
         """One moderation call; free, so no UsageRecord. Raises ProviderError when it fails."""
         if self.moderation is None:
             raise AppError("unsupported_provider", 422, "No moderation provider is configured.")
-        result = await self.moderation.moderate(text=text, image=image)
+        with tracing.span("moderation", SpanKind.CLIENT):
+            result = await self.moderation.moderate(text=text, image=image)
         log.info(
             "content_moderated",
             kind="image" if image is not None else "text",
@@ -270,7 +273,13 @@ class ProviderRegistry:
         error: ProviderError | None = None
         result: U | None = None
         try:
-            result = await request
+            with tracing.span(
+                f"{route.provider} {route.model}",
+                SpanKind.CLIENT,
+                gen_ai__provider__name=route.provider,
+                gen_ai__request__model=route.model,
+            ):
+                result = await request
         except ProviderError as exc:
             error = exc
         duration_ms = int((time.monotonic() - started) * 1000)

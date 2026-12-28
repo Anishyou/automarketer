@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     text_fallback_model: str | None = Field(None, validate_default=True)
     image_model: str = "gpt-image-2.6-flare"
     sentry_dsn: SecretStr | None = None
+    # Traces (NFR-O2) go to {this}/v1/traces; unset means none are recorded.
+    otel_exporter_otlp_endpoint: str | None = None
     metrics_token: SecretStr | None = Field(None, min_length=32)
     # Photo request email (FR-N1); PROVIDERS=fake ignores everything here but PUBLIC_WEB_URL.
     public_web_url: str = "http://localhost:5111"
@@ -222,6 +224,16 @@ class Settings(BaseSettings):
     def _priced_image_model(cls, value: str) -> str:
         if ("openai", value) not in IMAGE_PRICES:
             raise ValueError("is not in IMAGE_PRICES in app/providers/pricing.py")
+        return value
+
+    @field_validator("otel_exporter_otlp_endpoint")
+    @classmethod
+    def _valid_otlp_endpoint(cls, value: str | None) -> str | None:
+        if not value:
+            return None  # empty means off, like an unset one
+        url = urlsplit(value)
+        if url.scheme not in ("http", "https") or not url.hostname or url.query or url.username:
+            raise ValueError("must be an http(s) URL without credentials or a query")
         return value
 
     @field_validator("sentry_dsn")

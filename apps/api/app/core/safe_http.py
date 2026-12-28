@@ -17,7 +17,9 @@ from typing import Any
 
 import httpx
 import structlog
+from opentelemetry.trace import SpanKind
 
+from app.core import tracing
 from app.core.errors import AppError
 
 log = structlog.get_logger()
@@ -183,6 +185,24 @@ class SafeHttpClient:
         body when `cap`."""
         started = time.monotonic()
         target, host = _parse(url)
+        with tracing.span(
+            method, SpanKind.CLIENT, http__request__method=method, server__address=host
+        ) as current:
+            response = await self._follow(method, target, host, headers, cap, follow, json, started)
+            current.set_attribute("http.response.status_code", response.status)
+            return response
+
+    async def _follow(
+        self,
+        method: str,
+        target: httpx.URL,
+        host: str,
+        headers: Mapping[str, str] | None,
+        cap: int | None,
+        follow: bool,
+        json: Any,
+        started: float,
+    ) -> FetchResponse:
         redirects = 0
         try:
             async with asyncio.timeout(self._timeout):

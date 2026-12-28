@@ -11,8 +11,10 @@ from typing import Any
 
 import sentry_sdk
 import structlog
+from opentelemetry.trace import SpanKind
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.core import tracing
 from app.core.errors import AppError
 from app.domain.jobs import Job, JobStatus
 from app.services.quotas import QUOTA_EXCEEDED
@@ -107,13 +109,27 @@ class Worker:
             ended = await self.queue.finish(job.id, JobStatus.dead, error=UNKNOWN_TYPE)
             self._log_end(JobStatus.dead if ended else None, fields, started, UNKNOWN_TYPE)
             return True
-        log.info("job_started", **fields)
-        await self._process(job, handler, fields, started)
+        # The trace of whoever queued it; a job the scheduler queued starts its own.
+        with (
+            tracing.span(
+                f"job {job.type}",
+                SpanKind.CONSUMER,
+                root=True,
+                parent=job.trace_parent,
+                **{k: fields[k] for k in ("job_id", "job_type", "workspace_id", "attempt")},
+            ) as current,
+            structlog.contextvars.bound_contextvars(trace_id=tracing.trace_id(current)),
+        ):
+            log.info("job_started", **fields)
+            error = await self._process(job, handler, fields, started)
+            if error is not None:
+                tracing.fail(current, error["code"])
         return True
 
     async def _process(
         self, job: Job, handler: Handler, fields: dict[str, Any], started: float
-    ) -> None:
+    ) -> dict[str, str] | None:
+        """Runs and ends the job; the error it failed with, if it did."""
         ctx = JobContext(job.id, job.workspace_id, job.attempts, self.queue)
         error: dict[str, str] | None = None
         beat = asyncio.create_task(self._heartbeat(job, fields))
@@ -139,6 +155,7 @@ class Worker:
             ok = await self.queue.finish(job.id, JobStatus.succeeded, result=result)
             status = JobStatus.succeeded if ok else None
         self._log_end(status, fields, started, error)
+        return error
 
     async def _heartbeat(self, job: Job, fields: dict[str, Any]) -> None:
         """Extends the lease every visibility_timeout / 3 while this worker still owns the job."""

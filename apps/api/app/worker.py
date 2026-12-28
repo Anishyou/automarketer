@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from app.core.logging import configure_logging
 from app.core.sentry import init_sentry
 from app.core.settings import get_settings
+from app.core.tracing import flush, init_tracing
 from app.domain.strategy import Platform
 from app.providers.publishers import build_publishers
 from app.providers.publishers.base import Publisher
@@ -48,6 +49,7 @@ async def main(*, handlers: Mapping[str, Handler] = HANDLERS, tick_interval: flo
     settings = get_settings()
     configure_logging(settings.log_level)
     init_sentry(settings, "worker")
+    init_tracing(settings, "worker")
     # hide_parameters: bind values (password hashes, tokens) stay out of error text,
     # which reaches the logs and Sentry.
     engine = create_async_engine(settings.database_url, pool_pre_ping=True, hide_parameters=True)
@@ -70,6 +72,7 @@ async def main(*, handlers: Mapping[str, Handler] = HANDLERS, tick_interval: flo
         await worker.run()
     finally:
         await engine.dispose()
+        await asyncio.to_thread(flush)
 
 
 if __name__ == "__main__":

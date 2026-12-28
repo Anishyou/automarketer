@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -44,6 +45,7 @@ from app.core.middleware import RequestContextMiddleware
 from app.core.security import secret_box
 from app.core.sentry import init_sentry
 from app.core.settings import Settings, get_settings
+from app.core.tracing import flush, init_tracing
 from app.providers.aggregator import build_aggregator
 from app.providers.email import build_email
 from app.providers.storage import build_storage
@@ -53,11 +55,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
     init_sentry(settings, "api")
+    init_tracing(settings, "api")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
         await app.state.engine.dispose()
+        await asyncio.to_thread(flush)
 
     app = FastAPI(
         title="AutoMarketer API",
@@ -86,7 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
         allow_headers=["Content-Type"],
-        expose_headers=["X-Request-ID", "Retry-After"],
+        expose_headers=["X-Request-ID", "X-Trace-Id", "Retry-After"],
     )
     # Added last so it wraps CORS: preflight responses get the request id and headers too.
     app.add_middleware(RequestContextMiddleware)
