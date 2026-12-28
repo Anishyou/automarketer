@@ -16,5 +16,6 @@ from app.domain import (  # noqa: F401
     social_accounts,
     strategy,
     usage,
+    voice,
     webhooks,
 )

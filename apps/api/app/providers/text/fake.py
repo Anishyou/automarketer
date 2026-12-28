@@ -124,6 +124,19 @@ def _post_copy(output: type[BaseModel]) -> str:
     return json.dumps({**_POST_COPY, "hashtags": _POST_TAGS[:n], **extra})
 
 
+# The voice of FakeAggregator's Instagram posts (FR-N3).
+_VOICE_ANALYSIS = {
+    "words": ["warm", "plain-spoken", "proud"],
+    "dos": ["Open with what's cooking", "Name the people behind it"],
+    "donts": ["Shout about discounts"],
+    "tone_post": 1,
+    "themes": [
+        {"name": "The team at work", "posts": [2, 5]},
+        {"name": "On the menu", "posts": [1, 4]},
+        {"name": "The room", "posts": [3]},
+    ],
+}
+
 # Output class name -> JSON text (or a function of the output class giving it) returned once the
 # script is empty. Later jobs add entries.
 CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
@@ -132,6 +145,7 @@ CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
     "ClaimCheck": '{"claims": []}',  # the brand-safety gate (FR-E5): no unsupported claim
     "ContentPillars": json.dumps(_CONTENT_PILLARS),
     "PostCopy": _post_copy,
+    "VoiceAnalysis": json.dumps(_VOICE_ANALYSIS),
 }
 
 

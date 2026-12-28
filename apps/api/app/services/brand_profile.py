@@ -189,6 +189,44 @@ async def _save(
     return outcome
 
 
+async def suggest(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    job_id: uuid.UUID,
+    fields: dict[str, dict[str, Any]],
+    note: str,
+) -> bool:
+    """Puts `fields` (field name -> ProfileField dump) in the draft, on top of the one waiting or
+    else of the current version, in the caller's transaction (it holds the brand's lock until the
+    commit). What the user wrote always wins. False when nothing would change."""
+    await _lock_brand(db, workspace_id, brand_id)
+    current = await _current(db, workspace_id, brand_id)
+    if current is None:
+        return False
+    waiting = await db.scalar(select(BrandProfileVersion).where(*_draft(workspace_id, brand_id)))
+    base = (waiting or current).fields
+    merged = base | {n: f for n, f in fields.items() if n not in current.edited}
+    if all(merged[n]["value"] == base[n]["value"] for n in merged):
+        return False
+    profile = BrandProfile.model_validate(merged)
+    if waiting is not None:
+        await db.delete(waiting)
+        await db.flush()
+    db.add(
+        BrandProfileVersion(
+            workspace_id=workspace_id,
+            brand_id=brand_id,
+            job_id=job_id,
+            version=None,
+            fields=profile.model_dump(mode="json"),
+            edited=list(current.edited),
+            note=note,
+        )
+    )
+    return True
+
+
 async def get(
     db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, version: int | None = None
 ) -> BrandProfileVersion:

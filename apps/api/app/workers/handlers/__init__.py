@@ -20,6 +20,7 @@ from app.workers.handlers import (
     slot_idea,
     strategy_pillars,
     video_render,
+    voice_import,
     webhook_delivery,
     workspace_export,
 )
@@ -43,6 +44,7 @@ HANDLERS: dict[str, Handler] = {
     "metrics_pull": metrics_pull.run,
     "video_render": video_render.run,
     "photo_repick": photo_repick.run,
+    "voice_import": voice_import.run,
     "webhook_delivery": webhook_delivery.run,
     "workspace_export": workspace_export.run,
     "workspace_export_cleanup": workspace_export.cleanup,

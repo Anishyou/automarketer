@@ -110,12 +110,27 @@ async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[dict[s
         table = row.__tablename__
         ids[table.removesuffix("s") + "_id"] = row.id
         return ids, table
-    if not any(p in path for p in ("{brand_id}", "{asset_id}", "{calendar_slot_id}", "{post_id}")):
+    if not any(
+        p in path
+        for p in ("{brand_id}", "{asset_id}", "{calendar_slot_id}", "{post_id}", "{voice_post_id}")
+    ):
         return ids, "workspaces"
     ids["brand_id"] = uuid.uuid4()
     await db.execute(
         insert(Base.metadata.tables["brands"]).values(id=ids["brand_id"], workspace_id=workspace.id)
     )
+    if "{voice_post_id}" in path:
+        ids["voice_post_id"] = uuid.uuid4()
+        await db.execute(
+            insert(Base.metadata.tables["voice_posts"]).values(
+                id=ids["voice_post_id"],
+                workspace_id=workspace.id,
+                brand_id=ids["brand_id"],
+                remote_id="1",
+                caption="c",
+            )
+        )
+        return ids, "voice_posts"
     if "{calendar_slot_id}" in path or "{post_id}" in path:
         ids["calendar_slot_id"] = uuid.uuid4()
         await db.execute(

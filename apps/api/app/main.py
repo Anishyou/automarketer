@@ -30,6 +30,7 @@ from app.api import (
     social_accounts,
     storage,
     strategy,
+    voice,
     webhooks,
     workspace_data,
     workspaces,
@@ -117,6 +118,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(assets.brand_router)
     app.include_router(assets.router)
     app.include_router(brand_profile.router)
+    app.include_router(voice.router)
+    app.include_router(voice.post_router)
     app.include_router(strategy.router)
     app.include_router(calendar.router)
     app.include_router(calendar.slot_router)

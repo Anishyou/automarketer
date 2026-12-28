@@ -34,6 +34,7 @@ from app.domain.reviews import ReviewEvent
 from app.domain.social_accounts import AggregatorProfile, SocialAccount
 from app.domain.strategy import Strategy
 from app.domain.usage import UsageRecord
+from app.domain.voice import VoicePost, VoiceProfile
 from app.domain.webhooks import Webhook
 from tests.api.test_route_protection import MUTATING, PUBLIC, SESSION_ONLY, operations
 from tests.helpers import as_, make_app
@@ -262,6 +263,24 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
         )
     ).id
     await add(LinkClick(**of_variant, brand_id=brand, short_link_id=link, ua_class="mobile"))
+    voice_post = (await add(VoicePost(**of_brand, remote_id="1", caption=f"{name} says hello"))).id
+    await add(
+        VoiceProfile(
+            **of_brand,
+            reading={
+                "words": [name],
+                "dos": [],
+                "donts": [],
+                "emoji": "rarely",
+                "emojis": [],
+                "hashtags": [],
+                "typical_length": 10,
+                "themes": [],
+                "posts": 3,
+            },
+            learned_at=datetime.now(UTC),
+        )
+    )
     return Tenant(
         name,
         token,
@@ -277,6 +296,7 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
             "invite_id": invite,
             "audit_event_id": event,
             "webhook_id": webhook,
+            "voice_post_id": voice_post,
         },
     )
 
