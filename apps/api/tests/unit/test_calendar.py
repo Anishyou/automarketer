@@ -153,7 +153,7 @@ class TestFR_D3:
             assert len(m.model_validate_json(canned(m)).ideas) == n
         with pytest.raises(ValidationError):
             c.ideas_model(2).model_validate(
-                {"ideas": [{"idea": "a", "why_now": "b", "offer": None}]}
+                {"ideas": [{"idea": "a", "why_now": "b", "offer": None, "weather": False}]}
             )
 
 

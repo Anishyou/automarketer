@@ -117,6 +117,7 @@ def counts(
     digests: int = 0,
     post_jobs: int = 0,
     recovered: int = 0,
+    top_ups: int = 0,
 ) -> dict[str, int]:
     return {
         "scheduled": scheduled,
@@ -125,6 +126,7 @@ def counts(
         "digests": digests,
         "post_jobs": post_jobs,
         "recovered": recovered,
+        "top_ups": top_ups,
     }
 
 

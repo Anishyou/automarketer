@@ -32,7 +32,7 @@ Agents pass `PORT` explicitly. Use `PROVIDERS=fake` (default in `.env.example`) 
 LLM/image/social calls happen locally. A bad env stops the API (and worker) at startup with
 `Invalid configuration:` and one line per offending variable; under `make dev-api` the reloader
 then idles, so fix the env and restart.
-`SENTRY_DSN` unset (or empty) means Sentry is off. `OTEL_EXPORTER_OTLP_ENDPOINT` unset means no traces are recorded. `METRICS_TOKEN` unset means `GET /metrics`
+`SENTRY_DSN` unset (or empty) means Sentry is off. `OTEL_EXPORTER_OTLP_ENDPOINT` unset means no traces are recorded. `WEATHER_API_KEY` unset (or empty) means real calendars plan without the weather. `METRICS_TOKEN` unset means `GET /metrics`
 answers 404; when set (at least 32 characters) a scraper sends `Authorization: Bearer <token>`.
 Storage env: `STORAGE_BACKEND` (`local` default, or `s3`), `STORAGE_LOCAL_ROOT` (default under the
 temp dir), `STORAGE_SIGNING_KEY` (local signed URLs, at least 32 chars; random per process when unset),
@@ -353,6 +353,13 @@ make build       # docker build api + next build
   `ProviderRegistry.moderate()`, which raises 422 `unsupported_provider` when none is configured
 - `apps/api/app/services/image_generation.py` — `generate`: up to 5 `PromptSpec`s run concurrently, stored as
   `source="generated"` assets with `prompt_used`/provider/model/seed only when every call succeeded
+- `apps/api/app/providers/weather/` — `WeatherProvider.outlook(place, country)` (`{local date: "Rain, 8 to 12 °C"}` for
+  14 days; `WeatherError`), `FakeWeatherProvider`, `OpenMeteoProvider` (`WEATHER_API_KEY`), `build_weather` (None without
+  a key). `calendar_generation` and `slot_idea` give each slot in reach its `weather`; the idea's `weather: true` makes
+  the slot cite it (`cites_kind` `weather`); any failure plans without it (`weather_skipped`)
+- Calendar top-up (FR-D5): `calendar.top_up`, the tick's seventh step (`"top_ups"`): an autopilot brand without a slot 14 to
+  21 days from now gets a `calendar_generation` job from the day after its last slot to 28 days ahead, with
+  `replace: false` (no slot is removed), dedupe key `calendar_top_up:{brand_id}:{YYYY-MM-DD}`
 - `apps/api/app/providers/email/` — `EmailProvider`, `Email`, `EmailError` (base), `FakeEmailProvider` (fake,
   keeps `sent`), `SmtpEmailProvider` (aiosmtplib, STARTTLS), `build_email`; `app.state.email`
 - `apps/api/app/services/quotas.py` — daily caps (`charge`, `Kind`, `QUOTA_EXCEEDED`: 429 `quota_exceeded`) on
@@ -561,7 +568,7 @@ make build       # docker build api + next build
   may be live (`possibly_live`) never returns to `scheduled`, it stays `publishing` under a new job from `requeue`);
   `app/workers/scheduler.py` `tick` (schedule approved, publishes_ahead posts at the slot or after `UNDO_WINDOW`;
   reconcile stopped runs; claim due posts with SKIP LOCKED; then the digests, the post jobs and
-  `review.recover`: six steps), run by the worker every 30 s (`Worker(tick=…)`); storage
+  `review.recover` and `calendar.top_up`: seven steps), run by the worker every 30 s (`Worker(tick=…)`); storage
   errors in `ExportPublisher` are retryable `PublishError`s; the `publish` job in
   `app/workers/handlers/publish.py`; `PublishAttempt` (`publish_attempts`, key `"{post_variant_id}:{attempt_no}"`)
   in `app/domain/publishing.py`; `GET /v1/posts/{post_id}/attempts` in `app/api/publishing.py`;

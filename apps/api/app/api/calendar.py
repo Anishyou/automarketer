@@ -43,7 +43,7 @@ class CalendarJobOut(BaseModel):
 
 
 class CitesOut(BaseModel):
-    kind: Literal["holiday", "offer", "season"]
+    kind: Literal["holiday", "offer", "weather", "season"]
     label: str
 
 

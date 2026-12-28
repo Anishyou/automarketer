@@ -1046,7 +1046,7 @@ Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.
 - [ ] Carousels of 3–5 slides as a post format across generation, review and publishing — docs/PRODUCT.md FR-E2
 - [x] Caption and image variants, and regenerate-with-feedback — docs/PRODUCT.md FR-E6 FR-E8
 - [x] Video: three YAML templates, preview frame, LLM scene script (text-only scenes) — docs/PRODUCT.md FR-F3 FR-F7
-- [ ] Weather outlook in calendar context and rolling-horizon top-up job for autopilot brands — docs/PRODUCT.md FR-D6 FR-D5
+- [x] Weather outlook in calendar context and rolling-horizon top-up job for autopilot brands — docs/PRODUCT.md FR-D6 FR-D5
 - [ ] Autopilot silent-approval window, off by default, audited — docs/PRODUCT.md FR-G4
 - [ ] Second providers: Anthropic text and Stability image, per-workspace routing with 422 on unsupported combinations — docs/PRODUCT.md FR-E7 NFR-R4 NFR-R7
 - [ ] LinkedIn Page via the aggregator with LinkedIn variant rules — docs/PRODUCT.md FR-H8

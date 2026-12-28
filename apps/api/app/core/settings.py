@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     text_fallback_provider: Literal["openai"] | None = None
     text_fallback_model: str | None = Field(None, validate_default=True)
     image_model: str = "gpt-image-2.6-flare"
+    # Open-Meteo's commercial plan (FR-D6); without it a real calendar has no weather.
+    weather_api_key: SecretStr | None = None
     sentry_dsn: SecretStr | None = None
     # Traces (NFR-O2) go to {this}/v1/traces; unset means none are recorded.
     otel_exporter_otlp_endpoint: str | None = None
@@ -246,6 +248,11 @@ class Settings(BaseSettings):
         ):
             raise ValueError("must be an http(s) URL without credentials or a query")
         return value
+
+    @field_validator("weather_api_key")
+    @classmethod
+    def _empty_is_off(cls, value: SecretStr | None) -> SecretStr | None:
+        return value if value and value.get_secret_value() else None
 
     @field_validator("sentry_dsn")
     @classmethod

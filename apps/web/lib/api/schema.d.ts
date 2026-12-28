@@ -2179,7 +2179,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "holiday" | "offer" | "season";
+            kind: "holiday" | "offer" | "weather" | "season";
             /** Label */
             label: string;
         };

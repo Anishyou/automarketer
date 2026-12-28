@@ -1,9 +1,10 @@
-"""The scheduler tick (FR-H3): the worker runs it every 30 s. Six steps, each in its own
+"""The scheduler tick (FR-H3): the worker runs it every 30 s. Seven steps, each in its own
 transaction: schedule approved posts, reconcile publishing posts whose run stopped, claim due
 posts with a "publish" job (these three on the database clock), enqueue the approval digests
 that are due (FR-G6, on digest.now()), queue post_generation jobs for the slots of the next
-WRITE_AHEAD days (FR-E1, post_generation.schedule, one transaction per workspace), and recover the
-posts whose rewrite or render died (FR-G3, FR-F8, review.recover). Rows are taken
+WRITE_AHEAD days (FR-E1, post_generation.schedule, one transaction per workspace), recover the
+posts whose rewrite or render died (FR-G3, FR-F8, review.recover), and plan further ahead for the
+autopilot brands whose calendar runs out (FR-D5, calendar.top_up). Rows are taken
 FOR UPDATE SKIP LOCKED, so a second tick or worker never waits for or repeats the first. A workspace
 being deleted is left alone in every step (FR-L5)."""
 
@@ -33,6 +34,7 @@ from app.services.publishing import (
     requeue,
     settle_in_doubt,
 )
+from app.services.strategy import calendar
 from app.workers.queue import JobQueue
 
 
@@ -44,6 +46,7 @@ async def tick(engine: AsyncEngine, *, publishers: Mapping[Platform, Publisher])
         "digests": await digest.schedule(engine),
         "post_jobs": await post_generation.schedule(engine),
         "recovered": await review.recover(engine),
+        "top_ups": await calendar.top_up(engine),
     }
 
 

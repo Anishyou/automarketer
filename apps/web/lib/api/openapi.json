@@ -7407,6 +7407,7 @@
             "enum": [
               "holiday",
               "offer",
+              "weather",
               "season"
             ],
             "title": "Kind"
