@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import Base
 from tests.api.test_route_protection import MUTATING, PUBLIC, SESSION_ONLY, operations
-from tests.helpers import SignIn, make_app, queue_cls
+from tests.helpers import SignIn, accounts, make_app, queue_cls
 
 WS = "/v1/workspaces/{}"
 FORBIDDEN = "You don't have permission to do that."
@@ -53,12 +53,30 @@ async def row_of(db: AsyncSession, table: str, row_id: Any) -> Any:
 
 async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[dict[str, Any], str]:
     """(the path's real ids, the table of the row the operation targets and must leave unchanged,
-    whose id is ids[<singular>_id]). A path with {job_id}, {asset_id} or {brand_id} is aimed at a
-    real row of that kind in `workspace`; every other path at the workspace row itself."""
+    whose id is ids[<singular>_id]). A path with {job_id}, {api_key_id}, {asset_id} or
+    {brand_id} is aimed at a real row of that kind in `workspace`; every other path at the
+    workspace row itself."""
     ids: dict[str, Any] = {"workspace_id": workspace.id}
     if "{job_id}" in path:
         ids["job_id"] = (await queue_cls().enqueue(db, workspace_id=workspace.id, type="noop")).id
         return ids, "jobs"
+    if "{api_key_id}" in path:
+        mod = accounts()
+        creator = mod.User(email=f"{uuid.uuid4().hex}@example.com")
+        db.add(creator)
+        await db.flush()
+        key = mod.ApiKey(
+            workspace_id=workspace.id,
+            name="Zapier",
+            prefix="am_live_0000",
+            key_hash=uuid.uuid4().hex,
+            role=mod.Role.viewer,
+            created_by=creator.id,
+        )
+        db.add(key)
+        await db.flush()
+        ids["api_key_id"] = key.id
+        return ids, "api_keys"
     if not any(p in path for p in ("{brand_id}", "{asset_id}", "{calendar_slot_id}", "{post_id}")):
         return ids, "workspaces"
     ids["brand_id"] = uuid.uuid4()

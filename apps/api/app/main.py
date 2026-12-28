@@ -9,6 +9,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.api import (
     analytics,
+    api_keys,
     approval_links,
     assets,
     auth,
@@ -92,6 +93,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(metrics.router)
     app.include_router(auth.router)
     app.include_router(workspaces.router)
+    app.include_router(api_keys.workspace_router)
+    app.include_router(api_keys.router)
     app.include_router(jobs.router)
     app.include_router(brands.router)
     app.include_router(brands.brand_router)

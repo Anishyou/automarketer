@@ -1,5 +1,5 @@
-"""Password hashing (argon2id), session tokens and SecretBox, the encryption of stored secrets
-(NFR-S6)."""
+"""Password hashing (argon2id), session tokens, API keys (FR-A4) and SecretBox, the encryption of
+stored secrets (NFR-S6)."""
 
 import base64
 import hashlib
@@ -12,6 +12,9 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.core.settings import Settings
+
+API_KEY_START = "am_live_"
+API_KEY_PREFIX_LENGTH = len(API_KEY_START) + 4  # the part that stays readable
 
 _hasher = PasswordHasher()  # argon2id with the library defaults
 
@@ -35,6 +38,10 @@ def verify_password(password_hash: str, password: str) -> bool:
 
 def new_session_token() -> str:
     return secrets.token_urlsafe(32)
+
+
+def new_api_key() -> str:
+    return API_KEY_START + secrets.token_hex(24)
 
 
 def hash_token(token: str) -> str:
