@@ -11,6 +11,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstr
 
 from app.api.brands import Url
 from app.api.deps import Db, authorize
+from app.api.validation import CONTROL, refuse
 from app.core.permissions import Permission
 from app.core.safe_http import SafeHttpClient
 from app.domain.accounts import Membership
@@ -18,7 +19,8 @@ from app.domain.assets import Asset
 from app.domain.brands import Brand
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import CONTENT_TYPES
-from app.services import asset_media, assets
+from app.services import asset_ai, asset_media, assets
+from app.services.asset_ai import Area
 from app.services.assets import AssetView
 
 brand_access = authorize(read=Permission.view, write=Permission.edit, resource=Brand)
@@ -66,6 +68,7 @@ class AssetOut(BaseModel):
     id: uuid.UUID
     brand_id: uuid.UUID
     parent_id: uuid.UUID | None
+    version_of: uuid.UUID | None  # the photo this AI version was made from
     variant: str
     type: str
     source: str
@@ -105,6 +108,7 @@ class AssetOut(BaseModel):
             id=a.id,
             brand_id=a.brand_id,
             parent_id=a.parent_id,
+            version_of=a.version_of,
             variant=a.variant,
             type=a.type,
             source=a.source,
@@ -143,6 +147,22 @@ class AssetPatch(BaseModel):
 
     tags: Annotated[list[Tag], Field(max_length=20)] | None = None
     alt_text: Annotated[str, Field(max_length=1000)] | None = None
+
+
+class ImproveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    instruction: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=3, max_length=500),
+        refuse(CONTROL),
+    ]
+    area: Area | None = None  # None: anywhere in the photo
+
+
+class ImproveOut(BaseModel):
+    asset_id: uuid.UUID
+    job_id: uuid.UUID
 
 
 class SignedUrlOut(BaseModel):
@@ -229,6 +249,15 @@ async def delete_asset(asset_id: uuid.UUID, db: Db, member: Access) -> None:
 @router.post("/{asset_id}/restore")
 async def restore_asset(asset_id: uuid.UUID, db: Db, member: Access) -> AssetOut:
     return AssetOut.of(await assets.restore(db, asset_id, member.workspace_id))
+
+
+@router.post("/{asset_id}/improve", status_code=202)
+async def improve_asset(asset_id: uuid.UUID, body: ImproveIn, db: Db, member: Access) -> ImproveOut:
+    """The finished job's result names the new version: `{"outcome": "improved", "asset_id"}`."""
+    job = await asset_ai.request_improve(
+        db, member.workspace_id, member.user_id, asset_id, body.instruction, body.area
+    )
+    return ImproveOut(asset_id=asset_id, job_id=job.id)
 
 
 @router.get("/{asset_id}/url")

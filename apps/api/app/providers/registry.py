@@ -4,7 +4,7 @@ records usage, fails over (text, FR-L2), limits concurrent image calls per works
 
 import asyncio
 import time
-from collections.abc import Awaitable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -24,7 +24,14 @@ from app.core.errors import AppError
 from app.core.settings import CAP_BUDGET_DEFAULT, CAP_REQUESTS_DEFAULT, Settings
 from app.domain.calendar import CalendarSlot
 from app.domain.usage import UsageRecord
-from app.providers.image.base import GeneratedImage, ImageProvider, PromptSpec, build_prompt
+from app.providers.image.base import (
+    GeneratedImage,
+    ImageProvider,
+    ImageResult,
+    PromptSpec,
+    build_edit_prompt,
+    build_prompt,
+)
 from app.providers.image.fake import FakeImageProvider
 from app.providers.image.openai import OpenAIImageProvider
 from app.providers.moderation.base import ModerationProvider, ModerationResult
@@ -118,10 +125,19 @@ class ProviderRegistry:
         job_id: UUID | None = None,
         provider: str | None = None,
         model: str | None = None,
+        image: bytes | None = None,
     ) -> T:
-        """Validated `output` from the LLM; one retry on invalid output, never a partial object."""
+        """Validated `output` from the LLM, about `image` (a JPEG) when there is one; one retry on
+        invalid output, never a partial object."""
         route = self._route(provider, model)
-        args = (output, workspace_id, job_id, system, prompt)  # the retry repeats the same request
+        args = (
+            output,
+            workspace_id,
+            job_id,
+            system,
+            prompt,
+            image,
+        )  # the retry repeats the same request
         for attempt in (1, 2):
             route_used, completion = await self._complete(route, *args)
             try:
@@ -166,10 +182,13 @@ class ProviderRegistry:
         job_id: UUID | None,
         system: str,
         prompt: str,
+        image: bytes | None,
     ) -> tuple[Route, TextCompletion]:
         """One call on `route`, then at most one on the fallback after a retryable error."""
         try:
-            return route, await self._text_call(route, output, workspace_id, job_id, system, prompt)
+            return route, await self._text_call(
+                route, output, workspace_id, job_id, system, prompt, image
+            )
         except ProviderError as exc:
             error = exc
         fallback = self.fallback
@@ -184,7 +203,7 @@ class ProviderRegistry:
             )
             try:
                 return fallback, await self._text_call(
-                    fallback, output, workspace_id, job_id, system, prompt
+                    fallback, output, workspace_id, job_id, system, prompt, image
                 )
             except ProviderError as exc:
                 route, error = fallback, exc
@@ -203,24 +222,62 @@ class ProviderRegistry:
         job_id: UUID | None,
         system: str,
         prompt: str,
+        image: bytes | None,
     ) -> TextCompletion:
         # Charged before the coroutine exists, so a refused request never reaches the provider.
         await self._admit(workspace_id)
         request = self.text_providers[route.provider].complete_json(
-            model=route.model, system=system, prompt=prompt, output=output
+            model=route.model, system=system, prompt=prompt, output=output, image=image
         )
         return await self._call(route, workspace_id, job_id, request, PRICES)
 
     async def images(
         self, spec: PromptSpec, *, workspace_id: UUID, job_id: UUID | None = None
     ) -> ImageBatch:
-        """`spec.n` images from the image route. A workspace slot and then a provider slot are held
-        for the whole call; they are Postgres advisory locks, so the limits hold across processes.
-        """
+        """`spec.n` images from the image route."""
+        return await self._image_call(
+            build_prompt(spec),
+            lambda provider, model, prompt: provider.generate(
+                model=model, prompt=prompt, aspect=spec.aspect, n=spec.n, seed=spec.seed
+            ),
+            workspace_id=workspace_id,
+            job_id=job_id,
+        )
+
+    async def edit_image(
+        self,
+        instruction: str,
+        *,
+        image: bytes,
+        mask: bytes | None,
+        size: tuple[int, int],
+        workspace_id: UUID,
+        job_id: UUID | None = None,
+    ) -> ImageBatch:
+        """One image: `image` changed as `instruction` says (FR-C4)."""
+        return await self._image_call(
+            build_edit_prompt(instruction, masked=mask is not None),
+            lambda provider, model, prompt: provider.edit(
+                model=model, prompt=prompt, image=image, mask=mask, size=size
+            ),
+            workspace_id=workspace_id,
+            job_id=job_id,
+        )
+
+    async def _image_call(
+        self,
+        prompt: str,
+        ask: Callable[[ImageProvider, str, str], Awaitable[ImageResult]],
+        *,
+        workspace_id: UUID,
+        job_id: UUID | None,
+    ) -> ImageBatch:
+        """Moderates the prompt, then calls the image route. A workspace slot and then a provider
+        slot are held for the whole call; they are Postgres advisory locks, so the limits hold
+        across processes."""
         route = self.image_route
         if route is None or route.provider not in self.image_providers or route not in IMAGE_PRICES:
             raise AppError("unsupported_provider", 422, "Unsupported image provider or model.")
-        prompt = build_prompt(spec)
         try:
             verdict = await self.moderate(text=prompt)
         except ProviderError as exc:
@@ -246,9 +303,7 @@ class ProviderRegistry:
                     conn, f"image:provider:{route.provider}", self.image_provider_limit
                 )
                 await self._admit(workspace_id)
-                request = provider.generate(
-                    model=route.model, prompt=prompt, aspect=spec.aspect, n=spec.n, seed=spec.seed
-                )
+                request = ask(provider, route.model, prompt)
                 result = await self._call(route, workspace_id, job_id, request, IMAGE_PRICES)
             except ProviderError as exc:
                 error = exc

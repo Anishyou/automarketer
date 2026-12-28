@@ -67,6 +67,7 @@ const asset = (id: string, alt: string, source = "uploaded") => ({
   id,
   brand_id: "b1",
   parent_id: null,
+  version_of: null as string | null,
   variant: "original",
   type: "image",
   source,
@@ -323,6 +324,61 @@ describe("FR-M1 real asset library", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(count("POST /v1/assets/a1/restore")).toBe(1), SLOW);
     await screen.findByRole("button", { name: /^Front door,/ }, SLOW);
+  });
+
+  test("fr_c4_an_improved_photo_joins_the_library_once_its_job_ends", async () => {
+    let polls = 0;
+    const job = (status: string, result: unknown = null) => json(200, { id: "j1", status, result });
+    routes["POST /v1/assets/a1/improve"] = () => json(202, { asset_id: "a1", job_id: "j1" });
+    routes["GET /v1/jobs/j1"] = () =>
+      ++polls < 2 ? job("running") : job("succeeded", { outcome: "improved", asset_id: "v1" });
+    routes["GET /v1/assets/v1"] = () =>
+      json(200, {
+        ...asset("v1", "Front door at dusk", "generated"),
+        version_of: "a1",
+        created_at: "2026-10-15T10:00:00Z",
+      });
+    await mount();
+    fireEvent.click(await tile("Front door, Uploaded"));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.change(within(sheet).getByLabelText("What should change?"), {
+      target: { value: " Make it dusk " },
+    });
+    fireEvent.click(within(sheet).getByLabelText("Where?"));
+    fireEvent.click(await screen.findByRole("option", { name: "Only the top half" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Make a new version" }));
+    expect(await screen.findByText("New version ready", {}, SLOW)).toBeVisible();
+    expect(find("POST /v1/assets/a1/improve")?.body).toEqual({
+      instruction: "Make it dusk",
+      area: { x: 0, y: 0, width: 1, height: 0.5 },
+    });
+    expect(within(sheet).getByLabelText("Alt text")).toHaveValue("Front door at dusk");
+    expect(within(sheet).getByRole("button", { name: "Open Original" })).toBeVisible();
+  });
+
+  test.each([
+    [409, "ai_images_off", "AI images are turned off for this workspace."],
+    [500, "internal", "Couldn't improve the photo. Try again, or ask for something else."],
+  ])("fr_c4_a_refused_improve_says_why_%s", async (status, code, message) => {
+    routes["POST /v1/assets/a1/improve"] = () => json(status, err(code));
+    await mount();
+    fireEvent.click(await tile("Front door, Uploaded"));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.change(within(sheet).getByLabelText("What should change?"), {
+      target: { value: "Make it dusk" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Make a new version" }));
+    expect(await screen.findByText(message, {}, SLOW)).toBeVisible();
+    expect(within(sheet).getByLabelText("What should change?")).toHaveValue("Make it dusk");
+  });
+
+  test("fr_c3_opening_a_photo_reads_the_alt_text_written_meanwhile", async () => {
+    routes["GET /v1/brands/b1/assets"] = () => json(200, page([asset("a9", "")]));
+    routes["GET /v1/assets/a9"] = () => json(200, asset("a9", "A bowl of ramen"));
+    await mount();
+    fireEvent.click(await screen.findByRole("button", { name: /, Uploaded$/ }, SLOW));
+    const field = within(await screen.findByRole("dialog")).getByLabelText("Alt text");
+    await waitFor(() => expect(field).toHaveValue("A bowl of ramen"), SLOW);
   });
 
   test("ac19_photo_request_row_with_status_badge", async () => {

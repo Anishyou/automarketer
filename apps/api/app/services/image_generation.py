@@ -63,6 +63,7 @@ async def generate(
                     provider=batch.provider,
                     model=batch.model,
                     seed=image.seed,
+                    alt_text=spec.subject[: assets.ALT_MAX],
                 )
             )
     log.info(

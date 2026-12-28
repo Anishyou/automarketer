@@ -2124,6 +2124,65 @@
         }
       }
     },
+    "/v1/assets/{asset_id}/improve": {
+      "post": {
+        "summary": "Improve Asset",
+        "description": "The finished job's result names the new version: `{\"outcome\": \"improved\", \"asset_id\"}`.",
+        "operationId": "improve_asset_v1_assets__asset_id__improve_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Asset Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImproveIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImproveOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/assets/{asset_id}/url": {
       "get": {
         "summary": "Asset Url",
@@ -5372,6 +5431,43 @@
         ],
         "title": "ApproveIn"
       },
+      "Area": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.05,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.05,
+            "title": "Height"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "Area",
+        "description": "The part of a photo that may change, as fractions of its width and height."
+      },
       "AssetOut": {
         "properties": {
           "id": {
@@ -5395,6 +5491,18 @@
               }
             ],
             "title": "Parent Id"
+          },
+          "version_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Of"
           },
           "variant": {
             "type": "string",
@@ -5540,6 +5648,7 @@
           "id",
           "brand_id",
           "parent_id",
+          "version_of",
           "variant",
           "type",
           "source",
@@ -7087,6 +7196,52 @@
       "Hex": {
         "type": "string",
         "pattern": "^#[0-9A-Fa-f]{6}$"
+      },
+      "ImproveIn": {
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Instruction"
+          },
+          "area": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Area"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "instruction"
+        ],
+        "title": "ImproveIn"
+      },
+      "ImproveOut": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Asset Id"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id",
+          "job_id"
+        ],
+        "title": "ImproveOut"
       },
       "Industry": {
         "properties": {

@@ -577,6 +577,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/assets/{asset_id}/improve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Improve Asset
+         * @description The finished job's result names the new version: `{"outcome": "improved", "asset_id"}`.
+         */
+        post: operations["improve_asset_v1_assets__asset_id__improve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/assets/{asset_id}/url": {
         parameters: {
             query?: never;
@@ -1524,6 +1544,20 @@ export interface components {
             base_version: number;
         };
         /**
+         * Area
+         * @description The part of a photo that may change, as fractions of its width and height.
+         */
+        Area: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+        };
+        /**
          * AssetOut
          * @description Never the storage key.
          */
@@ -1540,6 +1574,8 @@ export interface components {
             brand_id: string;
             /** Parent Id */
             parent_id: string | null;
+            /** Version Of */
+            version_of: string | null;
             /** Variant */
             variant: string;
             /** Type */
@@ -2101,6 +2137,25 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         Hex: string;
+        /** ImproveIn */
+        ImproveIn: {
+            /** Instruction */
+            instruction: string;
+            area?: components["schemas"]["Area"] | null;
+        };
+        /** ImproveOut */
+        ImproveOut: {
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
         /** Industry */
         Industry: {
             /** Vertical */
@@ -4834,6 +4889,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    improve_asset_v1_assets__asset_id__improve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImproveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImproveOut"];
                 };
             };
             /** @description Validation Error */

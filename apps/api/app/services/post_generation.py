@@ -793,6 +793,10 @@ async def draft(
             )
         asset = views[0].asset
     ai_generated = plan == "generated"
+    # A real photo's own alt text (FR-C3) says what it shows; the copy never saw it.
+    alt_text = copy.alt_text
+    if asset is not None and plan == "real" and not as_video and assets.alt_text_ok(asset.alt_text):
+        alt_text = asset.alt_text
     await ctx.raise_if_cancelled()
     composite = None
     if asset is not None and platform in OVERLAY_PLACEMENTS and not as_video:
@@ -813,7 +817,7 @@ async def draft(
             text=text,
             hashtags=hashtags,
             first_comment=first_comment,
-            alt_text=copy.alt_text,
+            alt_text=alt_text,
             link=link,
             asset=asset,
             ai_generated=ai_generated,
@@ -833,7 +837,7 @@ async def draft(
     return Draft(
         text=text,
         hashtags=hashtags,
-        alt_text=copy.alt_text,
+        alt_text=alt_text,
         first_comment=first_comment,
         link=link,
         language=fields.languages[0],

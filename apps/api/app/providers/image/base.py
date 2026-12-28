@@ -52,9 +52,28 @@ class ImageResult:
     output_tokens: int
 
 
+def build_edit_prompt(instruction: str, *, masked: bool) -> str:
+    """The exact prompt sent to edit a photo (FR-C4)."""
+    parts = [
+        f"Edit this photo: {instruction}.",
+        "Only the transparent area of the mask may change." if masked else "",
+        "Change nothing else: keep people, products and writing in it exactly as they are.",
+        "Add no text, letters, logos or watermarks.",
+    ]
+    return " ".join(p for p in parts if p)
+
+
 class ImageProvider(ABC):
     @abstractmethod
     async def generate(
         self, *, model: str, prompt: str, aspect: str, n: int, seed: int | None
     ) -> ImageResult:
         """Exactly `n` images, or raises ProviderError."""
+
+    @abstractmethod
+    async def edit(
+        self, *, model: str, prompt: str, image: bytes, mask: bytes | None, size: tuple[int, int]
+    ) -> ImageResult:
+        """One image: `image` changed as the prompt says, or raises ProviderError. `image` and
+        `mask` are PNGs of `size` (sides divisible by 16); the mask is transparent where the image
+        may change."""

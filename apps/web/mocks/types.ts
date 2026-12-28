@@ -17,7 +17,7 @@ export type {
   SocialAccount,
   Strategy,
 } from "@/components/brand/types";
-export type { Asset, AssetSource, AssetType, AssetVersion } from "@/components/assets/types";
+export type { Asset, AssetSource, AssetType } from "@/components/assets/types";
 export type { Post, PostStatus, Scene, VideoTemplate } from "@/components/post/types";
 export type {
   Analytics,

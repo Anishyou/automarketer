@@ -351,6 +351,14 @@ class TestFR_E1:
         assert r.json()["error"]["code"] == "forbidden"
         assert await job_count(env) == 0
 
+    async def test_fr_c3_a_real_photo_brings_its_own_alt_text(self, env: Env, rig: Rig) -> None:
+        await env.ready()
+        photo, _ = await add_asset(env, rig)
+        await sql(env.c.engine, "UPDATE assets SET alt_text = 'Our counter' WHERE id = :i", i=photo)
+        await go(env, rig, await add_slot(env))
+        (v,) = await variants(env)
+        assert (v["visual_source"], v["alt_text"]) == ("uploaded", "Our counter")
+
     async def test_fr_e1_3_job_writes_one_needs_review_instagram_post(
         self, env: Env, rig: Rig
     ) -> None:

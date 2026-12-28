@@ -34,13 +34,14 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { AssetSheet, versionName } from "./asset-sheet";
+import { AssetSheet } from "./asset-sheet";
 import { AssetTile } from "./asset-tile";
 import {
   sourceLabels,
   type Asset,
   type AssetSource,
   type AssetType,
+  type ImproveAsk,
   type UploadItem,
 } from "./types";
 import { UploadQueue } from "./upload-queue";
@@ -131,6 +132,8 @@ export function AssetLibrary({
   photos,
   sendPhotos,
   saveAlt,
+  describe,
+  improve,
   confirmRights,
   remove,
   restore,
@@ -149,13 +152,16 @@ export function AssetLibrary({
   sendPhotos: (ask: PhotoRequestAsk) => Promise<SentRequest | string>;
   // Each answers false when it failed.
   saveAlt: (id: string, alt: string) => Promise<boolean>;
+  describe?: (id: string) => void; // reads an alt text the AI wrote meanwhile
+  // The new version, which is then in `assets`, or what went wrong.
+  improve: (asset: Asset, ask: ImproveAsk) => Promise<{ id: string } | { error: string }>;
   confirmRights?: (id: string) => void; // only crawled assets without confirmed rights need it
   remove: (asset: Asset, index: number) => Promise<boolean>;
   restore: (asset: Asset, index: number) => Promise<boolean>;
   children?: React.ReactNode;
 }) {
   const { show: toast } = useToast();
-  const [current, setCurrent] = React.useState<Record<string, number>>({});
+  const [improving, setImproving] = React.useState<string[]>([]);
   const [source, setSource] = React.useState("all");
   const [type, setType] = React.useState("all");
   const [tag, setTag] = React.useState("all");
@@ -163,6 +169,11 @@ export function AssetLibrary({
   const [dragDepth, setDragDepth] = React.useState(0);
   const [sheetId, setSheetId] = React.useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = React.useState(false);
+  const [nextId, setNextId] = React.useState<string | null>(null);
+  const shown = React.useRef<string | null>(null); // the asset the open sheet shows
+  React.useEffect(() => {
+    shown.current = sheetOpen ? sheetId : null;
+  }, [sheetOpen, sheetId]);
   const [requestOpen, setRequestOpen] = React.useState(false);
   const [sent, setSent] = React.useState<SentRequest | null>(null);
   const input = React.useRef<HTMLInputElement>(null);
@@ -200,6 +211,50 @@ export function AssetLibrary({
   const sheetAsset = assets.find((a) => a.id === sheetId) ?? null;
   const uploaded = uploads.items.filter((i) => i.status === "done").length;
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+
+  const openSheet = (a: Asset) => {
+    setSheetId(a.id);
+    setSheetOpen(true);
+    if (!a.alt && a.type === "image") describe?.(a.id);
+  };
+  // The open sheet moves on to a new version once it is in the list, so it never closes between.
+  if (nextId && assets.some((a) => a.id === nextId)) {
+    setSheetId(nextId);
+    setNextId(null);
+  }
+  const root = (a: Asset) => a.versionOf ?? a.id;
+  const versions = sheetAsset
+    ? assets
+        .filter((a) => root(a) === root(sheetAsset))
+        .sort((a, b) => a.addedAt.localeCompare(b.addedAt) || (a.versionOf ? 1 : -1))
+    : [];
+
+  const improvePhoto = async (asset: Asset, ask: ImproveAsk) => {
+    setImproving((ids) => [...ids, asset.id]);
+    const answer = await improve(asset, ask);
+    setImproving((ids) => ids.filter((id) => id !== asset.id));
+    if ("error" in answer) {
+      toast({ variant: "error", title: answer.error });
+      return false;
+    }
+    if (shown.current === asset.id) {
+      setNextId(answer.id);
+      toast({ title: "New version ready", variant: "success" });
+    } else
+      toast({
+        title: "New version ready",
+        variant: "success",
+        action: {
+          label: "Show",
+          altText: "Show the new version",
+          onClick: () => {
+            setSheetId(answer.id);
+            setSheetOpen(true);
+          },
+        },
+      });
+    return true;
+  };
 
   const openRequest = () => {
     setSent(null);
@@ -425,9 +480,8 @@ export function AssetLibrary({
                   key={a.id}
                   asset={a}
                   onOpen={() => {
-                    setSheetId(a.id);
                     returnFocus.remember();
-                    setSheetOpen(true);
+                    openSheet(a);
                   }}
                 />
               ))}
@@ -448,7 +502,8 @@ export function AssetLibrary({
 
       <AssetSheet
         asset={sheetAsset}
-        current={sheetAsset ? (current[sheetAsset.id] ?? sheetAsset.versions.length - 1) : 0}
+        versions={versions}
+        improving={improving.includes(sheetId ?? "")}
         open={sheetOpen && Boolean(sheetAsset)}
         onOpenChange={setSheetOpen}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
@@ -460,10 +515,8 @@ export function AssetLibrary({
           confirmRights?.(sheetId!);
           toast({ title: "Rights confirmed", variant: "success" });
         }}
-        onRestore={(i) => {
-          setCurrent((c) => ({ ...c, [sheetId!]: i }));
-          toast({ title: `${versionName(i)} restored`, variant: "success" });
-        }}
+        onImprove={(ask) => improvePhoto(sheetAsset!, ask)}
+        onOpenVersion={openSheet}
         onDelete={async () => {
           const index = assets.findIndex((a) => a.id === sheetId);
           const removed = assets[index];

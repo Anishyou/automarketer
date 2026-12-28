@@ -192,6 +192,43 @@ class TestFR_E3:
         assert result.images[0].data == base64.b64decode(png_b64())
         assert (result.input_tokens, result.output_tokens) == (11, 7)
 
+    @pytest.mark.parametrize("masked", [True, False])
+    async def test_fr_c4_openai_edit_sends_the_photo_and_its_mask(self, masked: bool) -> None:
+        seen: list[httpx2.Request] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            seen.append(request)
+            usage = {"input_tokens": 11, "output_tokens": 7, "total_tokens": 18}
+            data = [{"b64_json": png_b64()}]
+            return httpx2.Response(200, json={"created": 0, "data": data, "usage": usage})
+
+        result = await make_provider(handler).edit(
+            model="gpt-image-2.6-flare",
+            prompt="PROMPT",
+            image=b"PHOTO",
+            mask=b"MASK" if masked else None,
+            size=(1536, 1024),
+        )
+
+        (request,) = seen
+        assert request.url.path.endswith("/images/edits")
+        body = request.content
+        for part in (b"gpt-image-2.6-flare", b"PROMPT", b"PHOTO", b"1536x1024"):
+            assert part in body
+        assert (b'name="mask"' in body) is masked
+        assert result.images[0].data == base64.b64decode(png_b64())
+        assert (result.input_tokens, result.output_tokens) == (11, 7)
+
+    async def test_fr_c4_an_edit_error_carries_no_secret(self) -> None:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(400, json={"error": {"message": SECRET}})
+
+        with pytest.raises(text_base().ProviderError) as caught:
+            await make_provider(handler).edit(
+                model="m", prompt="P", image=b"x", mask=None, size=(1024, 1024)
+            )
+        assert_clean(caught.value, "http_400")
+
     @pytest.mark.parametrize(
         ("status", "code", "retryable"),
         [(429, "http_429", True), (500, "http_500", True), (400, "http_400", False)],

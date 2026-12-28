@@ -166,6 +166,7 @@ CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
     "ContentPillars": json.dumps(_CONTENT_PILLARS),
     "PostCopy": _post_copy,
     "VoiceSamples": json.dumps(_VOICE_SAMPLES),
+    "AltText": json.dumps({"alt_text": "A bowl of ramen on a wooden counter"}),
     "VoiceAnalysis": json.dumps(_VOICE_ANALYSIS),
 }
 
@@ -176,10 +177,17 @@ class FakeTextProvider(TextProvider):
         self.calls: list[dict[str, Any]] = []
 
     async def complete_json(
-        self, *, model: str, system: str, prompt: str, output: type[BaseModel]
+        self,
+        *,
+        model: str,
+        system: str,
+        prompt: str,
+        output: type[BaseModel],
+        image: bytes | None = None,
     ) -> TextCompletion:
         name = output.__name__
-        self.calls.append({"model": model, "system": system, "prompt": prompt, "output": name})
+        call = {"model": model, "system": system, "prompt": prompt, "output": name}
+        self.calls.append(call if image is None else {**call, "image": image})
         if self.script:
             item = self.script.popleft()
             if isinstance(item, ProviderError):

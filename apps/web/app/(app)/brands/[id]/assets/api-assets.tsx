@@ -8,6 +8,7 @@ import {
   useQuery,
   useQueryClient,
   type InfiniteData,
+  type QueryClient,
 } from "@tanstack/react-query";
 import {
   AssetLibrary,
@@ -18,6 +19,7 @@ import type { Asset, UploadItem } from "@/components/assets/types";
 import { photoRequestError } from "@/components/brand/photo-request-form";
 import { toAsset } from "@/lib/api/assets";
 import { api, ApiError } from "@/lib/api/client";
+import { FINISHED, jobQuery } from "@/lib/api/jobs";
 import type { components } from "@/lib/api/schema";
 import { upload } from "@/lib/api/upload";
 
@@ -103,6 +105,29 @@ function useAssetUploads(brandId: string, onAdded: (out: AssetOut) => Promise<vo
     clearFinished: () => setItems((current) => current.filter((i) => i.status !== "done")),
   };
   return uploads;
+}
+
+const NOT_IMPROVED = "Couldn't improve the photo. Try again, or ask for something else.";
+const improveErrors: Record<string, string> = {
+  improve_running: "This photo is already being improved. Its new version will show up here.",
+  ai_images_off: "AI images are turned off for this workspace.",
+  image_too_narrow: "This photo is too narrow to be improved.",
+};
+
+// The result of a job once it succeeded, else null. A read that fails is tried again: the job goes
+// on without this page.
+async function finished(queryClient: QueryClient, jobId: string) {
+  for (let misses = 0; misses < 5;) {
+    try {
+      const job = await queryClient.fetchQuery({ ...jobQuery(jobId), staleTime: 0 });
+      if (FINISHED.includes(job.status)) return job.status === "succeeded" ? job.result : null;
+      misses = 0;
+    } catch {
+      misses += 1;
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return null;
 }
 
 // The asset library on the API (FR-M1): pages of GET /v1/brands/{brand_id}/assets, uploads with
@@ -259,6 +284,38 @@ export function ApiAssets({ brandId }: { brandId: string }) {
           }
         } catch {}
         return false;
+      }}
+      describe={async (id) => {
+        try {
+          const { data } = await api.GET("/v1/assets/{asset_id}", {
+            params: { path: { asset_id: id } },
+          });
+          if (data?.alt_text)
+            edit((items) => items.map((a) => (a.id === id ? { ...a, alt: data.alt_text } : a)));
+        } catch {}
+      }}
+      improve={async (asset, ask) => {
+        try {
+          const { data, error, response } = await api.POST("/v1/assets/{asset_id}/improve", {
+            params: { path: { asset_id: asset.id } },
+            body: ask,
+          });
+          if (!data)
+            return {
+              error: improveErrors[new ApiError(response.status, error).code ?? ""] ?? NOT_IMPROVED,
+            };
+          const made = (await finished(queryClient, data.job_id))?.asset_id;
+          if (typeof made !== "string") return { error: NOT_IMPROVED };
+          const { data: out } = await api.GET("/v1/assets/{asset_id}", {
+            params: { path: { asset_id: made } },
+          });
+          if (!out) return { error: NOT_IMPROVED };
+          const added = await toAsset(out, meId);
+          edit((items, page) => (page === 0 ? [added, ...items] : items));
+          return { id: added.id };
+        } catch {
+          return { error: NOT_IMPROVED };
+        }
       }}
       remove={async (asset) => {
         try {

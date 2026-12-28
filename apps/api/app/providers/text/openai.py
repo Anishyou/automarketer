@@ -1,7 +1,10 @@
 """OpenAITextProvider: Chat Completions with a strict JSON schema response format."""
 
+import base64
+
 import openai
 from openai.lib._pydantic import to_strict_json_schema
+from openai.types.chat import ChatCompletionContentPartParam
 from pydantic import BaseModel
 
 from app.providers.text.base import ProviderError, TextCompletion, TextProvider
@@ -12,8 +15,21 @@ class OpenAITextProvider(TextProvider):
         self.client = client
 
     async def complete_json(
-        self, *, model: str, system: str, prompt: str, output: type[BaseModel]
+        self,
+        *,
+        model: str,
+        system: str,
+        prompt: str,
+        output: type[BaseModel],
+        image: bytes | None = None,
     ) -> TextCompletion:
+        content: str | list[ChatCompletionContentPartParam] = prompt
+        if image is not None:
+            url = f"data:image/jpeg;base64,{base64.b64encode(image).decode()}"
+            content = [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": url}},
+            ]
         # from None throughout: the SDK error carries the response body and request.
         try:
             response = await self.client.chat.completions.create(
@@ -21,7 +37,7 @@ class OpenAITextProvider(TextProvider):
                 reasoning_effort="low",  # the default (medium) can outlast the client's timeout
                 messages=[
                     {"role": "system", "content": system},
-                    {"role": "user", "content": prompt},
+                    {"role": "user", "content": content},
                 ],
                 response_format={
                     "type": "json_schema",

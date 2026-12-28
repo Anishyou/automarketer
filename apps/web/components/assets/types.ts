@@ -19,7 +19,17 @@ export const typeLabels: Record<AssetType, string> = {
 
 export const CROPS = ["1:1", "4:5", "9:16", "16:9"];
 
-export type AssetVersion = { label: string; at: string };
+// Where an "improve" may change a photo, as fractions of its sides; no box is the whole photo.
+export type AssetArea = { x: number; y: number; width: number; height: number };
+export const areas: { value: string; label: string; box?: AssetArea }[] = [
+  { value: "whole", label: "The whole photo" },
+  { value: "top", label: "Only the top half", box: { x: 0, y: 0, width: 1, height: 0.5 } },
+  { value: "bottom", label: "Only the bottom half", box: { x: 0, y: 0.5, width: 1, height: 0.5 } },
+  { value: "left", label: "Only the left half", box: { x: 0, y: 0, width: 0.5, height: 1 } },
+  { value: "right", label: "Only the right half", box: { x: 0.5, y: 0, width: 0.5, height: 1 } },
+  { value: "middle", label: "Only the middle", box: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 } },
+];
+export type ImproveAsk = { instruction: string; area: AssetArea | null };
 
 export type Asset = {
   id: string;
@@ -36,7 +46,7 @@ export type Asset = {
   colours: string[];
   focal: { x: number; y: number }; // percent, where crops centre
   crops: string[];
-  versions: AssetVersion[]; // oldest first; the last one is current
+  versionOf: string | null; // the photo an AI version was made from
   rights: "confirmed" | "unconfirmed";
   origin: string | null; // the page a crawled asset came from
   confirmedBy: string | null;

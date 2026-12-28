@@ -40,6 +40,11 @@ class Asset(WorkspaceScoped, Base):
         ForeignKey("brands.id", ondelete="CASCADE"), index=True
     )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("assets.id"), index=True)
+    # The photo an "improve" began with (FR-C4). A version is an original of its own, with its own
+    # renditions, so deleting either one leaves the other.
+    version_of: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("assets.id", ondelete="SET NULL"), index=True
+    )
     # original | thumbnail | 1:1 | 4:5 | 9:16 | 16:9 | overlay (a post's composite, FR-E4)
     variant: Mapped[str] = mapped_column(String(16))
     type: Mapped[str] = mapped_column(String(16))  # image | logo | video | font

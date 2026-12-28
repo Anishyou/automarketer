@@ -1037,9 +1037,16 @@ videos up to 500 MB. Logos and fonts too." (phone: "Images up to 25 MB, videos u
   320 px), the name (`text-headline`), source and rights Badges, then Rights (crawled and
   unconfirmed: Banner "Confirm your rights to use this" + Checkbox "I have the rights to use this
   image" → toast "Rights confirmed"), Alt text with "Save alt text" (empty: "Describe the image in
-  a few words."), Crops (1:1, 4:5, 9:16, 16:9, `rounded-md`), Details (a definition list), Versions
-  with "Restore" (toast "Version 2 restored") and "Delete asset" (AlertDialog, then toast "Asset
-  deleted" with "Undo").
+  a few words."; a photo without one yet: "AI writes one soon after the upload. You can also write
+  your own."), Improve, Crops (1:1, 4:5, 9:16, 16:9, `rounded-md`), Details (a definition list),
+  Versions and "Delete asset" (AlertDialog, then toast "Asset deleted" with "Undo").
+- **Improve this photo** (FR-C4, photos with confirmed rights): "What should change?" (Textarea; too
+  short: "Say in a few words what should change."), "Where?" (Select: the whole photo, a half, or
+  the middle) and "Make a new version" (loading, "Making it takes about a minute. You can close this
+  meanwhile."). The new version is an asset of its own with the "AI image" badge: the open sheet
+  moves on to it, focus on its name, toast "New version ready" (with "Show" when the sheet was
+  closed). **Versions** lists the photo and all AI versions of it, newest first: "Current" on the
+  open one, "Open" on the others. Nothing is replaced, so nothing needs restoring.
 - Upload errors: "Too large. Images can be up to 25 MB.", "Too large. Videos can be up to 500
   MB.", "We can't use this file type. Upload images, videos, logos or fonts.", and with the
   Prototype states switch "Fail the next file" on, "Couldn't upload. Check your connection and try

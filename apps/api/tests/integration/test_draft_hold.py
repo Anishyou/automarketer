@@ -463,6 +463,22 @@ class TestFrN2Repick:
         assert "recheck_pending" not in flags
         assert (await approve(env, post, 2)).status_code == 200
 
+    async def test_fr_c3_repick_takes_the_alt_text_of_the_owner_photo(
+        self, env: HoldEnv, rig: Rig
+    ) -> None:
+        await ready(env)
+        old, _ = await add_asset(env, rig, source="crawled")
+        post = await draft(env, "crawled", asset_id=old)
+        before = (await variant(env, post))["alt_text"]
+        photo = await owner_photo(env, rig)
+        await sql(env.c.engine, "UPDATE assets SET alt_text = 'Our bar' WHERE id = :i", i=photo)
+        assert await env.repick() == {"outcome": "repicked", "posts": 1}
+        assert (await variant(env, post))["alt_text"] == "Our bar"
+        (event,) = await events(env, post)
+        assert {"field": "alt_text", "platform": "instagram", "from": before, "to": "Our bar"} in (
+            event["diff"]
+        )
+
     async def approval_token(self, env: HoldEnv, post_id: uuid.UUID) -> str:
         """The Approve token of a digest email sent for the post as it is now."""
         links = importlib.import_module("app.services.approval.links")

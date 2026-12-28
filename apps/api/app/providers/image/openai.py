@@ -30,6 +30,25 @@ class OpenAIImageProvider(ImageProvider):
         # Raised outside the except block: the SDK error (body, request, key) is not even chained.
         raise error
 
+    async def edit(
+        self, *, model: str, prompt: str, image: bytes, mask: bytes | None, size: tuple[int, int]
+    ) -> ImageResult:
+        try:
+            response = await self.client.images.edit(
+                model=model,
+                prompt=prompt,
+                image=("photo.png", image, "image/png"),
+                mask=("mask.png", mask, "image/png") if mask is not None else openai.omit,
+                n=1,
+                size=f"{size[0]}x{size[1]}",
+                timeout=120,
+            )
+        except (openai.APIConnectionError, openai.APIStatusError) as exc:
+            error = _sdk_error(exc)
+        else:
+            return _decode(response, 1)
+        raise error
+
 
 def _sdk_error(exc: openai.APIConnectionError | openai.APIStatusError) -> ProviderError:
     if isinstance(exc, openai.APITimeoutError):  # a subclass of APIConnectionError

@@ -24,6 +24,7 @@ const shows: { value: LibraryLoad; label: string }[] = [
   { value: "loading", label: "Loading" },
   { value: "error", label: "Load error" },
 ];
+const EDIT_MS = 1500;
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
 // The asset library on simulated answers: uploads fill over a moment (the Prototype states switch
@@ -76,7 +77,7 @@ export function AssetLibrary({
         colours: [],
         focal: { x: 50, y: 50 },
         crops: kind === "image" ? CROPS : [],
-        versions: [{ label: "Original", at: now }],
+        versionOf: null,
         rights: "confirmed",
         origin: null,
         confirmedBy: null,
@@ -149,6 +150,20 @@ export function AssetLibrary({
         return true;
       }}
       confirmRights={(id) => update(id, { rights: "confirmed", confirmedBy: userName })}
+      improve={async (asset) => {
+        await new Promise((r) => setTimeout(r, EDIT_MS));
+        const id = `${asset.id}-v${assets.length}`;
+        const made: Asset = {
+          ...asset,
+          id,
+          source: "generated",
+          versionOf: asset.versionOf ?? asset.id,
+          addedBy: userName,
+          addedAt: now,
+        };
+        setAssets((list) => [made, ...list]);
+        return { id };
+      }}
       remove={async (asset) => {
         setAssets((list) => list.filter((a) => a.id !== asset.id));
         return true;
