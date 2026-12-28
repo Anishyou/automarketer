@@ -158,7 +158,8 @@ class TestFR_D3:
         r = await env.generate(starts_on=start)
         assert r.status_code == 202, r.text
         b = r.json()
-        assert set(b) == {"brand_id", "job_id"}
+        assert set(b) == {"brand_id", "job_id", "weeks"}
+        assert b["weeks"] == 4
         assert b["brand_id"] == str(env.brand_id)
         row = await job_row(env.c.engine, uuid.UUID(b["job_id"]))
         assert row["type"] == "calendar_generation"
@@ -597,8 +598,54 @@ class TestFR_D3:
         assert (await env.req("GET", "/calendar", token=viewer)).status_code == 200
         assert (await env.generate(token=viewer)).status_code == 403
         assert (await env.patch({"timezone": "Europe/Berlin"}, token=viewer)).status_code == 403
+        assert (await env.patch({"country": "DE"}, token=viewer)).status_code == 403
         assert await gen_jobs(env.c.engine) == []
-        assert (await env.brand_row())["timezone"] == "UTC"
+        assert await env.brand_row() == {"timezone": "UTC", "country": None, "region": None}
+
+
+SEPTEMBER = datetime(2027, 9, 15, 12, tzinfo=UTC)
+
+
+class TestFR_N1:
+    @pytest.mark.parametrize(
+        ("hold", "body", "weeks"),
+        [
+            (timedelta(days=7), {}, 5),
+            (timedelta(days=7), {"weeks": 4}, 4),
+            (timedelta(days=7), {"weeks": 2}, 2),
+            (timedelta(0), {}, 4),
+            (None, {}, 4),
+        ],
+        ids=["held", "held_explicit_4", "held_explicit_2", "hold_over", "never_held"],
+    )
+    async def test_fr_n1_a_held_brand_plans_a_week_more_unless_weeks_is_given(
+        self,
+        hold: timedelta | None,
+        body: dict[str, Any],
+        weeks: int,
+        env: Env,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        await env.ready()
+        monkeypatch.setattr(cal(), "now", lambda: SEPTEMBER)
+        await sql(
+            env.c.engine,
+            "UPDATE brands SET drafts_held_until = :u",
+            u=None if hold is None else SEPTEMBER + hold,
+        )
+        r = await env.generate(**body)
+        assert r.status_code == 202, r.text
+        assert r.json()["weeks"] == weeks
+        registry, _ = registry_for(env.c.engine)
+        await env.run(registry)
+        days = {(s["starts_at"].date() - SEPTEMBER.date()).days for s in await env.slots()}
+        assert min(days) >= 1
+        assert 7 * (weeks - 1) < max(days) <= 7 * weeks
+        assert any(29 <= d <= 35 for d in days) is (weeks == 5)
+        if not body:  # the default range shows the whole default plan
+            got = (await env.req("GET", "/calendar")).json()
+            assert got["default_weeks"] == weeks
+            assert len(got["slots"]) == len(await env.slots())
 
 
 def early_may() -> tuple[date, str]:
@@ -624,6 +671,34 @@ class TestFR_D6:
         data, _ = json.JSONDecoder().raw_decode(prompt[prompt.index("{") :])
         entry = next(s for s in data["slots"] if s["date"] == day.isoformat())
         assert entry["holiday"] == name
+
+    async def test_fr_d6_the_first_plan_of_a_german_brand_cites_a_national_holiday(
+        self, env: Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await env.ready("Europe/Berlin", country="DE")
+        monkeypatch.setattr(cal(), "now", lambda: SEPTEMBER)
+        await env.generate()
+        registry, _ = registry_for(env.c.engine)
+        await env.run(registry)
+        cited = [s for s in await env.slots() if s["cites_kind"] == "holiday"]
+        assert cited
+        assert {(s["starts_at"].date(), s["cites_label"]) for s in cited} == {
+            (date(2027, 10, 3), "Tag der Deutschen Einheit")
+        }
+
+    @pytest.mark.parametrize(
+        ("country", "season"), [("AU", "spring"), ("DE", "autumn"), (None, "autumn")]
+    )
+    async def test_fr_d6_an_australian_brand_gets_southern_seasons(
+        self, country: str | None, season: str, env: Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await env.ready(country=country)
+        monkeypatch.setattr(cal(), "now", lambda: SEPTEMBER)
+        await env.generate()
+        registry, _ = registry_for(env.c.engine)
+        await env.run(registry)
+        cites = [s["cites_label"] for s in await env.slots() if s["cites_kind"] == "season"]
+        assert set(cites) == {season}
 
     async def test_fr_d6_11_offer_index_cites_the_offer(self, env: Env) -> None:
         await env.ready()
@@ -751,6 +826,7 @@ class TestFR_H7:
             "brand_id": str(env.brand_id),
             "timezone": "UTC",
             "drafts_held_until": None,
+            "default_weeks": 4,
             "slots": [],
         }
 
