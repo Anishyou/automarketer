@@ -2527,6 +2527,160 @@
         }
       }
     },
+    "/v1/brands/{brand_id}/voice": {
+      "get": {
+        "summary": "Get Voice",
+        "operationId": "get_voice_v1_brands__brand_id__voice_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brands/{brand_id}/voice/import": {
+      "post": {
+        "summary": "Import Voice",
+        "operationId": "import_voice_v1_brands__brand_id__voice_import_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceImportOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/voice-posts/{voice_post_id}": {
+      "patch": {
+        "summary": "Edit Voice Post",
+        "operationId": "edit_voice_post_v1_voice_posts__voice_post_id__patch",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "voice_post_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Voice Post Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoicePostPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoicePostOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brands/{brand_id}/strategy": {
       "get": {
         "summary": "Get Strategy",
@@ -9866,6 +10020,299 @@
           "note"
         ],
         "title": "VersionSummaryOut"
+      },
+      "VoiceImportOut": {
+        "properties": {
+          "brand_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Brand Id"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "brand_id",
+          "job_id"
+        ],
+        "title": "VoiceImportOut"
+      },
+      "VoiceOut": {
+        "properties": {
+          "connected": {
+            "type": "boolean",
+            "title": "Connected"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "learned_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Learned At"
+          },
+          "reading": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoiceReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "examples": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Examples"
+          },
+          "posts": {
+            "items": {
+              "$ref": "#/components/schemas/VoicePostOut"
+            },
+            "type": "array",
+            "title": "Posts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connected",
+          "job_id",
+          "learned_at",
+          "reading",
+          "examples",
+          "posts"
+        ],
+        "title": "VoiceOut"
+      },
+      "VoicePostOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "caption": {
+            "type": "string",
+            "title": "Caption"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Type"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments"
+          },
+          "excluded": {
+            "type": "boolean",
+            "title": "Excluded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "caption",
+          "url",
+          "media_type",
+          "posted_at",
+          "likes",
+          "comments",
+          "excluded"
+        ],
+        "title": "VoicePostOut"
+      },
+      "VoicePostPatch": {
+        "properties": {
+          "excluded": {
+            "type": "boolean",
+            "title": "Excluded"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "excluded"
+        ],
+        "title": "VoicePostPatch"
+      },
+      "VoiceReading": {
+        "properties": {
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Words"
+          },
+          "dos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dos"
+          },
+          "donts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Donts"
+          },
+          "emoji": {
+            "type": "string",
+            "enum": [
+              "rarely",
+              "sometimes",
+              "often"
+            ],
+            "title": "Emoji"
+          },
+          "emojis": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Emojis"
+          },
+          "hashtags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Hashtags"
+          },
+          "typical_length": {
+            "type": "integer",
+            "title": "Typical Length"
+          },
+          "themes": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceTheme"
+            },
+            "type": "array",
+            "title": "Themes"
+          },
+          "posts": {
+            "type": "integer",
+            "title": "Posts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "words",
+          "dos",
+          "donts",
+          "emoji",
+          "emojis",
+          "hashtags",
+          "typical_length",
+          "themes",
+          "posts"
+        ],
+        "title": "VoiceReading",
+        "description": "What the last import found. Tone and hashtags also go to the profile, as a draft."
+      },
+      "VoiceTheme": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "posts": {
+            "type": "integer",
+            "title": "Posts"
+          },
+          "engagement": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "posts",
+          "engagement"
+        ],
+        "title": "VoiceTheme"
       },
       "WaitingOut": {
         "properties": {

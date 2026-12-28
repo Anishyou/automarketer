@@ -448,6 +448,17 @@ provider and viewport once.
   with a Progress, then toasts "No changes found. Your profile is up to date." when no draft came,
   "A draft is already waiting. Accept or discard it first." (409), "This brand has no website to
   re-crawl." (422) or "Couldn't re-crawl the website" / "Try again, or come back later.".
+  Below the sections, "Voice on Instagram" (FR-N3, `VoicePanel`): not connected, one line and
+  "Connect Instagram" (Settings, Social accounts); never read, one line and "Read my posts";
+  reading, a Banner with Progress; then "Read from 47 posts on 12 Oct 2026. New posts follow it.",
+  the facts (Sounds, Usual length, Emoji, Hashtags, What does best) and "Read again". "Posts we
+  learn from" lists 5, then "Show all {n} posts": the caption on two lines, the date linking to the
+  post, likes, comments, Badge "Example" and a Switch "Learn from this post", saved at once. A
+  draft the reading left has the Banner "Your Instagram suggests changes" / "We read your latest
+  posts on {d MMM}. Review the draft before it replaces your profile." Toasts: "We read your posts.
+  Review the draft for your profile.", "We read your posts. Your profile already fits them.", "We
+  need at least 3 posts with text to learn how you write.", "Instagram is disconnected" or
+  "Couldn't read your Instagram posts". A viewer sees no buttons or switches.
 - `/brands/[id]/assets` (in the shell, title "Assets · AutoMarketer", no pill): the Asset library
   on the API, the brand name from its profile and no website line. Pages of 100 with a secondary
   "Show more assets" under the grid; thumbnails through signed URLs. Every asset reads rights

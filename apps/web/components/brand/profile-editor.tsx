@@ -51,7 +51,10 @@ export type EditorVersion = {
   note: string | null;
   fields?: ProfileFields;
 };
-export type EditorDraft = Omit<EditorVersion, "version" | "fields"> & { fields: ProfileFields };
+export type EditorDraft = Omit<EditorVersion, "version" | "fields"> & {
+  fields: ProfileFields;
+  source?: "website" | "instagram"; // where its changes come from; the website when left out
+};
 // A newer version saved while editing: what the Dialog says, and its fields when known.
 export type EditorConflict = {
   version: number;
@@ -90,6 +93,7 @@ export function ProfileEditor({
   recrawl,
   onRecrawl,
   hideLogo,
+  voice,
   children,
 }: {
   brand: HeaderBrand;
@@ -109,6 +113,7 @@ export function ProfileEditor({
   recrawl: number | null; // percent while a re-crawl runs
   onRecrawl?: () => void; // without it there is no Re-crawl website
   hideLogo?: boolean;
+  voice?: React.ReactNode; // the VoicePanel, below the sections
   children?: React.ReactNode;
 }) {
   const { show: toast } = useToast();
@@ -243,6 +248,7 @@ export function ProfileEditor({
     ...(dirty && fields ? [{ id: "mine", label: "Your changes", fields }] : []),
   ];
 
+  const fromInstagram = draft?.source === "instagram";
   const website = brand.website ?? "the website";
   const byline = (v: { savedAt: string; savedBy?: string }) =>
     v.savedBy ? `${day(v.savedAt)}, ${v.savedBy}` : day(v.savedAt);
@@ -408,6 +414,7 @@ export function ProfileEditor({
               onOpenChange={setOpen}
               hideLogo={hideLogo}
             />
+            {voice}
             {saveBar}
           </div>
         </div>
@@ -429,8 +436,8 @@ export function ProfileEditor({
         {title}
         {ready && draft && view.kind === "form" && (
           <Banner
-            title="A re-crawl found changes"
-            description={`We read ${website} again on ${day(draft.savedAt)}. Review the draft before it replaces your profile.`}
+            title={fromInstagram ? "Your Instagram suggests changes" : "A re-crawl found changes"}
+            description={`We read ${fromInstagram ? "your latest posts" : `${website} again`} on ${day(draft.savedAt)}. Review the draft before it replaces your profile.`}
             action={
               <Button
                 ref={reviewDraftButton}
@@ -558,7 +565,7 @@ export function ProfileEditor({
           <AlertDialogHeader>
             <AlertDialogTitle>Discard this draft?</AlertDialogTitle>
             <AlertDialogDescription>
-              The changes from the re-crawl will be lost.
+              {`The changes from ${fromInstagram ? "your Instagram posts" : "the re-crawl"} will be lost.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

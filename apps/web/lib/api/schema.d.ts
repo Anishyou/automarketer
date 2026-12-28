@@ -681,6 +681,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/brands/{brand_id}/voice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Voice */
+        get: operations["get_voice_v1_brands__brand_id__voice_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/voice/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Voice */
+        post: operations["import_voice_v1_brands__brand_id__voice_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/voice-posts/{voice_post_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Voice Post */
+        patch: operations["edit_voice_post_v1_voice_posts__voice_post_id__patch"];
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/strategy": {
         parameters: {
             query?: never;
@@ -3142,6 +3193,96 @@ export interface components {
             /** Note */
             note: string | null;
         };
+        /** VoiceImportOut */
+        VoiceImportOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /** VoiceOut */
+        VoiceOut: {
+            /** Connected */
+            connected: boolean;
+            /** Job Id */
+            job_id: string | null;
+            /** Learned At */
+            learned_at: string | null;
+            reading: components["schemas"]["VoiceReading"] | null;
+            /** Examples */
+            examples: string[];
+            /** Posts */
+            posts: components["schemas"]["VoicePostOut"][];
+        };
+        /** VoicePostOut */
+        VoicePostOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Caption */
+            caption: string;
+            /** Url */
+            url: string | null;
+            /** Media Type */
+            media_type: string | null;
+            /** Posted At */
+            posted_at: string | null;
+            /** Likes */
+            likes: number | null;
+            /** Comments */
+            comments: number | null;
+            /** Excluded */
+            excluded: boolean;
+        };
+        /** VoicePostPatch */
+        VoicePostPatch: {
+            /** Excluded */
+            excluded: boolean;
+        };
+        /**
+         * VoiceReading
+         * @description What the last import found. Tone and hashtags also go to the profile, as a draft.
+         */
+        VoiceReading: {
+            /** Words */
+            words: string[];
+            /** Dos */
+            dos: string[];
+            /** Donts */
+            donts: string[];
+            /**
+             * Emoji
+             * @enum {string}
+             */
+            emoji: "rarely" | "sometimes" | "often";
+            /** Emojis */
+            emojis: string[];
+            /** Hashtags */
+            hashtags: string[];
+            /** Typical Length */
+            typical_length: number;
+            /** Themes */
+            themes: components["schemas"]["VoiceTheme"][];
+            /** Posts */
+            posts: number;
+        };
+        /** VoiceTheme */
+        VoiceTheme: {
+            /** Name */
+            name: string;
+            /** Posts */
+            posts: number;
+            /** Engagement */
+            engagement: number | null;
+        };
         /** WaitingOut */
         WaitingOut: {
             /**
@@ -4918,6 +5059,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecrawlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_voice_v1_brands__brand_id__voice_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_voice_v1_brands__brand_id__voice_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceImportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_voice_post_v1_voice_posts__voice_post_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                voice_post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoicePostPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoicePostOut"];
                 };
             };
             /** @description Validation Error */

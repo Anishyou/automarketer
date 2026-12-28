@@ -4,17 +4,21 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ProfileEditor, type SaveResult } from "@/components/brand/profile-editor";
 import type { ProfileFields } from "@/components/brand/types";
+import { VoicePanel } from "@/components/brand/voice-panel";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiError } from "@/lib/api/client";
 import { useJob } from "@/lib/api/jobs";
+import { useMembership } from "@/lib/api/me";
 import { toFields, toPatch } from "@/lib/api/profile";
 import type { components } from "@/lib/api/schema";
+import { useVoice } from "@/lib/api/voice";
 
 type Me = components["schemas"]["MeOut"];
 type Conflict = { error?: { details?: { current_version?: number } } };
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const FINISHED = ["succeeded", "dead", "cancelled"];
+const INSTAGRAM_NOTE = "From your Instagram posts"; // of a draft the voice import left (FR-N3)
 const TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // The brand profile editor on the API (FR-M1, FR-B5): the current version, its history, the
@@ -78,6 +82,11 @@ export function ApiProfile({ brandId }: { brandId: string }) {
         description: "Try again, or come back later.",
       });
   }, [recrawlJob, status, refetchDraft, toast]);
+
+  const findDraft = React.useCallback(() => void refetchDraft(), [refetchDraft]);
+  const { onImport, onUse, ...voice } = useVoice(brandId, findDraft);
+  const role = useMembership(brandId)?.role;
+  const canEdit = role !== undefined && role !== "viewer";
 
   const saved = (data: components["schemas"]["ProfileVersionOut"]) => {
     queryClient.setQueryData(["profile", brandId], data);
@@ -202,7 +211,12 @@ export function ApiProfile({ brandId }: { brandId: string }) {
         .map((v) => ({ version: v.version, savedAt: v.created_at, note: v.note }))}
       draft={
         draft.data && draftFields
-          ? { savedAt: draft.data.created_at, note: draft.data.note, fields: draftFields }
+          ? {
+              savedAt: draft.data.created_at,
+              note: draft.data.note,
+              fields: draftFields,
+              source: draft.data.note === INSTAGRAM_NOTE ? "instagram" : "website",
+            }
           : null
       }
       loadVersion={loadVersion}
@@ -212,6 +226,15 @@ export function ApiProfile({ brandId }: { brandId: string }) {
       recrawl={recrawlJob ? (job.data?.progress ?? 0) : null}
       onRecrawl={onRecrawl}
       hideLogo
+      voice={
+        <VoicePanel
+          {...voice}
+          timezone={TIMEZONE}
+          connectHref={`/settings/social-accounts?brand=${brandId}`}
+          onImport={canEdit ? onImport : undefined}
+          onUse={canEdit ? onUse : undefined}
+        />
+      }
     />
   );
 }

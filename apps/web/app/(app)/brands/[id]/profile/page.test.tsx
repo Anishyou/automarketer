@@ -394,3 +394,156 @@ describe("FR-M1 profile save refreshes the brand list", () => {
     );
   });
 });
+
+describe("FR-N3 the voice from Instagram", () => {
+  const post = (n: number, changes: object = {}) => ({
+    id: `p${n}`,
+    caption: `Caption ${n}`,
+    url: `https://www.instagram.com/p/${n}/`,
+    media_type: "image",
+    posted_at: "2026-10-14T10:00:00Z",
+    likes: 10,
+    comments: 1,
+    excluded: false,
+    ...changes,
+  });
+  const voice = (changes: object = {}) => ({
+    connected: true,
+    job_id: null,
+    learned_at: null,
+    reading: null,
+    examples: [],
+    posts: [],
+    ...changes,
+  });
+  const read = (changes: object = {}) =>
+    voice({
+      learned_at: "2026-10-15T10:00:00Z",
+      reading: {
+        words: ["warm", "proud"],
+        dos: [],
+        donts: [],
+        emoji: "often",
+        emojis: ["🍜"],
+        hashtags: ["#ramen"],
+        typical_length: 64,
+        themes: [{ name: "The team", posts: 2, engagement: 9.5 }],
+        posts: 6,
+      },
+      examples: ["p2"],
+      posts: [1, 2, 3, 4, 5, 6].map((n) => post(n)),
+      ...changes,
+    });
+  const VOICE = "GET /v1/brands/b1/voice";
+
+  test("fr_n3_without_instagram_it_offers_to_connect_it", async () => {
+    routes[VOICE] = () => json(200, voice({ connected: false }));
+    await mount();
+    const link = await screen.findByRole("link", { name: "Connect Instagram" }, SLOW);
+    expect(link).toHaveAttribute("href", "/settings/social-accounts?brand=b1");
+  });
+
+  test("fr_n3_reading_shows_progress_then_points_to_the_draft", async () => {
+    let polls = 0;
+    let state: object = voice();
+    routes[VOICE] = () => json(200, state);
+    routes["POST /v1/brands/b1/voice/import"] = () => {
+      state = voice({ job_id: "j5" });
+      return json(202, { brand_id: "b1", job_id: "j5" });
+    };
+    routes["GET /v1/jobs/j5"] = () => {
+      const done = polls++ > 0;
+      if (done) {
+        state = read();
+        routes["GET /v1/brands/b1/profile/draft"] = () =>
+          json(200, { ...version(4), version: null, note: "From your Instagram posts" });
+      }
+      return json(200, {
+        id: "j5",
+        type: "voice_import",
+        status: done ? "succeeded" : "running",
+        progress: done ? 100 : 40,
+        result: done ? { outcome: "draft" } : null,
+        error: null,
+      });
+    };
+    await mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Read my posts" }, SLOW));
+    await waitFor(
+      () => expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40"),
+      SLOW,
+    );
+    expect(await screen.findByText("Your Instagram suggests changes", {}, SLOW)).toBeVisible();
+    expect(
+      screen.getByText("We read your posts. Review the draft for your profile."),
+    ).toBeVisible();
+    const section = within(await screen.findByRole("region", { name: "Voice on Instagram" }));
+    expect(section.getByText("warm, proud")).toBeVisible();
+    expect(section.getByText("Often 🍜")).toBeVisible();
+    expect(
+      section.getByText("Read from 6 posts on 15 Oct 2026. New posts follow it."),
+    ).toBeVisible();
+  }, 20000);
+
+  test.each([
+    ["too_few_posts", "We need at least 3 posts with text to learn how you write."],
+    ["unchanged", "We read your posts. Your profile already fits them."],
+    ["failed", "Couldn't read your Instagram posts"],
+  ])("fr_n3_an_import_that_ends_%s_says_so", async (outcome, message) => {
+    let state: object = voice({ job_id: "j5" });
+    routes[VOICE] = () => json(200, state);
+    routes["GET /v1/jobs/j5"] = () => {
+      state = voice();
+      return json(200, { id: "j5", status: "succeeded", progress: 100, result: { outcome } });
+    };
+    await mount();
+    expect(await screen.findByText(message, {}, SLOW)).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Read my posts" }, SLOW)).toBeEnabled();
+  });
+
+  test("fr_n3_a_post_can_be_left_out_and_comes_back_when_that_fails", async () => {
+    let status = 200;
+    let excluded = false;
+    routes[VOICE] = () =>
+      json(200, read({ posts: [post(1, { excluded }), ...[2, 3, 4, 5, 6].map((n) => post(n))] }));
+    routes["PATCH /v1/voice-posts/p1"] = (c) => {
+      if (status !== 200) return json(status, err("internal"));
+      excluded = (c.body as { excluded: boolean }).excluded;
+      return json(200, post(1, { excluded }));
+    };
+    await mount();
+    const [first] = await screen.findAllByRole("switch", { name: "Learn from this post" }, SLOW);
+    expect(screen.queryByText("Caption 6")).toBeNull();
+    click("Show all 6 posts");
+    expect(screen.getByText("Caption 6")).toBeVisible();
+    fireEvent.click(first);
+    await waitFor(() => expect(find("PATCH /v1/voice-posts/p1")?.body).toEqual({ excluded: true }));
+    await waitFor(() => expect(first).not.toBeChecked());
+    status = 500;
+    fireEvent.click(first);
+    expect(await screen.findByText("Couldn't save changes", {}, SLOW)).toBeVisible();
+    expect(first).not.toBeChecked();
+  });
+
+  test("fr_a3_a_viewer_sees_the_voice_and_no_controls", async () => {
+    routes["GET /v1/me"] = () =>
+      json(200, { ...ME, memberships: [{ ...ME.memberships[0], role: "viewer" }] });
+    routes[VOICE] = () => json(200, read());
+    await mount();
+    const section = within(await screen.findByRole("region", { name: "Voice on Instagram" }, SLOW));
+    expect(await section.findByText("warm, proud", {}, SLOW)).toBeVisible();
+    expect(section.queryByRole("switch")).toBeNull();
+    expect(section.queryByRole("button", { name: "Read again" })).toBeNull();
+  });
+
+  test("fr_n3_a_failed_load_offers_another_try", async () => {
+    routes[VOICE] = () => json(500, err("internal"));
+    await mount();
+    expect(
+      await screen.findByText("Couldn't load the voice", {}, { timeout: 15000 }),
+    ).toBeVisible();
+    routes[VOICE] = () => json(200, voice());
+    click("Try again");
+    expect(await screen.findByRole("button", { name: "Read my posts" }, SLOW)).toBeVisible();
+  }, 20000);
+});
