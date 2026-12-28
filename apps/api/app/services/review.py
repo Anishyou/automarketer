@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import structlog
-from sqlalchemy import exists, func, select, tuple_
+from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import aliased, contains_eager
 
@@ -349,14 +349,21 @@ async def retry(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -
             job = await _enqueue(db, post, kind)
         await db.commit()
         log.info("post_retried", post_id=str(post_id), job_id=str(job.id))
+    else:  # one that waits, for the tick's delay or a backoff, starts now
+        await db.execute(
+            update(Job)
+            .where(Job.id == job.id, Job.status == JobStatus.queued, Job.run_after > func.now())
+            .values(run_after=func.now())
+        )
+        await db.commit()
     return post, job
 
 
 async def recover(engine: AsyncEngine) -> int:
     """The tick's sixth step (FR-G3, FR-F8), for posts whose job finished without delivering or is
-    gone (purged). A rejected post with a future slot gets its rewrite queued again, once per UTC
-    day, unless someone cancelled it; a generating post falls back to its interim photo. Returns
-    the posts recovered."""
+    gone (purged). A rejected post whose slot is more than RECOVER_DELAY ahead gets its rewrite
+    queued again, once per UTC day, unless someone cancelled it; a generating post falls back to
+    its interim photo. Returns the posts recovered."""
     async with AsyncSession(engine) as db, db.begin():
         at, day = (await db.execute(select(func.now(), post_generation.TODAY))).one()
         tried = aliased(Job)
@@ -368,7 +375,7 @@ async def recover(engine: AsyncEngine) -> int:
             (Post.status == "generating")
             | (
                 (Post.status == "rejected")
-                & (CalendarSlot.starts_at > at)
+                & (CalendarSlot.starts_at > at + RECOVER_DELAY)  # it would start after its time
                 & Job.status.is_distinct_from(JobStatus.cancelled)
                 & ~tried_today
             )

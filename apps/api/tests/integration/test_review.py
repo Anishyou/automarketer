@@ -1474,7 +1474,10 @@ class TestFR_G3_Recover:
         day = await scalar(env.c.engine, "SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD')")
         assert job["dedupe_key"] == f"post_regeneration:{post}:{day}"
         assert job["run_after"] - job["created_at"] == timedelta(minutes=10)
-        assert job_of(await retry(env, post)) == new  # Try again waits for the tick's job
+        assert job_of(await retry(env, post)) == new  # Try again starts the tick's job now
+        assert (await job_row(env.c.engine, new))["run_after"] <= await scalar(
+            env.c.engine, "SELECT now()"
+        )
 
         await sql(env.c.engine, "UPDATE jobs SET status = 'dead' WHERE id = :i", i=new)
         await review().recover(env.c.engine)
@@ -1510,14 +1513,19 @@ class TestFR_G3_Recover:
         await review().recover(env.c.engine)
         assert await state(env, post) == before
 
-    async def test_fr_g3_a_past_slot_and_an_undone_rejection_are_left_alone(
+    async def test_fr_g3_a_past_or_close_slot_and_an_undone_rejection_are_left_alone(
         self, env: Env, rig: Rig
     ) -> None:
         post, _ = await rejected(env, rig)
-        await sql(env.c.engine, "UPDATE calendar_slots SET starts_at = now() - interval '1 minute'")
-        before = await state(env, post)
-        await review().recover(env.c.engine)
-        assert await state(env, post) == before
+        for minutes in (-1, 5):  # 5: the delayed rewrite would start after the slot
+            await sql(
+                env.c.engine,
+                "UPDATE calendar_slots SET starts_at = now() + make_interval(mins => :m)",
+                m=minutes,
+            )
+            before = await state(env, post)
+            await review().recover(env.c.engine)
+            assert await state(env, post) == before
         await sql(env.c.engine, "UPDATE calendar_slots SET starts_at = now() + interval '1 day'")
         assert (await undo(env, post)).status_code == 200
         before = await state(env, post)

@@ -145,7 +145,7 @@ worker's next tick, logged as `video_render_fallback`. Before that tick,
 `POST /v1/posts/{post_id}/retry` queues a new `video_render` job for its current version instead.
 
 A rejected post whose rewrite died (a provider error, the posts cap, a crash) is queued again by the
-tick, 10 minutes later and at most once per UTC day, while its slot is in the future; a rewrite
+tick, 10 minutes later and at most once per UTC day, while its slot is more than 10 minutes ahead; a rewrite
 someone cancelled is not. Try again on the post page (`POST /v1/posts/{post_id}/retry`) queues it at
 once, unless one is already waiting.
 
@@ -171,7 +171,8 @@ The off switch is `Workspace.auto_write`, on by default for every workspace:
 - set it with the calendar's "Write posts automatically" or `PATCH /v1/workspaces/{workspace_id}`
   `{"auto_write": false}` (owner or admin);
 - off stops the tick's writing and the provider spend it causes, and cancels the workspace's
-  queued automatic jobs (those with a `post_generation:` key); running jobs finish;
+  queued automatic jobs (those with a `post_generation:` key); running jobs finish. Rewrites of
+  rejected posts still run, and the tick still queues a failed one again;
 - "Write posts" still works when the switch is off, and still spends;
 - under `PROVIDERS=real`, switch it off before a brand's calendar is planned if no drafts should
   be written: with `PATCH /v1/workspaces/{workspace_id}` `{"auto_write": false}`, or from the
