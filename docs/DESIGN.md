@@ -448,6 +448,18 @@ provider and viewport once.
   with a Progress, then toasts "No changes found. Your profile is up to date." when no draft came,
   "A draft is already waiting. Accept or discard it first." (409), "This brand has no website to
   re-crawl." (422) or "Couldn't re-crawl the website" / "Try again, or come back later.".
+  Below the sections, "Voice on Instagram" (FR-N3, `VoicePanel`): not connected, one line and
+  "Connect Instagram" (Settings, Social accounts); never read, one line and "Read my posts";
+  reading, a Banner with Progress; then "Read from 47 posts on 12 Oct 2026. New posts follow it.",
+  the facts (Sounds, Usual length, Emoji, Hashtags, What does best) and "Read again". "Posts we
+  learn from" lists 5, then "Show all {n} posts": the caption on two lines, the date linking to the
+  post, likes, comments, Badge "Example" and a Switch "Learn from this post", saved at once. A
+  draft the reading left has the Banner "Your Instagram suggests changes" / "We read your latest
+  posts on {d MMM}. Review the draft before it replaces your profile." Toasts: "We read your posts.
+  Review the draft for your profile.", "We read your posts. There's nothing to change in your profile.", "We
+  need at least 3 posts with text to learn how you write.", "Your profile is being updated. Try
+  again in a minute." (409, here and on "Re-crawl website"), "Instagram is disconnected" or
+  "Couldn't read your Instagram posts". A viewer sees no buttons or switches.
 - `/brands/[id]/assets` (in the shell, title "Assets · AutoMarketer", no pill): the Asset library
   on the API, the brand name from its profile and no website line. Pages of 100 with a secondary
   "Show more assets" under the grid; thumbnails through signed URLs. Every asset reads rights
@@ -695,7 +707,8 @@ you out" / "Check your connection and try again." shows and the user stays in th
   `review.ts` (the posts waiting for approval, one per `needsReview`), `posts.ts` (15 posts across
   four weeks in every status; it imports the review posts), `insights.ts` (analytics, learnings,
   campaign plans), `settings.ts` (members, API keys, usage, notification preferences, webhooks),
-  `approvals.ts` (approval-link tokens and their states). Mock photos are real JPEGs
+  `approvals.ts` (approval-link tokens and their states), `voices.ts` (each brand's Instagram
+   voice). Mock photos are real JPEGs
   and logos local SVGs under `apps/web/public/mock/` (credits in `assets/CREDITS.md`). Extend these files rather than adding data
   inside pages.
 - Screen-level view types live with the components that render them

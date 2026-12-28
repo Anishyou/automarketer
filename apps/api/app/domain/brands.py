@@ -129,7 +129,8 @@ class PageExtraction(BaseModel):
 
 
 class Evidence(BaseModel):
-    url: str  # one of the crawl's page URLs; anything else is cleared to None
+    # One of the crawl's page URLs (anything else is cleared to None), or an Instagram post (FR-N3).
+    url: str
     snippet: str
 
 

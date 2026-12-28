@@ -374,6 +374,17 @@ make build       # docker build api + next build
   default false); `GET /v1/workspaces/{workspace_id}/brands` (keyset by id,
   `services/brands.list_for_workspace`: each card's profile fields, next post, review count, connected accounts and
   up to 5 signed photo covers, in a fixed number of statements per page)
+- Voice from Instagram (FR-N3): models `VoicePost` (`voice_posts`, the brand's last 50 posts, `excluded`) and
+  `VoiceProfile` (`voice_profiles`, one `VoiceReading` per brand) in `app/domain/voice.py`; service
+  `app/services/voice.py`: `request` (one import at a time; 409
+  `instagram_not_connected`, `draft_pending`, and `profile_busy` while a re-crawl runs, as a re-crawl gets while an
+  import runs: `brand_profile.refuse_busy`), `learn`
+  (the `voice_import` job: `AggregatorClient.recent_posts`, counts in code (`read`), tone and themes from the model
+  (`VoiceAnalysis`); outcomes `draft`, `unchanged`, `too_few_posts`, `failed`), which leaves tone and hashtags as a
+  profile draft through `brand_profile.suggest` (note `NOTE`, never over a field the user edited), and `for_prompt`,
+  the voice and example captions `post_generation.build_post_prompt` gets. Router `app/api/voice.py`:
+  `GET /v1/brands/{brand_id}/voice`, `POST …/voice/import`, `PATCH /v1/voice-posts/{voice_post_id}`. Web: `VoicePanel`
+  in `components/brand/voice-panel.tsx` (the profile editor's `voice` slot) and `lib/api/voice.ts` (`useVoice`)
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
   soft delete/restore (a parent's delete sets `deleted_with_parent` on the children it removed; a restore brings back only those), signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours

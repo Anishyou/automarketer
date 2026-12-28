@@ -6,6 +6,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from app.core.errors import AppError
@@ -32,6 +33,10 @@ REMOTE_ID_RE = re.compile(r"[\x20-\x7e]{1,200}")
 URL_RE = re.compile(r"https?://[^\x00-\x20\x7f-\x9f\ud800-\udfff]{1,2040}")
 MAX_URL = 2048
 MAX_HANDLE = 200
+RECENT_POSTS = 50
+RECENT_MAX_BYTES = 4 * 1024 * 1024  # 50 captions and their media addresses
+MAX_CAPTION = 5_000
+HIDDEN = ("Cc", "Cf", "Cs")
 # PostMetrics field -> analytics wire name (FR-I1); a dict: publishers.base would be a cycle.
 METRIC_FIELDS = {
     "impressions": "impressionsCount",
@@ -69,6 +74,19 @@ class AggregatorPost:
     url: str | None
 
 
+@dataclass(frozen=True)
+class RecentPost:
+    """A post already on the account, whoever made it (FR-N3)."""
+
+    remote_id: str
+    caption: str
+    url: str | None
+    media_type: str | None
+    posted_at: datetime | None
+    likes: int | None
+    comments: int | None
+
+
 def facebook_text(caption: str, link: str | None) -> str:
     """Facebook gets the link in the text: the request body and validation both use this."""
     return caption if link is None else f"{caption}\n\n{link}"
@@ -90,8 +108,46 @@ def _url(value: Any) -> str | None:
 def _handle(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
-    kept = "".join(c for c in value if unicodedata.category(c) not in ("Cc", "Cf", "Cs"))
+    kept = "".join(c for c in value if unicodedata.category(c) not in HIDDEN)
     return kept[:MAX_HANDLE] or None
+
+
+def _caption(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    # The joiners stay: emoji and some scripts need them. Other invisible characters go.
+    kept = "".join(
+        c for c in value if c in "\n\u200c\u200d" or unicodedata.category(c) not in HIDDEN
+    )
+    return kept[:MAX_CAPTION].strip()
+
+
+def _when(value: Any) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(value)
+        at = at.astimezone(UTC) if at.tzinfo else at.replace(tzinfo=UTC)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return at if at.year >= 2010 and at <= datetime.now(UTC) + timedelta(days=1) else None
+
+
+def _recent(value: Any) -> RecentPost | None:
+    """None for an entry without a usable id."""
+    if not isinstance(value, dict):
+        return None
+    remote_id = value.get("id")
+    if not isinstance(remote_id, str) or not REMOTE_ID_RE.fullmatch(remote_id):
+        return None
+    media_type = value.get("mediaType")
+    return RecentPost(
+        remote_id=remote_id,
+        caption=_caption(value.get("post")),
+        url=_url(value.get("postUrl")),
+        media_type=_caption(media_type)[:40].lower() or None,
+        posted_at=_when(value.get("created")),
+        likes=_metric(value.get("likeCount")),
+        comments=_metric(value.get("commentsCount")),
+    )
 
 
 def _unavailable() -> AggregatorError:
@@ -131,6 +187,7 @@ class AggregatorClient:
         profile_key: str | None,
         body: dict[str, Any] | None,
         cap: float = TIMEOUT,
+        max_bytes: int = MAX_BYTES,
     ) -> FetchResponse:
         """`method` with `body` as JSON (GET sends none); never follows a redirect."""
         headers = {"Authorization": f"Bearer {self._api_key}"}
@@ -138,7 +195,7 @@ class AggregatorClient:
             headers["Profile-Key"] = profile_key
         url = self._base_url + path
         async with SafeHttpClient(
-            resolver=self._resolver, transport=self._transport, timeout=cap, max_bytes=MAX_BYTES
+            resolver=self._resolver, transport=self._transport, timeout=cap, max_bytes=max_bytes
         ) as http:
             if method == "GET":
                 return await http.get(url, headers=headers, follow_redirects=False)
@@ -309,6 +366,38 @@ class AggregatorClient:
         if not 200 <= status < 300 or not ok or not isinstance(analytics, dict):
             raise _unavailable()
         return {field: _metric(analytics.get(name)) for field, name in METRIC_FIELDS.items()}
+
+    async def recent_posts(self, profile_key: str, platform: Platform) -> list[RecentPost]:
+        """The latest posts on the account, newest first."""
+        wire = WIRE[cast(SocialPlatform, platform)]
+        path = f"/api/history/{wire}?limit={RECENT_POSTS}"
+        try:
+            response = await self._send("GET", path, profile_key, None, max_bytes=RECENT_MAX_BYTES)
+        except FetchError:
+            raise _unavailable() from None
+        status = response.status
+        if status in (401, 403):
+            raise AggregatorError("aggregator_auth", True)
+        if status == 429:
+            raise AggregatorError("rate_limited", True)
+        if 300 <= status < 400 or status == 408 or status >= 500:
+            raise _unavailable()
+        data = _json(response)
+        if 400 <= status < 500:
+            errors = data.get("errors") if isinstance(data, dict) else None
+            first = errors[0] if isinstance(errors, list) and errors else None
+            code = first.get("code") if isinstance(first, dict) else None
+            disconnected = type(code) is int and code == 156
+            raise AggregatorError(
+                "account_disconnected" if disconnected else "posts_unavailable", False
+            )
+        posts = data.get("posts") if isinstance(data, dict) else None
+        if not isinstance(data, dict) or data.get("status") != "success":
+            raise _unavailable()
+        if not isinstance(posts, list):
+            raise _unavailable()
+        found = {p.remote_id: p for p in map(_recent, posts[:RECENT_POSTS]) if p is not None}
+        return list(found.values())
 
     async def delete(self, profile_key: str, *, platform: Platform, remote_id: str) -> None:
         """Removes one live post from `platform` (FR-H6); a lost answer is unavailable, so the

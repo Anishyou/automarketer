@@ -1,0 +1,78 @@
+{
+  "call": "recent_posts",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "instagram"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/history/instagram",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": null
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "status": "success",
+      "posts": [
+        {
+          "id": "18012345678901234",
+          "post": "Broth on since 5am \ud83c\udf5c\u0000\n#ramen\u202e",
+          "postUrl": "https://www.instagram.com/p/abc/",
+          "created": "2026-10-20T11:00:00.000Z",
+          "mediaType": "IMAGE",
+          "likeCount": 96,
+          "commentsCount": 12
+        },
+        {
+          "id": "18012345678901235",
+          "post": null,
+          "postUrl": "javascript:alert(1)",
+          "created": "9999-12-31T23:59:59-14:00",
+          "mediaType": null,
+          "likeCount": true,
+          "commentsCount": -1
+        },
+        {
+          "post": "no id"
+        },
+        "not a post",
+        {
+          "id": "18012345678901234",
+          "post": "Broth on since 5am \ud83c\udf5c\u0000\n#ramen",
+          "postUrl": "https://www.instagram.com/p/abc/",
+          "created": "2026-10-20T11:00:00.000Z",
+          "mediaType": "IMAGE",
+          "likeCount": 96,
+          "commentsCount": 12
+        }
+      ]
+    }
+  },
+  "expect": {
+    "result": [
+      {
+        "remote_id": "18012345678901234",
+        "caption": "Broth on since 5am \ud83c\udf5c\n#ramen",
+        "url": "https://www.instagram.com/p/abc/",
+        "media_type": "image",
+        "posted_at": "2026-10-20T11:00:00+00:00",
+        "likes": 96,
+        "comments": 12
+      },
+      {
+        "remote_id": "18012345678901235",
+        "caption": "",
+        "url": null,
+        "media_type": null,
+        "posted_at": null,
+        "likes": null,
+        "comments": null
+      }
+    ]
+  },
+  "fake": false
+}

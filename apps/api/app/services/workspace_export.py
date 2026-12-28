@@ -34,6 +34,7 @@ from app.domain.reviews import ReviewEvent
 from app.domain.social_accounts import AggregatorProfile, SocialAccount
 from app.domain.strategy import Strategy
 from app.domain.usage import UsageRecord
+from app.domain.voice import VoicePost, VoiceProfile
 from app.domain.webhooks import Webhook
 from app.providers.email.base import Email, EmailError, EmailProvider
 from app.providers.storage.base import Storage
@@ -56,6 +57,8 @@ EXPORTED: tuple[type[Base], ...] = (
     Webhook,
     Brand,
     BrandProfileVersion,
+    VoiceProfile,
+    VoicePost,
     Strategy,
     CalendarSlot,
     Post,

@@ -4,6 +4,7 @@ import { brands } from "@/mocks/brands";
 import { NOW } from "@/mocks/now";
 import { conflictVersion, profileDrafts, profileVersions } from "@/mocks/profiles";
 import { user } from "@/mocks/users";
+import { voices } from "@/mocks/voices";
 import NotDesignedYet from "../../../[...slug]/page";
 import { ProfileEditor } from "./profile-editor";
 
@@ -20,6 +21,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ id: st
       versions={profileVersions[id]}
       draft={profileDrafts[id] ?? null}
       conflict={conflictVersion.brandId === id ? conflictVersion : null}
+      voice={voices[id] ?? { connected: false, learnedAt: null, reading: null, posts: [] }}
       userName={user.name}
       now={NOW}
     />

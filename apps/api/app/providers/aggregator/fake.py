@@ -32,6 +32,14 @@ DEFAULT_ANALYTICS: dict[str, Any] = {
     "savedCount": 1,
     "clicksCount": 5,
 }
+# What an account posted before AutoMarketer (FR-N3), newest first: caption, likes, comments.
+DEFAULT_HISTORY: list[tuple[str, int, int]] = [
+    ("Broth on since 5am 🍜 Come and see us for lunch. #ramen #norikitchen", 96, 12),
+    ("Meet Aiko, who folds every gyoza by hand 🥟 #norikitchen #gyoza", 141, 23),
+    ("Rain outside, steam inside. Counter seats are open tonight. #ramen", 58, 4),
+    ("New on the menu: yuzu miso ramen 🍋 Only while the yuzu lasts. #ramen #norikitchen", 120, 18),
+    ("Noodles, rolled this morning. That's the post. #norikitchen", 88, 9),
+]
 NOT_LINKED = 156
 UNAUTHORIZED = 102
 
@@ -47,12 +55,28 @@ def _scripted(item: Response | Exception) -> Response:
     return item
 
 
+def _history() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": f"fake-history-{i}",
+            "post": caption,
+            "postUrl": f"https://social.fake.invalid/instagram/fake-history-{i}",
+            "created": f"2026-10-{20 - i:02}T11:00:00Z",
+            "mediaType": "IMAGE",
+            "likeCount": likes,
+            "commentsCount": comments,
+        }
+        for i, (caption, likes, comments) in enumerate(DEFAULT_HISTORY)
+    ]
+
+
 class FakeAggregator:
     def __init__(self) -> None:
         # profile key -> platform -> handle, read on every request; an absent key has all three.
         self.linked: dict[str, dict[SocialPlatform, str]] = {}
         self.posts: dict[str, dict[str, Any]] = {}  # idempotencyKey -> the first response
         self.analytics: dict[str, dict[str, Any]] = {}  # post id -> analytics, else the default
+        self.history: dict[str, list[dict[str, Any]]] = {}  # profile key -> posts, else default
         self.deleted: list[str] = []  # post ids, in order; stateless like analytics
         self.deleted_profiles: list[str] = []  # profile keys, in order
         self.requests: list[Request] = []
@@ -153,6 +177,13 @@ class FakeAggregator:
                     "id": post_id,
                     wire: {"id": post_id, "analytics": analytics},
                 },
+            )
+        if request.method == "GET" and path.startswith("/api/history/"):
+            wire = path.removeprefix("/api/history/")
+            if FROM_WIRE.get(wire) not in linked:
+                return _error(400, wire, NOT_LINKED, "The platform is not linked.")
+            return Response(
+                200, json={"status": "success", "posts": self.history.get(key, _history())}
             )
         if (request.method, path) == ("DELETE", "/api/post"):
             platform = FROM_WIRE.get(wire)

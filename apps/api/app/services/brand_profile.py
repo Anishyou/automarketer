@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.errors import AppError
 from app.domain.brands import Brand, BrandProfile, BrandProfileVersion, PageExtraction
+from app.domain.jobs import Job, JobStatus
 from app.providers.registry import ProviderRegistry
 
 log = structlog.get_logger()
@@ -189,6 +190,44 @@ async def _save(
     return outcome
 
 
+async def suggest(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    job_id: uuid.UUID,
+    fields: dict[str, dict[str, Any]],
+    note: str,
+) -> bool:
+    """Puts `fields` (field name -> ProfileField dump) in the draft, on top of the one waiting or
+    else of the current version, in the caller's transaction (it holds the brand's lock until the
+    commit). What the user wrote always wins. False when nothing would change."""
+    await _lock_brand(db, workspace_id, brand_id)
+    current = await _current(db, workspace_id, brand_id)
+    if current is None:
+        return False
+    waiting = await db.scalar(select(BrandProfileVersion).where(*_draft(workspace_id, brand_id)))
+    base = (waiting or current).fields
+    merged = base | {n: f for n, f in fields.items() if n not in current.edited}
+    if all(merged[n]["value"] == base[n]["value"] for n in merged):
+        return False
+    profile = BrandProfile.model_validate(merged)
+    if waiting is not None:
+        await db.delete(waiting)
+        await db.flush()
+    db.add(
+        BrandProfileVersion(
+            workspace_id=workspace_id,
+            brand_id=brand_id,
+            job_id=job_id,
+            version=None,
+            fields=profile.model_dump(mode="json"),
+            edited=list(current.edited),
+            note=note,
+        )
+    )
+    return True
+
+
 async def get(
     db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, version: int | None = None
 ) -> BrandProfileVersion:
@@ -308,6 +347,37 @@ async def discard_draft(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uui
 async def has_draft(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> bool:
     query = select(BrandProfileVersion.id).where(*_draft(workspace_id, brand_id))
     return await db.scalar(query) is not None
+
+
+async def pending_job(
+    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, type_: str
+) -> Job | None:
+    """The brand's queued or running job of this type."""
+    job: Job | None = await db.scalar(
+        select(Job)
+        .where(
+            Job.workspace_id == workspace_id,
+            Job.type == type_,
+            Job.status.in_([JobStatus.queued, JobStatus.running]),
+            Job.payload["brand_id"].astext == str(brand_id),
+        )
+        .order_by(Job.created_at.desc())
+        .limit(1)
+    )
+    return job
+
+
+async def refuse_busy(
+    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID, other: str
+) -> None:
+    """A re-crawl and a voice import each leave a draft, so neither starts while the `other` runs
+    or while a draft waits: the later one would replace or relabel the earlier one's."""
+    if await has_draft(db, workspace_id, brand_id):
+        raise AppError(
+            "draft_pending", 409, "A draft is already waiting. Accept or discard it first."
+        )
+    if await pending_job(db, workspace_id, brand_id, other) is not None:
+        raise AppError("profile_busy", 409, "The profile is being updated. Try again in a minute.")
 
 
 def _invalid(errors: list[dict[str, Any]]) -> AppError:

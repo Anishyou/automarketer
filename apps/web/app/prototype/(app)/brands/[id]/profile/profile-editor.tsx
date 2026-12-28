@@ -9,6 +9,7 @@ import {
   type SaveResult,
 } from "@/components/brand/profile-editor";
 import type { BrandProfile, ProfileFields } from "@/components/brand/types";
+import { type Voice, VoicePanel } from "@/components/brand/voice-panel";
 import {
   PrototypeShow,
   PrototypeStates,
@@ -34,6 +35,7 @@ export function ProfileEditor({
   versions: initialVersions,
   draft: initialDraft,
   conflict,
+  voice: initialVoice,
   userName,
   now,
 }: {
@@ -42,6 +44,7 @@ export function ProfileEditor({
   versions: BrandProfile[];
   draft: BrandProfile | null;
   conflict: BrandProfile | null;
+  voice: Voice;
   userName: string;
   now: string;
 }) {
@@ -50,6 +53,8 @@ export function ProfileEditor({
   const [versions, setVersions] = React.useState(initialVersions);
   const [draft, setDraft] = React.useState(initialDraft);
   const [othersSave, setOthersSave] = React.useState(false);
+  const [voice, setVoice] = React.useState(initialVoice);
+  const [reading, setReading] = React.useState<number | null>(null);
   const [recrawl, setRecrawl] = React.useState<number | null>(null); // percent while running
   const current = versions[versions.length - 1];
 
@@ -63,6 +68,21 @@ export function ProfileEditor({
     const timer = window.setTimeout(() => setRecrawl(recrawl + 10), RECRAWL_MS / 10);
     return () => window.clearTimeout(timer);
   }, [recrawl, toast]);
+
+  React.useEffect(() => {
+    if (reading === null) return;
+    if (reading >= 100) {
+      setReading(null);
+      setVoice((v) => ({ ...v, learnedAt: now }));
+      toast({
+        title: "We read your posts. There's nothing to change in your profile.",
+        variant: "success",
+      });
+      return;
+    }
+    const timer = window.setTimeout(() => setReading(reading + 10), RECRAWL_MS / 10);
+    return () => window.clearTimeout(timer);
+  }, [reading, now, toast]);
 
   const mine = (version: number, fields: ProfileFields): BrandProfile => ({
     brandId: brand.id,
@@ -123,6 +143,22 @@ export function ProfileEditor({
                 ? toast({ title: "A draft is already waiting. Accept or discard it first." })
                 : setRecrawl(0)
           : undefined
+      }
+      voice={
+        <VoicePanel
+          voice={voice}
+          progress={reading}
+          timezone={TIMEZONE}
+          connectHref="/prototype/settings/social-accounts"
+          onImport={() => setReading(0)}
+          onUse={(id, used) =>
+            setVoice({
+              ...voice,
+              posts: voice.posts.map((p) => (p.id === id ? { ...p, used } : p)),
+            })
+          }
+          onRetry={() => {}}
+        />
       }
     >
       <PrototypeStates hint="Pick a state, or make your next save meet a newer version.">
