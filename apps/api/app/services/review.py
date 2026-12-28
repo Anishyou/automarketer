@@ -1,7 +1,7 @@
 """The review queue (FR-G1..G4): the queue, approve, reject with regeneration, edits as
-ReviewEvents, undo, retry and bulk approve, and the review_check, post_regeneration and
-photo_repick jobs. Every ReviewEvent adds 1 to posts.version. This module owns the moves into and
-out of `needs_review`;
+ReviewEvents, undo, retry and bulk approve, the review_check, post_regeneration and photo_repick
+jobs, and the tick's recovery of posts whose job died. Every ReviewEvent adds 1 to posts.version.
+This module owns the moves into and out of `needs_review`;
 job 029 (the publisher) owns approved -> scheduled -> publishing -> published/failed."""
 
 import contextlib
@@ -14,9 +14,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import structlog
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import exists, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
-from sqlalchemy.orm import contains_eager
+from sqlalchemy.orm import aliased, contains_eager
 
 from app.api.validation import CONTROL
 from app.core.errors import AppError
@@ -25,14 +25,14 @@ from app.domain.accounts import Workspace
 from app.domain.assets import Asset
 from app.domain.brands import Brand, BrandProfile
 from app.domain.calendar import CalendarSlot
-from app.domain.jobs import Job, JobStatus
+from app.domain.jobs import FINISHED, Job, JobStatus
 from app.domain.posts import Post, PostVariant
 from app.domain.reviews import ReviewEvent
 from app.domain.strategy import Platform
 from app.providers.publishers.base import Publisher
 from app.providers.registry import ProviderRegistry
 from app.providers.storage.base import Storage
-from app.services import assets, brand_profile, links, post_generation
+from app.services import assets, brand_profile, links, post_generation, video_render
 from app.services.compliance import gate
 from app.services.compliance.gate import ReviewFlag
 from app.services.post_generation import HASHTAG, PLATFORM_RULES
@@ -42,6 +42,8 @@ log = structlog.get_logger()
 
 UNDO_WINDOW = timedelta(minutes=10)
 MAX_AHEAD = timedelta(days=366)
+RECOVER_LIMIT = 100  # the most posts one tick recovers
+RECOVER_DELAY = timedelta(minutes=10)  # a short provider outage has passed by then
 ALT_MAX = 250
 # A check retries infrastructure errors (a moderation outage becomes a moderation_failed flag,
 # which retry clears); a regeneration's provider failures are not retryable.
@@ -348,6 +350,63 @@ async def retry(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -
         await db.commit()
         log.info("post_retried", post_id=str(post_id), job_id=str(job.id))
     return post, job
+
+
+async def recover(engine: AsyncEngine) -> int:
+    """The tick's sixth step (FR-G3, FR-F8), for posts whose job finished without delivering or is
+    gone (purged). A rejected post with a future slot gets its rewrite queued again, once per UTC
+    day, unless someone cancelled it; a generating post falls back to its interim photo. Returns
+    the posts recovered."""
+    async with AsyncSession(engine) as db, db.begin():
+        at, day = (await db.execute(select(func.now(), post_generation.TODAY))).one()
+        tried = aliased(Job)
+        tried_today = exists().where(
+            tried.workspace_id == Post.workspace_id,
+            tried.dedupe_key == func.concat("post_regeneration:", Post.id, ":", day),
+        )
+        stopped = (Job.id.is_(None) | Job.status.in_(FINISHED)) & (
+            (Post.status == "generating")
+            | (
+                (Post.status == "rejected")
+                & (CalendarSlot.starts_at > at)
+                & Job.status.is_distinct_from(JobStatus.cancelled)
+                & ~tried_today
+            )
+        )
+        locked = list(
+            await db.scalars(
+                select(Post.id)
+                .join(CalendarSlot, CalendarSlot.id == Post.slot_id)
+                .outerjoin(Job, Job.id == Post.pending_job_id)
+                .where(stopped)
+                .order_by(CalendarSlot.starts_at, Post.id)
+                .limit(RECOVER_LIMIT)
+                .with_for_update(of=Post, skip_locked=True)
+            )
+        )
+        if not locked:
+            return 0
+        # Read again: the first statement saw the jobs as they were before its locks, so a job a
+        # retry had just queued would look missing.
+        found = (
+            await db.execute(
+                select(Post, Job)
+                .join(CalendarSlot, CalendarSlot.id == Post.slot_id)
+                .outerjoin(Job, Job.id == Post.pending_job_id)
+                .where(Post.id.in_(locked), stopped)
+            )
+        ).all()
+        for post, job in found:
+            if post.status == "generating":
+                await video_render.recover(db, post, job)
+            else:
+                key = f"post_regeneration:{post.id}:{day}"
+                await _enqueue(
+                    db, post, "post_regeneration", run_after=at + RECOVER_DELAY, dedupe_key=key
+                )
+    if found:
+        log.info("posts_recovered", posts=len(found))
+    return len(found)
 
 
 async def recheck(
@@ -662,13 +721,23 @@ def _waiting(post: Post) -> bool:
     return any(_holds(v, gate.RECHECK_PENDING) for v in post.variants)
 
 
-async def _enqueue(db: AsyncSession, post: Post, kind: str) -> Job:
+async def _enqueue(
+    db: AsyncSession,
+    post: Post,
+    kind: str,
+    *,
+    run_after: datetime | None = None,
+    dedupe_key: str | None = None,
+) -> Job:
     job = await JobQueue.enqueue(
         db,
         workspace_id=post.workspace_id,
         type=kind,
-        # No dedupe key: a dead job must not block a new one; the version makes old ones skip.
         payload={"post_id": str(post.id), "version": post.version},
+        run_after=run_after,
+        # Only recover passes one: a dead job must not block a new one, and the version makes old
+        # ones skip.
+        dedupe_key=dedupe_key,
         max_attempts=ATTEMPTS[kind],
     )
     post.pending_job_id = job.id

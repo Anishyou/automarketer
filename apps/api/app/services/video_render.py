@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, cast
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -19,6 +19,7 @@ from app.core.safe_http import SafeHttpClient
 from app.core.settings import get_settings
 from app.domain.assets import Asset
 from app.domain.brands import BrandProfile
+from app.domain.jobs import Job, JobStatus
 from app.domain.posts import Post, PostVariant
 from app.domain.social_accounts import SocialAccount
 from app.domain.strategy import Platform
@@ -103,19 +104,7 @@ async def render(
             return SKIPPED
         brand_id, starts_at = post.brand_id, post.slot.starts_at
         current = await brand_profile.get(db, workspace_id, brand_id)
-        made = await db.scalar(
-            select(Asset)
-            .where(
-                *_live(workspace_id, brand_id),
-                Asset.type == "video",
-                Asset.created_by.is_(None),
-                Asset.provider == assets.RENDER_PROVIDER,
-                Asset.model == assets.RENDER_MODEL,
-                Asset.name == name_for(post_id, version),
-            )
-            .order_by(Asset.created_at.desc(), Asset.id.desc())
-            .limit(1)
-        )
+        made = await db.scalar(_stored(post).limit(1))
     profile = BrandProfile.model_validate(current.fields)
     platform = cast(Platform, variant.platform)
     stored = [made] if made is not None else []
@@ -179,16 +168,33 @@ async def render(
     async with AsyncSession(engine) as db:
         post = await _post(db, workspace_id, post_id, version, ctx.job_id, lock=True)
         if post is not None:
-            row = next(v for v in post.variants if v.id == variant.id)
-            row.visual_reason = FALLBACKS[code]
-            post.status = "needs_review"
-            post.pending_job_id = None
+            _fall_back(post, code)
         for asset in stored:
             await post_generation.discard_video(db, asset.id)
         await db.commit()
     if cancelled:
         raise JobCancelled
     return {"outcome": "fallback", "code": code} if post is not None else SKIPPED
+
+
+async def recover(db: AsyncSession, post: Post, job: Job | None) -> None:
+    """The tick's fallback (review.recover) for a locked `generating` post whose job ended without
+    delivering or is gone, in the caller's transaction. It never renders again: a render that
+    crashed its worker would do so every time."""
+    code = "cancelled" if job is not None and job.status is JobStatus.cancelled else "render_failed"
+    error_code = job.error.get("code") if job is not None and job.error else None
+    log.warning("video_render_fallback", post_id=str(post.id), code=code, error_code=error_code)
+    for asset in (await db.scalars(_stored(post))).all():
+        await post_generation.discard_video(db, asset.id)
+    _fall_back(post, code)
+
+
+def _fall_back(post: Post, code: str) -> None:
+    """The post waits for review on its interim photo."""
+    if (variant := _variant(post)) is not None:
+        variant.visual_reason = FALLBACKS[code]
+    post.status = "needs_review"
+    post.pending_job_id = None
 
 
 async def _make(
@@ -342,6 +348,22 @@ async def _post(
 
 def _variant(post: Post) -> PostVariant | None:
     return next((v for v in post.variants if v.platform == post.slot.platform), None)
+
+
+def _stored(post: Post) -> Select[Asset]:
+    """The live videos earlier attempts stored for the post's current version, newest first."""
+    return (
+        select(Asset)
+        .where(
+            *_live(post.workspace_id, post.brand_id),
+            Asset.type == "video",
+            Asset.created_by.is_(None),
+            Asset.provider == assets.RENDER_PROVIDER,
+            Asset.model == assets.RENDER_MODEL,
+            Asset.name == name_for(post.id, post.version),
+        )
+        .order_by(Asset.created_at.desc(), Asset.id.desc())
+    )
 
 
 def _live(workspace_id: uuid.UUID, brand_id: uuid.UUID) -> tuple[ColumnElement[bool], ...]:
