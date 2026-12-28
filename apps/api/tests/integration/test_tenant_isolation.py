@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_token
 from app.db.base import Base
-from app.domain.accounts import Membership, Role, User, UserSession, Workspace
+from app.domain.accounts import ApiKey, Membership, Role, User, UserSession, Workspace
 from app.domain.analytics import MetricSnapshot
 from app.domain.approvals import ApprovalLink
 from app.domain.assets import Asset
@@ -91,6 +91,18 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
     await add(
         UserSession(user_id=user, token_hash=hash_token(token), expires_at=at + timedelta(days=1))
     )
+    api_key = (
+        await add(
+            ApiKey(
+                workspace_id=ws,
+                name=name,
+                prefix="am_live_0000",
+                key_hash=hash_token(f"key-{name}"),
+                role=Role.viewer,
+                created_by=user,
+            )
+        )
+    ).id
     job = (await add(Job(workspace_id=ws, type="noop", result={"note": name}))).id
     await add(
         UsageRecord(
@@ -230,6 +242,7 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
             "calendar_slot_id": slot,
             "post_id": post,
             "job_id": job,
+            "api_key_id": api_key,
         },
     )
 

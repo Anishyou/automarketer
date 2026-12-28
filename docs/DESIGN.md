@@ -1356,9 +1356,9 @@ webhooks with Send test) and Export and delete (delete needs the workspace name 
 grace with Cancel deletion).
 
 Real app (`/settings`): title "Settings · AutoMarketer", the h1 "Settings" and the phone's section
-list at every width (bordered, descriptions and chevrons shown) with one section, Social accounts /
+list at every width (bordered, descriptions and chevrons shown) with two sections: Social accounts /
 "The accounts we post to", linked for the shell's current brand (the switcher's, which keeps the
-brand last opened) or without `?brand=` when there is none; while the brands load, one Skeleton row
+brand last opened) or without `?brand=` when there is none, and API keys / "Keys for your own tools"; while the brands load, one Skeleton row
 in an `aria-busy` block. The other sections come with V1-23.
 
 Real app (`/settings/social-accounts?brand={id}`): one brand from `?brand=` with its name and mark,
@@ -1371,6 +1371,13 @@ check with our publishing partner" says why (a warning `TryAgainBanner` when it 
 focuses the h1 once the sync works and mounts again on a repeat failure). While a connect
 runs, the pressed button loads and the others are disabled; a viewer sees them disabled inside
 `DisabledReason` "Ask an owner, admin or editor to connect accounts".
+
+Real app (`/settings/api-keys`): the prototype's screen for the workspace of the shell's current brand
+(else the first), times in the browser's zone and the creator's email instead of a name. Someone in
+several workspaces also reads "These are `{workspace}`'s keys." An editor or viewer reads "Only an owner
+or admin can see and manage API keys." instead of the list. Failures: "Couldn't load the API keys"
+with Try again; toasts "Couldn't create the key" (the dialog keeps what was typed), "Couldn't revoke
+the key" / "`{name}` still works. …" and "Couldn't copy the key" / "Select it and copy it yourself."
 
 ### Approval email (`/prototype/email/digest`) and landing pages (`/prototype/a/[token]`)
 

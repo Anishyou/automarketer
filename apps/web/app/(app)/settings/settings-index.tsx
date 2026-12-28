@@ -1,12 +1,12 @@
 "use client";
 
-import { Share2 } from "lucide-react";
+import { KeyRound, Share2 } from "lucide-react";
 import { SectionList } from "@/components/settings/section";
 import { useShellBrand } from "@/components/shell/app-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 
-// The settings index (FR-M1): the phone's section list at every width. Social accounts is the
-// only real section yet, for the shell's current brand.
+// The settings index (FR-M1): the phone's section list at every width. Social accounts,
+// for the shell's current brand, and API keys are the real sections so far.
 export function SettingsIndex() {
   const { brand, loading } = useShellBrand();
   return (
@@ -30,6 +30,12 @@ export function SettingsIndex() {
               label: "Social accounts",
               description: "The accounts we post to",
               Icon: Share2,
+            },
+            {
+              href: "/settings/api-keys",
+              label: "API keys",
+              description: "Keys for your own tools",
+              Icon: KeyRound,
             },
           ]}
         />

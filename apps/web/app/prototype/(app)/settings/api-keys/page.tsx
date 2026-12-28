@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import { NOW } from "@/mocks/now";
 import { apiKeys, newApiKeySecret, workspaceSettings } from "@/mocks/settings";
 import { user } from "@/mocks/users";
-import { ApiKeysSettings } from "./api-keys-settings";
+import { PrototypeApiKeys } from "./prototype-api-keys";
 
 export const metadata: Metadata = { title: "API keys · AutoMarketer" };
 
 export default function ApiKeysPage() {
   return (
-    <ApiKeysSettings
+    <PrototypeApiKeys
       keys={apiKeys}
       secret={newApiKeySecret}
       now={NOW}

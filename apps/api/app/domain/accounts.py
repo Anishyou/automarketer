@@ -99,6 +99,28 @@ class UserSession(Base):
     user: Mapped[User] = relationship(lazy="joined")
 
 
+class ApiKey(WorkspaceScoped, Base):
+    """An integrator's key (FR-A4). Only the SHA-256 of the key and its readable start are stored.
+    It acts for `created_by`, within `role`, while that user is a member."""
+
+    __tablename__ = "api_keys"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN (" + ", ".join(f"'{r.value}'" for r in Role) + ")", name="role_valid"
+        ),
+    )
+
+    name: Mapped[str] = mapped_column(String(100))
+    prefix: Mapped[str] = mapped_column(String(16))
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False, length=16))
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class RateLimit(Base):
     """Fixed-window counter per key (app.services.rate_limit)."""
 

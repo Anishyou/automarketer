@@ -75,7 +75,7 @@ const link = () => {
 };
 
 describe("FR-M1 settings index", () => {
-  test("ac12_exports_the_title_and_shows_the_h1_and_one_link_in_the_shells_brand", () => {
+  test("ac12_exports_the_title_and_shows_the_h1_and_the_links_in_the_shells_brand", () => {
     expect((PageModule as { metadata?: { title?: unknown } }).metadata?.title).toBe(
       "Settings · AutoMarketer",
     );
@@ -83,10 +83,12 @@ describe("FR-M1 settings index", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
     const navigation = screen.getByRole("navigation", { name: "Settings" });
     const links = within(navigation).getAllByRole("link");
-    expect(links).toHaveLength(1);
+    expect(links).toHaveLength(2);
     expect(links[0]).toHaveTextContent("Social accounts");
     expect(links[0]).toHaveTextContent("The accounts we post to");
     expect(links[0]).toHaveAttribute("href", `/settings/social-accounts?brand=${A}`);
+    expect(links[1]).toHaveTextContent("API keysKeys for your own tools");
+    expect(links[1]).toHaveAttribute("href", "/settings/api-keys");
     expect(screen.queryByText("This screen isn't built yet")).toBeNull();
   });
 

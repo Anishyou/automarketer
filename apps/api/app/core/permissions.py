@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from enum import StrEnum
+from typing import Literal
 
 from app.domain.accounts import Role
 
@@ -19,6 +20,9 @@ MATRIX: Mapping[Permission, frozenset[Role]] = {
     Permission.manage: frozenset({Role.owner, Role.admin}),
     Permission.own: frozenset({Role.owner}),
 }
+
+# The roles a person can hand out, for example to an API key (FR-A4): never owner.
+Assignable = Literal[Role.admin, Role.editor, Role.viewer]
 
 
 def allows(role: Role, permission: Permission) -> bool:
