@@ -1,6 +1,7 @@
 """FakeAggregator (FR-H8): an in-process server for the aggregator contract, behind a
 MockTransport, so fake mode and tests never touch the network. Tests script it through
-`linked`, `analytics`, `fail_next` and `fail_after_record`, and read `deleted`."""
+`linked`, `analytics`, `fail_next` and `fail_after_record`, and read
+`deleted` and `deleted_profiles`."""
 
 import hashlib
 import json
@@ -53,6 +54,7 @@ class FakeAggregator:
         self.posts: dict[str, dict[str, Any]] = {}  # idempotencyKey -> the first response
         self.analytics: dict[str, dict[str, Any]] = {}  # post id -> analytics, else the default
         self.deleted: list[str] = []  # post ids, in order; stateless like analytics
+        self.deleted_profiles: list[str] = []  # profile keys, in order
         self.requests: list[Request] = []
         # Each item answers one request: fail_next instead of handling it (nothing recorded),
         # fail_after_record after handling it (accepted, then the answer is lost).
@@ -103,6 +105,9 @@ class FakeAggregator:
         not_linked = f"{name} is not linked for this profile."
         if not FAKE_KEY_RE.fullmatch(key):
             return _error(400, wire, NOT_LINKED, not_linked)
+        if (request.method, path) == ("DELETE", "/api/profiles"):
+            self.deleted_profiles.append(key)
+            return Response(200, json={"status": "success"})
         linked = self._linked(key)
         if (request.method, path) == ("GET", "/api/user"):
             return Response(

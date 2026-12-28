@@ -172,6 +172,24 @@ class AggregatorClient:
             raise _unavailable()
         return key
 
+    async def delete_profile(self, profile_key: str) -> None:
+        """Deletes the brand's profile and with it its connections (FR-L5). One the partner refuses
+        for good (4xx) is `profile_not_deleted`."""
+        try:
+            response = await self._send("DELETE", "/api/profiles", profile_key, {}, DELETE_TIMEOUT)
+        except FetchError:
+            raise _unavailable() from None
+        status = response.status
+        if status in (401, 403):
+            raise AggregatorError("aggregator_auth", True)
+        if status == 429:
+            raise AggregatorError("rate_limited", True)
+        if 400 <= status < 500 and status != 408:
+            raise AggregatorError("profile_not_deleted", False)
+        data = _json(response)
+        if not 200 <= status < 300 or not isinstance(data, dict) or data.get("status") != "success":
+            raise _unavailable()
+
     async def connect_url(self, profile_key: str, redirect: str) -> str:
         body = {
             "domain": self._domain,

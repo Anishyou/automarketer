@@ -9,15 +9,17 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.core.logging import configure_logging
+from app.core.security import SecretBox, secret_box
 from app.core.sentry import init_sentry
 from app.core.settings import get_settings
 from app.core.tracing import flush, init_tracing
 from app.domain.strategy import Platform
+from app.providers.aggregator import AggregatorClient, build_aggregator
 from app.providers.publishers import build_publishers
 from app.providers.publishers.base import Publisher
 from app.providers.storage import build_storage
 from app.providers.storage.base import Storage
-from app.services import retention
+from app.services import retention, workspace_deletion
 from app.workers import scheduler
 from app.workers.handlers import HANDLERS, Handler
 from app.workers.runner import Worker
@@ -26,10 +28,15 @@ log = structlog.get_logger()
 
 
 async def tick(
-    engine: AsyncEngine, *, publishers: Mapping[Platform, Publisher], storage: Storage
+    engine: AsyncEngine,
+    *,
+    publishers: Mapping[Platform, Publisher],
+    storage: Storage,
+    aggregator: AggregatorClient,
+    box: SecretBox,
 ) -> dict[str, int]:
-    """The scheduler's step, then the daily cleanup (NFR-S8). A cleanup error is logged and never
-    raised, and never hides the scheduler's own."""
+    """The scheduler's step, then the daily cleanup (NFR-S8) and the workspaces to delete (FR-L5).
+    Their errors are logged and never raised, and never hide the scheduler's own."""
     failure: Exception | None = None
     out: dict[str, int] = {}
     try:
@@ -40,6 +47,12 @@ async def tick(
         out |= await retention.run_daily(engine, storage)
     except Exception as exc:
         log.error("retention_failed", error=type(exc).__name__)
+    try:
+        out["workspaces_deleted"] = await workspace_deletion.run_due(
+            engine, storage, aggregator, box
+        )
+    except Exception as exc:
+        log.error("workspace_deletion_failed", error=type(exc).__name__)
     if failure is not None:
         raise failure
     return out
@@ -58,7 +71,13 @@ async def main(*, handlers: Mapping[str, Handler] = HANDLERS, tick_interval: flo
     worker = Worker(
         engine,
         handlers=handlers,
-        tick=functools.partial(tick, publishers=publishers, storage=storage),
+        tick=functools.partial(
+            tick,
+            publishers=publishers,
+            storage=storage,
+            aggregator=build_aggregator(settings),
+            box=secret_box(settings),
+        ),
         tick_interval=tick_interval,
     )
     loop = asyncio.get_running_loop()

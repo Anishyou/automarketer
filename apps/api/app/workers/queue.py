@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.tracing import traceparent
+from app.domain.accounts import not_deleting
 from app.domain.jobs import Job, JobStatus
 
 LEASE_EXPIRED = {
@@ -83,7 +84,8 @@ class JobQueue:
     async def claim(self) -> Job | None:
         """Takes the next runnable job: queued and due, or running with an expired lease (its
         worker crashed). An expired job that may not run again is finished here instead and
-        comes back with that final status."""
+        comes back with that final status. The jobs of a workspace being deleted wait, so they run
+        if the deletion is cancelled; only its export still runs (FR-L5)."""
         runnable = or_(
             and_(
                 Job.status == JobStatus.queued,
@@ -95,7 +97,10 @@ class JobQueue:
         async with AsyncSession(self.engine, expire_on_commit=False) as s, s.begin():
             job = await s.scalar(
                 select(Job)
-                .where(runnable)
+                .where(
+                    runnable,
+                    or_(Job.type == "workspace_export", not_deleting(Job.workspace_id)),
+                )
                 # A webhook waits on someone else's server, so it never goes ahead of other work.
                 .order_by(Job.type == "webhook_delivery", Job.run_after, Job.id)
                 .limit(1)

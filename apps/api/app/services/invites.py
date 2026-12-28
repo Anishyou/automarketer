@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.security import hash_password, hash_token, new_session_token
 from app.core.settings import get_settings
-from app.domain.accounts import Invite, Membership, Role, User, Workspace
+from app.domain.accounts import Invite, Membership, Role, User, Workspace, not_deleting
 from app.providers.email.base import Email, EmailError, EmailProvider
 from app.services import audit, auth, rate_limit
 
@@ -198,7 +198,11 @@ async def _open(db: AsyncSession, token: str) -> Invite:
     """The usable invite for the token, else 404 or 410."""
     invite = None
     if len(token) <= MAX_TOKEN_LENGTH:
-        invite = await db.scalar(select(Invite).where(Invite.token_hash == hash_token(token)))
+        invite = await db.scalar(
+            select(Invite).where(
+                Invite.token_hash == hash_token(token), not_deleting(Invite.workspace_id)
+            )
+        )
     if invite is None:
         raise _not_found()
     if datetime.now(UTC) >= invite.expires_at:

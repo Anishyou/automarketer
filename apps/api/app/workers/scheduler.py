@@ -4,7 +4,8 @@ posts with a "publish" job (these three on the database clock), enqueue the appr
 that are due (FR-G6, on digest.now()), queue post_generation jobs for the slots of the next
 WRITE_AHEAD days (FR-E1, post_generation.schedule, one transaction per workspace), and recover the
 posts whose rewrite or render died (FR-G3, FR-F8, review.recover). Rows are taken
-FOR UPDATE SKIP LOCKED, so a second tick or worker never waits for or repeats the first."""
+FOR UPDATE SKIP LOCKED, so a second tick or worker never waits for or repeats the first. A workspace
+being deleted is left alone in every step (FR-L5)."""
 
 from collections.abc import Mapping
 from datetime import timedelta
@@ -13,6 +14,7 @@ from typing import Any, cast
 from sqlalchemy import CursorResult, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.domain.accounts import not_deleting
 from app.domain.calendar import CalendarSlot
 from app.domain.jobs import FINISHED, Job, JobStatus
 from app.domain.posts import Post, PostVariant
@@ -58,7 +60,7 @@ async def _schedule(engine: AsyncEngine, publishers: Mapping[Platform, Publisher
             await s.execute(
                 select(Post.id, CalendarSlot.starts_at)
                 .join(CalendarSlot, CalendarSlot.id == Post.slot_id)
-                .where(Post.status == "approved")
+                .where(Post.status == "approved", not_deleting(Post.workspace_id))
                 .order_by(Post.created_at, Post.id)
                 .limit(CLAIM_LIMIT)
                 .with_for_update(of=Post, skip_locked=True)
@@ -105,6 +107,7 @@ async def _reconcile(engine: AsyncEngine) -> int:
                 .where(
                     Post.status == "publishing",
                     or_(Post.publish_job_id.is_(None), Job.status.in_(FINISHED)),
+                    not_deleting(Post.workspace_id),
                 )
                 .order_by(Post.publish_at, Post.id)
                 .limit(CLAIM_LIMIT)
@@ -152,7 +155,11 @@ async def _claim(engine: AsyncEngine) -> int:
         rows = (
             await s.execute(
                 select(Post.id, Post.workspace_id)
-                .where(Post.status == "scheduled", Post.publish_at <= func.now())
+                .where(
+                    Post.status == "scheduled",
+                    Post.publish_at <= func.now(),
+                    not_deleting(Post.workspace_id),
+                )
                 .order_by(Post.publish_at, Post.id)
                 .limit(CLAIM_LIMIT)
                 .with_for_update(of=Post, skip_locked=True)

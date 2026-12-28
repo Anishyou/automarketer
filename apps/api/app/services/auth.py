@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.security import hash_password, hash_token, new_session_token, verify_password
 from app.domain.accounts import Membership, Role, User, UserSession, Workspace
-from app.services import audit, rate_limit
+from app.services import audit, rate_limit, workspaces
 
 log = structlog.get_logger()
 
@@ -80,7 +80,7 @@ async def check_password(db: AsyncSession, email: str, password: str) -> User:
 async def start_session(db: AsyncSession, user: User) -> str:
     """The raw token of a new session, with a login event in each of the user's workspaces; no
     commit."""
-    for workspace_id, _, _ in await memberships(db, user.id):
+    for workspace_id, *_ in await memberships(db, user.id):
         audit.record(db, workspace_id, "login", user.id)
     return _new_session(db, user)
 
@@ -98,12 +98,15 @@ async def logout(db: AsyncSession, session: UserSession) -> None:
     await db.commit()
 
 
-async def memberships(db: AsyncSession, user_id: uuid.UUID) -> list[tuple[uuid.UUID, str, Role]]:
-    """(workspace_id, workspace_name, role) per membership, oldest first."""
+async def memberships(
+    db: AsyncSession, user_id: uuid.UUID
+) -> list[tuple[uuid.UUID, str, Role, datetime | None]]:
+    """(workspace_id, workspace_name, role, delete_after) per membership, oldest first. A workspace
+    being deleted is listed only for its owner (FR-L5)."""
     result = await db.execute(
-        select(Membership.workspace_id, Workspace.name, Membership.role)
+        select(Membership.workspace_id, Workspace.name, Membership.role, Workspace.delete_after)
         .join(Workspace, Workspace.id == Membership.workspace_id)
-        .where(Membership.user_id == user_id)
+        .where(Membership.user_id == user_id, workspaces.open_to())
         .order_by(Membership.created_at, Membership.id)
     )
     return list(result.all())

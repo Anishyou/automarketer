@@ -21,6 +21,7 @@ from app.workers.handlers import (
     strategy_pillars,
     video_render,
     webhook_delivery,
+    workspace_export,
 )
 from app.workers.queue import JobContext
 
@@ -43,4 +44,6 @@ HANDLERS: dict[str, Handler] = {
     "video_render": video_render.run,
     "photo_repick": photo_repick.run,
     "webhook_delivery": webhook_delivery.run,
+    "workspace_export": workspace_export.run,
+    "workspace_export_cleanup": workspace_export.cleanup,
 }

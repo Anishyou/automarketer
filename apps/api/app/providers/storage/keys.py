@@ -21,7 +21,9 @@ CONTENT_TYPES = {
 
 _UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _ASSET = rf"asset/{_UUID}\.({'|'.join(CONTENT_TYPES)})"
-KEY_RE = re.compile(rf"ws/{_UUID}/brand/{_UUID}/({_ASSET}|export/{_UUID}\.zip)")
+KEY_RE = re.compile(
+    rf"ws/{_UUID}/(brand/{_UUID}/({_ASSET}|export/{_UUID}\.zip)|export/{_UUID}\.zip)"
+)
 
 
 def asset_key(workspace_id: uuid.UUID, brand_id: uuid.UUID, asset_id: uuid.UUID, ext: str) -> str:
@@ -39,6 +41,14 @@ def export_key(workspace_id: uuid.UUID, brand_id: uuid.UUID, post_variant_id: uu
         if not isinstance(value, uuid.UUID):
             raise TypeError("storage key ids must be uuid.UUID")
     return f"ws/{workspace_id}/brand/{brand_id}/export/{post_variant_id}.zip"
+
+
+def workspace_export_key(workspace_id: uuid.UUID, export_id: uuid.UUID) -> str:
+    """Where a workspace export (FR-L5) is stored; `export_id` is its job's id."""
+    for value in (workspace_id, export_id):
+        if not isinstance(value, uuid.UUID):
+            raise TypeError("storage key ids must be uuid.UUID")
+    return f"ws/{workspace_id}/export/{export_id}.zip"
 
 
 def validate_key(key: str) -> str:

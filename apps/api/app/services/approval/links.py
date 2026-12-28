@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.permissions import MATRIX, Permission
 from app.core.settings import get_settings
-from app.domain.accounts import Membership, Role, User
+from app.domain.accounts import Membership, Role, User, not_deleting
 from app.domain.approvals import ApprovalLink
 from app.domain.assets import Asset
 from app.domain.brands import Brand, BrandProfileVersion
@@ -271,7 +271,9 @@ async def _open(db: AsyncSession, given: str) -> tuple[ApprovalLink, str]:
 async def _may_approve(db: AsyncSession, link: ApprovalLink) -> bool:
     role = await db.scalar(
         select(Membership.role).where(
-            Membership.workspace_id == link.workspace_id, Membership.user_id == link.user_id
+            Membership.workspace_id == link.workspace_id,
+            Membership.user_id == link.user_id,
+            not_deleting(Membership.workspace_id),
         )
     )
     return role is not None and Role(role) in MATRIX[Permission.edit]

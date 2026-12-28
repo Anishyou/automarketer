@@ -15,11 +15,13 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    exists,
     text,
     true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import InstrumentedAttribute, Mapped, mapped_column, relationship
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.db.base import Base, WorkspaceScoped
 
@@ -64,6 +66,14 @@ class Workspace(Base):
     timezone: Mapped[str | None] = mapped_column(String(64))
     # FR-L4: words no post may use; the gate blocks a post that does (FR-E5).
     banned_words: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # FR-L5: set while its deletion is planned: nothing runs, only the owner gets in, to read,
+    # export or cancel; after this time it is deleted for good.
+    delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
+def not_deleting(workspace_id: InstrumentedAttribute[uuid.UUID]) -> ColumnElement[bool]:
+    """Whether the row's workspace is in use, for the queries that start work on its own."""
+    return ~exists().where(Workspace.id == workspace_id, Workspace.delete_after.is_not(None))
 
 
 class User(Base):

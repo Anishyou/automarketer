@@ -31,6 +31,7 @@ from app.api import (
     storage,
     strategy,
     webhooks,
+    workspace_data,
     workspaces,
 )
 from app.core.errors import (
@@ -100,6 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(metrics.router)
     app.include_router(auth.router)
     app.include_router(workspaces.router)
+    app.include_router(workspace_data.router)
     app.include_router(members.workspace_router)
     app.include_router(members.member_router)
     app.include_router(members.invite_router)
