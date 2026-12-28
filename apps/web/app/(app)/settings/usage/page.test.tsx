@@ -101,10 +101,17 @@ describe("FR-L3 usage", () => {
   });
 
   test("fr_l3_a_spent_budget_says_when_it_starts_again", async () => {
-    usage.budget.used_usd = 50.2;
+    usage.budget.used_usd = 20.2;
+    usage.budget.limit_usd = 20;
     mount();
     expect(await screen.findByText("You've reached this month's limit for spend")).toBeVisible();
     expect(screen.getByText(/waits until 1 Nov\. Raise the monthly budget/)).toBeVisible();
+  });
+
+  test("fr_l3_a_budget_that_cannot_be_raised_does_not_say_to_raise_it", async () => {
+    usage.budget.used_usd = 50.2; // at the instance's cap
+    mount();
+    expect(await screen.findByText(/waits until 1 Nov\.$/)).toBeVisible();
   });
 
   test("fr_l3_the_budget_is_checked_then_saved", async () => {

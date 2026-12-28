@@ -17,9 +17,15 @@ from tests.integration.test_calendar import Env, rows, scalar
 from tests.integration.test_post_generation import Rig, add_slot, go
 from tests.integration.test_review import (  # noqa: F401  (env and rig are fixtures)
     call,
+    edit,
     env,
+    ig,
+    job_of,
     ready,
     rig,
+    run_jobs,
+    variant,
+    with_photo,
 )
 
 
@@ -108,6 +114,27 @@ class TestBudget:
         assert row["error"]["code"] == "quota_exceeded"
         assert "monthly budget" in row["error"]["message"]
         assert len(rig.text.calls) == 0
+        body = await get(env, f"/v1/workspaces/{env.c.workspace_id}/usage")
+        assert body["today"]["posts"]["used"] == 0  # nothing was written
+
+    async def test_fr_l3_a_written_post_can_be_edited_and_approved_with_the_budget_spent(
+        self,
+        env: Env,  # noqa: F811
+        rig: Rig,  # noqa: F811
+    ) -> None:
+        await ready(env)
+        post = await with_photo(env, rig)
+        await spend(env.c, "50")
+        calls = len(rig.text.calls)
+        r = await edit(env, post, ig(text="Ramen tonight"))
+        assert r.status_code == 200, r.text
+        (row,) = await run_jobs(env, rig, job_of(r))
+        assert row["status"] == "succeeded", row["error"]
+        assert len(rig.text.calls) == calls
+        flags = (await variant(env, post))["review_flags"]
+        assert [(f["level"], f["code"]) for f in flags] == [("warn", "claims_check_failed")]
+        r = await call(env, "POST", f"/v1/posts/{post}/approve", {"base_version": 2})
+        assert r.status_code == 200, r.text
 
     @pytest.mark.parametrize("budget", [0, 0.5, -1, 100001, 5.001, "many"])
     async def test_fr_l3_an_impossible_budget_is_422(

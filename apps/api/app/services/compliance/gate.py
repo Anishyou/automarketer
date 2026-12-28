@@ -272,8 +272,9 @@ async def _claim_flags(
             prompt=prompt,
         )
     except AppError as exc:
-        if exc.code == quotas.QUOTA_EXCEEDED:
-            raise  # a cap must fail the job, never become a warn flag
+        if exc.code == quotas.QUOTA_EXCEEDED and exc.details.get("kind") != "budget":
+            raise  # a daily cap must fail the job, never become a warn flag
+        # A spent budget lasts up to a month: a post that is already written must not wait for it.
         message = "The unsupported-claims check could not run; check the claims by hand."
         return [ReviewFlag(level="warn", code=CLAIMS_CHECK_FAILED, message=message)]
     return [

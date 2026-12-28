@@ -176,7 +176,9 @@ variable and restart the API and the workers.
 The monthly budget (FR-L3) holds per workspace per UTC month. It is `CAP_BUDGET_USD_PER_MONTH`, or less when an
 owner or admin set a lower one under Settings, Usage. Before every paid text or image call the month's
 `usage_records` are added up; once they reach the budget the call is refused with the same `quota_exceeded`. A call's
-cost is known only afterwards, so calls already running can go a little over it. Prices come from
+cost is known only afterwards, so calls already running can go a little over it. A post that is already written can
+still be edited and approved: the check for unsupported claims, a paid call, is then left out with a warning on the
+post. Prices come from
 `app/providers/pricing.py`: also set a spending limit at the provider itself.
 
 `GET /v1/workspaces/{workspace_id}/usage` shows each limit and what was used. A usage record names the calendar slot

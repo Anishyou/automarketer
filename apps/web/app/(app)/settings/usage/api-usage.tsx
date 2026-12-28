@@ -41,6 +41,7 @@ export function ApiUsage() {
     return `Couldn't save the budget. ${RETRY}`;
   };
 
+  const manages = member?.role === "owner" || member?.role === "admin";
   let body: React.ReactNode;
   if (usage.data) {
     const { budget, today } = usage.data;
@@ -53,7 +54,10 @@ export function ApiUsage() {
             period: "this month's",
             // Months are UTC, so its first day is the same date for everyone.
             resets: formatInTimeZone(budget.resets_at, "UTC", "d MMM"),
-            raise: "Raise the monthly budget to keep going.",
+            raise:
+              manages && budget.limit_usd < budget.max_usd
+                ? "Raise the monthly budget to keep going."
+                : undefined,
             meters: [
               {
                 id: "budget",
@@ -69,7 +73,6 @@ export function ApiUsage() {
             label: "Usage today",
             period: "today's",
             resets: format(parseISO(today.resets_at), "HH:mm"),
-            raise: "",
             meters: [
               {
                 id: "posts",
@@ -93,9 +96,7 @@ export function ApiUsage() {
           },
         ]}
         budget={
-          member?.role === "owner" || member?.role === "admin"
-            ? { value: budget.limit_usd, max: budget.max_usd, onSave: save }
-            : undefined
+          manages ? { value: budget.limit_usd, max: budget.max_usd, onSave: save } : undefined
         }
       />
     );

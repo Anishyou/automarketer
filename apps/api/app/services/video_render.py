@@ -24,7 +24,7 @@ from app.domain.posts import Post, PostVariant
 from app.domain.social_accounts import SocialAccount
 from app.domain.strategy import Platform
 from app.providers.publishers.base import Publisher
-from app.providers.registry import ProviderRegistry
+from app.providers.registry import ProviderRegistry, serving
 from app.providers.storage.base import ObjectNotFound, Storage
 from app.providers.storage.keys import asset_key
 from app.providers.text.base import ProviderError
@@ -102,7 +102,7 @@ async def render(
         variant = _variant(post) if post is not None else None
         if post is None or variant is None:
             return SKIPPED
-        brand_id, starts_at = post.brand_id, post.slot.starts_at
+        brand_id, slot_id, starts_at = post.brand_id, post.slot_id, post.slot.starts_at
         current = await brand_profile.get(db, workspace_id, brand_id)
         made = await db.scalar(_stored(post).limit(1))
     profile = BrandProfile.model_validate(current.fields)
@@ -128,26 +128,27 @@ async def render(
         # A photo deleted while this job ran; soft_delete takes the video along after the store.
         if await _scene_gone(engine, made):
             raise Fallback("photo_deleted", None)
-        flags = await post_generation.check_variant(
-            registry,
-            http,
-            storage,
-            profile=profile,
-            platform=platform,
-            text=variant.text,
-            hashtags=variant.hashtags,
-            first_comment=variant.first_comment,
-            alt_text=variant.alt_text,
-            link=variant.link,
-            asset=made,
-            ai_generated=variant.ai_generated,
-            workspace_id=workspace_id,
-            job_id=ctx.job_id,
-            publishers=publishers,
-            engine=engine,
-            brand_id=brand_id,
-            scheduled_for=starts_at,
-        )
+        with serving(slot_id):
+            flags = await post_generation.check_variant(
+                registry,
+                http,
+                storage,
+                profile=profile,
+                platform=platform,
+                text=variant.text,
+                hashtags=variant.hashtags,
+                first_comment=variant.first_comment,
+                alt_text=variant.alt_text,
+                link=variant.link,
+                asset=made,
+                ai_generated=variant.ai_generated,
+                workspace_id=workspace_id,
+                job_id=ctx.job_id,
+                publishers=publishers,
+                engine=engine,
+                brand_id=brand_id,
+                scheduled_for=starts_at,
+            )
     except Fallback as exc:
         code, error_code = exc.code, exc.error_code
     except JobCancelled:

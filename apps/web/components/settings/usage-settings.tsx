@@ -46,7 +46,7 @@ export function UsageSettings({
               key={g.label}
               variant="danger"
               title={`You've reached ${g.period} limit for ${list(full.map((m) => m.label.toLowerCase()))}`}
-              description={`New work of that kind waits until ${g.resets}. ${g.raise}`}
+              description={`New work of that kind waits until ${g.resets}.${g.raise ? ` ${g.raise}` : ""}`}
               action={action}
             />
           );

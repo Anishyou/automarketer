@@ -50,7 +50,7 @@ export type UsageGroup = {
   label: string;
   period: string; // "this month's"
   resets: string; // when its limits start again, as shown
-  raise: string; // what helps once a limit is reached
+  raise?: string; // what helps once a limit is reached
   meters: UsageMeter[];
 };
 

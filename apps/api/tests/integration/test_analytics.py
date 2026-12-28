@@ -12,6 +12,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from functools import partial
 from typing import Any
 
@@ -1224,6 +1225,18 @@ class TestFR_I2:
             at=NOW - timedelta(days=1), impressions=9000, reach=5000, likes=100,
         )  # fmt: skip
         await add_clicks(e, ws, two, "instagram", NOW - timedelta(hours=1), 2)
+        # the cost of writing the two counted posts, whenever that was
+        for post, usd in ((two, "0.1"), (one_, "0.02"), (old, "9"), (ex, "7"), (None, "3")):
+            await sql(
+                e,
+                "INSERT INTO usage_records (id, workspace_id, slot_id, provider, model,"
+                " input_tokens, output_tokens, cost_usd, duration_ms, created_at) SELECT :i, :w,"
+                " (SELECT slot_id FROM posts WHERE id = :p), 'fake', 'fake', 1, 1, :c, 1, now()",
+                i=uuid.uuid4(),
+                w=ws,
+                p=post.post_id if post else None,
+                c=Decimal(usd),
+            )
         r = await self.get(web, committed, brand)
         assert r.status_code == 200, r.text
         assert r.json() == self.expected(
@@ -1234,6 +1247,7 @@ class TestFR_I2:
             engagements=22,
             engagement_rate=0.075,
             link_clicks=2,
+            cost_usd=0.12,
         )
 
     async def test_fr_i2_12_overview_a_brand_without_live_variants_is_null_with_its_clicks(
