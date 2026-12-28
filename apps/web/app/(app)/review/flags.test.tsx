@@ -68,6 +68,7 @@ const variant = (extra: Json = {}): Json => {
     language: "en",
     visual_source: "uploaded",
     asset_id: "a1",
+    slide_ids: [],
     ai_generated: false,
     visual_reason: "Your own photo of the dish.",
     review_flags: [],
@@ -295,6 +296,23 @@ describe("FR-G1 real review queue", () => {
     });
     fireEvent.click(change);
     expect(await screen.findByRole("dialog", { name: "Choose a photo" }, SLOW)).toBeVisible();
+  }, 20000);
+
+  test("fr_e2_a_deleted_photo_of_a_carousel_blocks_approve_until_it_is_removed", async () => {
+    withQueue([post("p1", {}, { slide_ids: ["s1", "s2"] })]);
+    routes["GET /v1/assets/s1/url"] = () => json(200, { url: "https://files.test/s1.jpg" });
+    routes["GET /v1/assets/s2/url"] = () => json(404, err("asset_not_found"));
+    await mount();
+    await ready();
+    const title = "A photo in this carousel was deleted";
+    expect(await screen.findByText(title, {}, LONG)).toBeVisible();
+    expect(approve()).toBeDisabled();
+    expect(screen.getByRole("group", { name: "Carousel of 2 photos" })).toBeVisible();
+    fireEvent.click(within(banner(title)).getByRole("button", { name: "Edit photos" }));
+    const more = await screen.findByRole("list", { name: "More photos" }, SLOW);
+    expect(within(more).getByText("Deleted")).toBeVisible();
+    fireEvent.click(within(more).getByRole("button", { name: "Remove photo 3" }));
+    expect(within(more).queryByText("Deleted")).toBeNull();
   }, 20000);
 
   test("ac7_check_again_sends_one_retry_and_follows_its_job", async () => {

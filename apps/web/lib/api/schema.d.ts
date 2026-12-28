@@ -1508,6 +1508,13 @@ export interface components {
             timezone: string;
             post: components["schemas"]["ApprovalPostOut"];
         };
+        /** ApprovalPhotoOut */
+        ApprovalPhotoOut: {
+            /** Url */
+            url: string;
+            /** Alt */
+            alt: string;
+        };
         /** ApprovalPostOut */
         ApprovalPostOut: {
             /** Caption */
@@ -1525,6 +1532,8 @@ export interface components {
             photo_url: string | null;
             /** Photo Alt */
             photo_alt: string | null;
+            /** More Photos */
+            more_photos: components["schemas"]["ApprovalPhotoOut"][];
             /** Video Note */
             video_note: string | null;
         };
@@ -3177,6 +3186,8 @@ export interface components {
             alt_text?: string | null;
             /** Asset Id */
             asset_id?: string | null;
+            /** Slide Ids */
+            slide_ids?: string[] | null;
         };
         /** VariantMetricsOut */
         VariantMetricsOut: {
@@ -3248,6 +3259,8 @@ export interface components {
             visual_source: "owner" | "uploaded" | "crawled" | "generated" | "none";
             /** Asset Id */
             asset_id: string | null;
+            /** Slide Ids */
+            slide_ids: string[];
             /** Ai Generated */
             ai_generated: boolean;
             /** Visual Reason */

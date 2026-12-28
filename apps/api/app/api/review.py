@@ -22,7 +22,7 @@ from app.core.permissions import Permission
 from app.domain.accounts import Membership
 from app.domain.reviews import RejectReason
 from app.domain.strategy import Platform
-from app.services import review
+from app.services import post_generation, review
 from app.services.assets import ALT_MAX
 from app.services.post_generation import PLATFORM_RULES
 from app.services.review import VariantChange
@@ -104,6 +104,10 @@ class VariantEditIn(BaseModel):
         | None
     ) = None
     asset_id: uuid.UUID | None = None
+    # A carousel's photos after the first, in order (FR-E2); [] leaves one photo.
+    slide_ids: (
+        Annotated[list[uuid.UUID], Field(max_length=post_generation.MAX_SLIDES - 1)] | None
+    ) = None
 
 
 def _one_per_platform(variants: list[VariantEditIn]) -> list[VariantEditIn]:

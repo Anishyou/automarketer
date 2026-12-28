@@ -26,7 +26,7 @@ from app.domain.reviews import ReviewEvent
 from app.domain.strategy import Platform
 from app.providers.publishers.base import Media
 from app.providers.storage.base import Storage
-from app.services import assets, brand_profile, publishing, review
+from app.services import assets, brand_profile, post_generation, publishing, review
 from app.services.post_generation import compose
 from app.services.review import UNDO_WINDOW
 
@@ -83,6 +83,16 @@ def video_note(asset: Asset | None, media: Media | None) -> str | None:
     return VIDEO_NOTE.format(n=n) if n else "Video"
 
 
+async def slide_media(db: AsyncSession, v: PostVariant) -> list[tuple[Media, str]]:
+    """A carousel's photos after the first that weren't deleted, each with its own alt text."""
+    platform = cast(Platform, v.platform)
+    found = [
+        (await publishing.media_for(db, a.id, platform), a.alt_text)
+        for a in await post_generation.slides_of(db, v)
+    ]
+    return [(m, alt) for m, alt in found if m is not None]
+
+
 def slot_variant(post: Post) -> PostVariant:
     return next((v for v in post.variants if v.platform == post.slot.platform), post.variants[0])
 
@@ -102,6 +112,7 @@ def shown_of(post: Post) -> dict[str, Any]:
         "starts_at": post.slot.starts_at.isoformat(),
         "platforms": platforms(post),
         "asset_id": str(v.asset_id) if v.asset_id is not None else None,
+        "slides": list(v.slides),
         "alt_text": v.alt_text,
     }
 
@@ -291,6 +302,7 @@ async def _view(db: AsyncSession, storage: Storage, post: Post) -> dict[str, Any
         if v.asset_id is not None
         else None
     )
+    more = await slide_media(db, v)
     return {
         "brand": {"id": brand.id, "name": brand_name(profile)},
         "timezone": brand.timezone,
@@ -304,6 +316,9 @@ async def _view(db: AsyncSession, storage: Storage, post: Post) -> dict[str, Any
             if media is not None and media.content_type.startswith("image/")
             else None,
             "photo_alt": v.alt_text,
+            "more_photos": [
+                {"url": await storage.signed_url(m.key), "alt": alt} for m, alt in more
+            ],
             "video_note": video_note(asset, media),
         },
     }
@@ -322,9 +337,11 @@ def _changes(link: ApprovalLink, post: Post, edits: list[ReviewEvent]) -> list[d
     if datetime.fromisoformat(shown["starts_at"]) != post.slot.starts_at:
         after_at = post.slot.starts_at.isoformat()
         out.append({"field": "starts_at", "before": shown["starts_at"], "after": after_at})
-    if shown["asset_id"] != (str(v.asset_id) if v.asset_id is not None else None):
+    photos = [str(v.asset_id) if v.asset_id is not None else None, *v.slides]
+    if [shown["asset_id"], *shown.get("slides", [])] != photos:
         out.append({"field": "photo", "before": None, "after": None})
-    seen = {("text", platform), ("hashtags", platform), ("asset_id", platform), ("starts_at", None)}
+    fields = ("text", "hashtags", "asset_id", "slides")
+    seen = {("starts_at", None), *((f, platform) for f in fields)}
     if not out and any(
         (entry["field"], entry["platform"]) not in seen for e in edits for entry in e.diff or []
     ):

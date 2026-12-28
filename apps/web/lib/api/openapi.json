@@ -5303,6 +5303,24 @@
         "title": "ApprovalLinkOut",
         "description": "What the landing page shows. No ids but the brand's, no email address but `by`."
       },
+      "ApprovalPhotoOut": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "alt": {
+            "type": "string",
+            "title": "Alt"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "alt"
+        ],
+        "title": "ApprovalPhotoOut"
+      },
       "ApprovalPostOut": {
         "properties": {
           "caption": {
@@ -5356,6 +5374,13 @@
             ],
             "title": "Photo Alt"
           },
+          "more_photos": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalPhotoOut"
+            },
+            "type": "array",
+            "title": "More Photos"
+          },
           "video_note": {
             "anyOf": [
               {
@@ -5376,6 +5401,7 @@
           "platforms",
           "photo_url",
           "photo_alt",
+          "more_photos",
           "video_note"
         ],
         "title": "ApprovalPostOut"
@@ -9976,6 +10002,22 @@
               }
             ],
             "title": "Asset Id"
+          },
+          "slide_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slide Ids"
           }
         },
         "additionalProperties": false,
@@ -10153,6 +10195,14 @@
             ],
             "title": "Asset Id"
           },
+          "slide_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Slide Ids"
+          },
           "ai_generated": {
             "type": "boolean",
             "title": "Ai Generated"
@@ -10198,6 +10248,7 @@
           "language",
           "visual_source",
           "asset_id",
+          "slide_ids",
           "ai_generated",
           "visual_reason",
           "review_flags",

@@ -11,6 +11,7 @@ export type ReviewPostFixture = {
   at: string;
   platforms: Platform[];
   photo: { src: string; alt: string };
+  slides?: string[]; // a carousel's photos after `photo`
   caption: string;
   hashtags: string[];
   pillar: string;
@@ -51,6 +52,7 @@ export const reviewPosts: ReviewPostFixture[] = [
       src: "/mock/assets/salmon-nigiri.jpg",
       alt: "Salmon nigiri on a slate",
     },
+    slides: ["/mock/assets/omakase-counter.jpg", "/mock/assets/sake-shelf.jpg"],
     caption:
       "Salmon nigiri, cut to order at the counter. Eight seats, no rush. Book the 7pm sitting or try your luck at the door.",
     hashtags: ["sushi", "omakase", "londonfood"],

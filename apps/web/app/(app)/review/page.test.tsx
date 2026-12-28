@@ -61,6 +61,7 @@ const variant = (extra: Json = {}): Json => {
     language: "en",
     visual_source: "uploaded",
     asset_id: "a1",
+    slide_ids: [],
     ai_generated: false,
     visual_reason: "Your own photo of the dish.",
     review_flags: [],

@@ -51,7 +51,7 @@ ATTEMPTS = {
     "video_render": post_generation.RENDER_ATTEMPTS,
 }
 UNDOABLE = {"approved": "approve", "scheduled": "approve", "rejected": "reject", "skipped": "skip"}
-EDIT_FIELDS = ("text", "hashtags", "first_comment", "alt_text", "asset_id")
+EDIT_FIELDS = ("text", "hashtags", "first_comment", "alt_text", "asset_id", "slides")
 RECHECK = ReviewFlag(level="block", code=gate.RECHECK_PENDING, message=gate.RECHECK_MESSAGE)
 SKIPPED = {"outcome": "skipped"}
 CHOSEN_BY_REVIEWER = "Chosen by a reviewer."
@@ -72,6 +72,7 @@ class VariantChange:
     first_comment: str | None = None  # "" clears it
     alt_text: str | None = None
     asset_id: uuid.UUID | None = None
+    slide_ids: list[uuid.UUID] | None = None  # a carousel's photos after the first; [] is one photo
 
 
 def stored_hashtags(tags: list[str]) -> list[str]:
@@ -432,6 +433,7 @@ async def recheck(
         waiting = [v for v in post.variants if _holds(v, gate.RECHECK_PENDING)]
         brand_id, starts_at, slot_id = post.brand_id, post.slot.starts_at, post.slot_id
         current = await brand_profile.get(db, workspace_id, post.brand_id)
+        slides = {v.id: await post_generation.slides_of(db, v) for v in waiting}
         ids = [v.asset_id for v in waiting if v.asset_id is not None]
         assets = {
             a.id: a
@@ -455,6 +457,7 @@ async def recheck(
                 alt_text=v.alt_text,
                 link=v.link,  # the stored link, not the brand's current website
                 asset=assets.get(v.asset_id) if v.asset_id is not None else None,
+                slides=slides[v.id],
                 ai_generated=v.ai_generated,
                 workspace_id=workspace_id,
                 job_id=job_id,
@@ -514,7 +517,9 @@ async def regenerate(
     if "bad_image" in reasons and old_asset is not None:
         # An overlay composite's photo is its parent; any other variant asset is an original.
         avoid = (
-            assets.scene_ids(video) if video is not None else [old_asset.parent_id or old_asset.id]
+            assets.scene_ids(video)
+            if video is not None
+            else [old_asset.parent_id or old_asset.id, *(uuid.UUID(i) for i in old.slides)]
         )
     with serving(slot.id):
         values = await post_generation.draft(
@@ -579,7 +584,9 @@ async def repick(
             variants = [v for v in post.variants if await _repickable(db, v)]
             if not variants:
                 continue
-            photos = await post_generation._real_photos(db, workspace_id, brand_id, (), 1)
+            photos = await post_generation._real_photos(
+                db, workspace_id, brand_id, (), 1 + max(len(v.slides) for v in variants)
+            )
             if not photos or photos[0].source != "owner":
                 continue
             photo = photos[0]
@@ -589,12 +596,19 @@ async def repick(
                 diff += [
                     _entry("alt_text", v.platform, v.alt_text, photo.alt_text) for v in variants
                 ]
+            slides = {v.id: [str(p.id) for p in photos[1 : 1 + len(v.slides)]] for v in variants}
+            diff += [
+                _entry("slides", v.platform, v.slides, slides[v.id])
+                for v in variants
+                if slides[v.id] != v.slides
+            ]
             for v in variants:
                 await _change(
                     db,
                     v,
                     {
                         "asset_id": photo.id,
+                        "slides": slides[v.id],
                         "visual_source": "owner",
                         "ai_generated": False,
                         "visual_reason": post_generation.OWNER_PHOTO_ARRIVED,
@@ -689,8 +703,11 @@ async def _approve(
 
 
 async def _blocks(db: AsyncSession, post: Post) -> list[str]:
-    """The block flags, plus block:no_visual for a visual that has gone."""
+    """The block flags, plus block:no_visual for a visual that has gone and block:slide_deleted
+    for a carousel's other photo."""
+    slides = {v.id: [uuid.UUID(i) for i in v.slides] for v in post.variants}
     ids = [v.asset_id for v in post.variants if v.asset_id is not None]
+    ids += [i for s in slides.values() for i in s]
     live = set(
         await db.scalars(select(Asset.id).where(Asset.id.in_(ids), Asset.deleted_at.is_(None)))
     )
@@ -699,6 +716,8 @@ async def _blocks(db: AsyncSession, post: Post) -> list[str]:
         keys += [f"block:{f['code']}" for f in v.review_flags if f["level"] == "block"]
         if v.visual_source != "none" and v.asset_id not in live:
             keys.append(f"block:{gate.NO_VISUAL}")
+        if not live.issuperset(slides[v.id]):
+            keys.append("block:slide_deleted")
     return list(dict.fromkeys(keys))
 
 
@@ -824,6 +843,7 @@ async def _variant_values(
         if current is not None and current.variant == assets.OVERLAY:
             # FR-E4: the composite shows the old hook, so the post goes back to its plain photo.
             values["asset_id"] = current.parent_id
+    values.update(await _slide_values(db, post, variant, change, values))
     length = links.published_length(
         platform, values.get("text", variant.text), values.get("hashtags", variant.hashtags)
     )
@@ -835,6 +855,43 @@ async def _variant_values(
             {"limit": rule.limit, "length": length},
         )
     return values
+
+
+async def _slide_values(
+    db: AsyncSession,
+    post: Post,
+    variant: PostVariant,
+    change: VariantChange,
+    values: dict[str, Any],
+) -> dict[str, Any]:
+    """FR-E2: the slides after an edit, and whether any photo of the post is AI made. A new first
+    photo that was a slide leaves the slides."""
+    if change.slide_ids is None and "asset_id" not in values:
+        return {}
+    cover = await db.get(Asset, values.get("asset_id", variant.asset_id) or uuid.UUID(int=0))
+    first = None if cover is None else str(cover.parent_id or cover.id)
+    if change.slide_ids is None:
+        ids = [i for i in variant.slides if i != first]
+    else:
+        ids = [str(i) for i in change.slide_ids]
+        if ids and not PLATFORM_RULES[change.platform].carousel:
+            raise AppError(
+                "carousel_not_supported", 422, f"{change.platform} posts show only one photo."
+            )
+        if ids and (cover is None or cover.type != "image"):
+            raise AppError("carousel_needs_photo", 422, "Pick the first photo before adding more.")
+        if first in ids or len(set(ids)) != len(ids):
+            raise AppError("photo_repeated", 422, "Each photo can be in the post once.")
+    generated = cover is not None and cover.source == "generated"
+    for i in ids:
+        if i in variant.slides:  # already in the post, whatever happened to it since
+            slide = await db.get(Asset, uuid.UUID(i))
+        else:
+            slide = await _usable_asset(db, post, uuid.UUID(i))
+        generated |= slide is not None and slide.source == "generated"
+    # Slides the reviewer picked are theirs, like a photo they picked: repick leaves them alone.
+    chosen = {} if ids == variant.slides else {"visual_reason": CHOSEN_BY_REVIEWER}
+    return {"slides": ids, "ai_generated": generated, **chosen}
 
 
 async def _usable_asset(db: AsyncSession, post: Post, asset_id: uuid.UUID) -> Asset:

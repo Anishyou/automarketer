@@ -471,6 +471,15 @@ make build       # docker build api + next build
   take the per-workspace advisory lock `WRITE_LOCK` (`post_writing:{workspace_id}`) and queue at most `room(db,
   workspace_id)` (the posts cap left today less queued or running post_generation/post_regeneration jobs); only
   `draft()` charges the cap
+- Carousels (FR-E2): `PostVariant.slides` holds the asset ids after the cover (`asset_id`), in order. A carousel slot
+  with 3 to 5 real photos (`MIN_SLIDES`/`MAX_SLIDES`, `PlatformRule.carousel`: not gbp) gets them all, else one image with
+  the reason in `visual_reason`; the overlay goes on the cover only and every photo is moderated. The photos of a
+  post are all or nothing: a deleted slide blocks the approval (`block:slide_deleted`) and the send
+  (`publishing.media_for_all`) like a deleted cover, until an edit takes it out or it is restored, and `review_check`
+  moderates it meanwhile. An edit of the slides sets `CHOSEN_BY_REVIEWER`, so `review.repick` leaves the post alone.
+  `PATCH /v1/posts/{post_id}` takes a variant's `slide_ids` (`carousel_not_supported`, `carousel_needs_photo`,
+  `photo_repeated`); `PostSpec.slides`/`all_media` carry them to the publishers, the aggregator as `mediaUrls` and the
+  export as `media-1`… with the order in `post.json`; the email and the landing page get them as `more_photos`
 - Review (FR-G1..G4, FR-G7): model `ReviewEvent` in `app/domain/reviews.py` (`review_events`: `approve|reject|edit|
   undo|regenerated|skip`, `channel` `app|email`, reject `reasons`/`note`, edit `diff`); `review.skip` moves
   `needs_review` → `skipped` (this version won't go out; undoable for 10 minutes, final after); every event adds 1

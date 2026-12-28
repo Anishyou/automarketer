@@ -6,6 +6,7 @@ export type ApprovalPost = {
   brand: { name: string; logo: string | null; colour: string | null };
   // null: a post without an image, or one whose image has gone.
   photo: { src: string; alt: string } | null;
+  morePhotos?: { src: string; alt: string }[]; // a carousel's photos after `photo`
   // A video post (not played here): "Slideshow video of 4 photos" or "Video", shown without a photo.
   videoNote?: string | null;
   caption: string;
@@ -41,6 +42,24 @@ export function PostPreview({
             <span className="text-caption">{post.videoNote}</span>
           </div>
         )
+      )}
+      {post.photo && post.morePhotos && post.morePhotos.length > 0 && (
+        <div className="flex flex-col gap-2 px-4 pt-4 sm:px-6">
+          <ul className="flex gap-2">
+            {post.morePhotos.map((p) => (
+              <li
+                key={p.src}
+                className="aspect-[4/5] w-1/4 max-w-24 overflow-hidden rounded-lg bg-muted"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- a fixture or signed storage URL */}
+                <img src={p.src} alt={p.alt} className="size-full object-cover" />
+              </li>
+            ))}
+          </ul>
+          <p className="text-caption text-muted-foreground">
+            Carousel of {post.morePhotos.length + 1} photos
+          </p>
+        </div>
       )}
       <div className="flex flex-col gap-4 p-4 sm:p-6">
         <div className="flex items-center gap-3">

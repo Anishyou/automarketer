@@ -5,6 +5,7 @@ import io
 import json
 import uuid
 import zipfile
+from typing import Any
 
 from app.domain.strategy import Platform
 from app.providers.publishers.base import (
@@ -36,7 +37,11 @@ class ExportPublisher(Publisher):
         return []
 
     async def publish(self, spec: PostSpec, idempotency_key: str) -> PublishResult:
-        settings = {
+        names = [
+            f"media-{n}.{m.ext}" if spec.slides else f"media.{m.ext}"
+            for n, m in enumerate(spec.all_media, 1)
+        ]
+        settings: dict[str, Any] = {
             "platform": spec.platform,
             "publish_at": spec.scheduled_for.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "first_comment": spec.first_comment,
@@ -44,20 +49,22 @@ class ExportPublisher(Publisher):
             "alt_text": spec.alt_text,
             "ai_generated": spec.ai_generated,
         }
+        if spec.slides:
+            settings["media"] = names  # the order to post them in
         members = [
             ("caption.txt", spec.caption.encode(), zipfile.ZIP_DEFLATED),
             ("post.json", json.dumps(settings, ensure_ascii=False).encode(), zipfile.ZIP_DEFLATED),
         ]
-        if spec.media is not None:
+        for name, media in zip(names, spec.all_media, strict=True):
             try:
-                data = await self.storage.get(spec.media.key)
+                data = await self.storage.get(media.key)
             except ObjectNotFound:
                 raise PublishError(
                     "media_missing", "The post's image is missing from storage.", retryable=False
                 ) from None
             except Exception as exc:
                 raise _unavailable() from exc
-            members.append((f"media.{spec.media.ext}", data, zipfile.ZIP_STORED))
+            members.append((name, data, zipfile.ZIP_STORED))
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as zf:
             for name, data, compress_type in members:

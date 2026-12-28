@@ -547,6 +547,7 @@ class TestFR_G7_TapTable:
             "platforms",
             "photo_url",
             "photo_alt",
+            "more_photos",
             "video_note",
         }
         (event,) = await rig.events(post.post_id)

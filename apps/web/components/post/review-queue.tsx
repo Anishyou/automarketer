@@ -59,7 +59,7 @@ type BannerSpec = {
   variant: "info" | "warning" | "danger";
   title: string;
   description?: string;
-  action?: "retry" | "photo";
+  action?: "retry" | "photo" | "slides";
 };
 
 const UNDO_MS = 10 * 60 * 1000; // the API's UNDO_WINDOW
@@ -138,7 +138,9 @@ export function ReviewQueue(props: ReviewQueueProps) {
   const [currentId, setCurrentId] = React.useState<string | undefined>();
   const [tab, setTab] = React.useState<string | null>(null);
   const [edit, setEdit] = React.useState<EditState | null>(null);
-  const [picker, setPicker] = React.useState(false);
+  // Which photo is being chosen: the first one, or one more for a carousel.
+  const [picker, setPicker] = React.useState<"cover" | "slide" | null>(null);
+  const picked = React.useRef<typeof picker>(null);
   const [discard, setDiscard] = React.useState(false);
   const [rejecting, setRejecting] = React.useState<string | null>(null); // the post id
   const [busy, setBusy] = React.useState<Record<string, true>>({});
@@ -157,6 +159,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
   const doneHeading = React.useRef<HTMLHeadingElement>(null);
   const editButton = React.useRef<HTMLButtonElement>(null);
   const photoButton = React.useRef<HTMLButtonElement>(null);
+  const addButton = React.useRef<HTMLButtonElement>(null);
   const busyKeys = React.useRef(new Set<string>());
   const discarded = React.useRef(false);
   const afterDiscard = React.useRef<(() => void) | null>(null); // where "Discard changes" goes
@@ -229,9 +232,11 @@ export function ReviewQueue(props: ReviewQueueProps) {
       p.variants.flatMap((v) => [
         v.visualSource === "none" ? null : v.assetId,
         v.video ? v.posterAssetId : null,
+        ...v.slideIds,
       ]),
     ),
     edit?.assetId ?? null,
+    ...(edit?.slideIds ?? []),
   ].filter((a): a is string => a !== null);
   const wanted = [...new Set(assetIds)].join(",");
   React.useEffect(() => {
@@ -276,9 +281,14 @@ export function ReviewQueue(props: ReviewQueueProps) {
     v.visualSource !== "none" &&
     v.assetId !== null &&
     (photos[v.assetId] === null || Boolean(gone[v.assetId]));
+  // A carousel's other photo; `gone` holds the set of them after a refused approve.
+  const goneSlide = (v: ReviewVariant) =>
+    v.slideIds.some((id) => photos[id] === null) || Boolean(gone[v.slideIds.join()]);
   const checking = (p: ReviewPost) => p.pendingJobId !== null && !settled[p.pendingJobId];
   const blockedOf = (p: ReviewPost) =>
-    p.variants.some((v) => goneAsset(v) || v.flags.some((f) => f.level === "block"));
+    p.variants.some(
+      (v) => goneAsset(v) || goneSlide(v) || v.flags.some((f) => f.level === "block"),
+    );
   // One Banner per distinct flag across the post's platforms; one that only some platforms carry
   // names them.
   const bannersOf = (p: ReviewPost): BannerSpec[] => {
@@ -297,6 +307,14 @@ export function ReviewQueue(props: ReviewQueueProps) {
           title: "This photo was deleted",
           description: "Choose another photo before approving.",
           action: "photo",
+        });
+      if (goneSlide(v))
+        add(v, {
+          key: "gone-slide",
+          variant: "danger",
+          title: "A photo in this carousel was deleted",
+          description: "Remove it before approving.",
+          action: "slides",
         });
       v.flags.forEach((f) => {
         if (f.code === "recheck_pending")
@@ -375,7 +393,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
   const goTo = (id: string) => {
     setCurrentId(id);
     setEdit(null);
-    setPicker(false);
+    setPicker(null);
   };
   // Leaving an edit with changes asks "Discard your changes?" first.
   const guard = (run: () => void) => {
@@ -487,6 +505,13 @@ export function ReviewQueue(props: ReviewQueueProps) {
     if (r.ok) return decided(p, r.value);
     if (r.code === "post_blocked") {
       toast({ variant: "error", title: r.message ?? BLOCKED });
+      if (flagsOf(r.details).includes("block:slide_deleted"))
+        setGone((g) => ({
+          ...g,
+          ...Object.fromEntries(
+            p.variants.flatMap((v) => (v.slideIds.length ? [[v.slideIds.join(), true]] : [])),
+          ),
+        }));
       if (flagsOf(r.details).includes("block:no_visual"))
         setGone((g) => ({
           ...g,
@@ -539,22 +564,30 @@ export function ReviewQueue(props: ReviewQueueProps) {
   };
 
   const variantOf = (p: ReviewPost) => p.variants.find((v) => v.platform === tab) ?? p.variants[0];
+  const openPicker = (which: "cover" | "slide") => {
+    picked.current = which;
+    setPicker(which);
+  };
   const startEdit = (p: ReviewPost, withPicker = false) => {
     if (p.status !== "needs_review" || approving(p)) return;
     // "Change photo" in a Banner while the form is open keeps what was typed.
-    if (edit?.postId === p.id) return setPicker(withPicker || picker);
+    if (edit?.postId === p.id) {
+      if (withPicker) openPicker("cover");
+      return;
+    }
     setEdit(openEdit(p, variantOf(p)));
-    setPicker(withPicker);
+    if (withPicker) openPicker("cover");
+    else setPicker(null);
   };
   const dropEdit = () => {
     if (edit?.conflict) void props.refetch(edit.postId); // load their version
     setEdit(null);
-    setPicker(false);
+    setPicker(null);
     setDiscard(false);
   };
   const closeEdit = () => {
     setEdit(null);
-    setPicker(false);
+    setPicker(null);
     setDiscard(false);
     focusWhen(() => editButton.current);
   };
@@ -621,7 +654,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
   const changeFilter = (id: string | null) => {
     setCurrentId(undefined);
     setEdit(null);
-    setPicker(false);
+    setPicker(null);
     moreFrom.current = null;
     pending.current = [];
     props.onFilter(id);
@@ -692,6 +725,13 @@ export function ReviewQueue(props: ReviewQueueProps) {
             handle={name}
             at={p.startsAt}
             photo={src === null ? null : video ? { alt } : { src, alt }}
+            slides={
+              video || !assetId
+                ? undefined
+                : (editing ?? v).slideIds
+                    .filter((id) => photos[id] !== null)
+                    .map((id) => photos[id] ?? undefined)
+            }
             video={video}
             text={text}
             ai={editing ? editing.ai : v.aiGenerated}
@@ -779,12 +819,15 @@ export function ReviewQueue(props: ReviewQueueProps) {
                 afterDiscard.current = null;
                 setDiscard(true);
               }}
-              onChangePhoto={() => setPicker(true)}
+              onChangePhoto={() => openPicker("cover")}
+              onAddPhoto={() => openPicker("slide")}
               saving={Boolean(busy[`save:${p.id}`])}
               photo={
                 editedVideo ? posterOf(edited!) : editing.assetId ? photos[editing.assetId] : null
               }
+              slides={editing.slideIds.map((id) => photos[id])}
               photoButton={photoButton}
+              addButton={addButton}
               tz={p.brand.timezone}
               video={editedVideo}
             />
@@ -839,6 +882,10 @@ export function ReviewQueue(props: ReviewQueueProps) {
                     ) : b.action === "photo" ? (
                       <Button variant="secondary" size="sm" onClick={() => startEdit(p, true)}>
                         Change photo
+                      </Button>
+                    ) : b.action === "slides" && !editing ? (
+                      <Button variant="secondary" size="sm" onClick={() => startEdit(p)}>
+                        Edit photos
                       </Button>
                     ) : undefined
                   }
@@ -1131,24 +1178,37 @@ export function ReviewQueue(props: ReviewQueueProps) {
             />
             {edit && (
               <PhotoPicker
-                open={picker}
-                onOpenChange={setPicker}
+                open={picker !== null}
+                onOpenChange={(open) => !open && setPicker(null)}
                 brandId={current.brand.id}
                 current={edit.assetId}
                 loadPhotos={props.loadPhotos}
                 assetsHref={`${basePath}/brands/${encodeURIComponent(current.brand.id)}/assets`}
                 onChoose={(a) => {
-                  patchEdit({
-                    assetId: a.id,
-                    ai: a.source === "generated",
-                    altText: a.alt,
-                    errors: { ...edit.errors, photo: undefined },
-                  });
-                  setPicker(false);
+                  const ai = a.source === "generated";
+                  const errors = { ...edit.errors, photo: undefined };
+                  if (picker === "cover")
+                    patchEdit({
+                      assetId: a.id,
+                      slideIds: edit.slideIds.filter((id) => id !== a.id),
+                      ai,
+                      altText: a.alt,
+                      errors,
+                    });
+                  else if (a.id === edit.assetId || edit.slideIds.includes(a.id))
+                    patchEdit({
+                      errors: { ...errors, photo: "Each photo can be in the post once." },
+                    });
+                  else patchEdit({ slideIds: [...edit.slideIds, a.id], ai: edit.ai || ai, errors });
+                  setPicker(null);
                 }}
                 onCloseAutoFocus={(e) => {
                   e.preventDefault();
-                  photoButton.current?.focus();
+                  // "Add a photo" goes away with the fifth photo.
+                  (picked.current === "slide" && addButton.current
+                    ? addButton
+                    : photoButton
+                  ).current?.focus();
                 }}
               />
             )}

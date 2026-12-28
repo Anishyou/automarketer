@@ -37,6 +37,11 @@ class ApprovalBrandOut(BaseModel):
     name: str
 
 
+class ApprovalPhotoOut(BaseModel):
+    url: str
+    alt: str
+
+
 class ApprovalPostOut(BaseModel):
     caption: str
     hashtags: list[str]
@@ -44,6 +49,7 @@ class ApprovalPostOut(BaseModel):
     platforms: list[Platform]
     photo_url: str | None
     photo_alt: str | None
+    more_photos: list[ApprovalPhotoOut]  # a carousel's photos after `photo_url` (FR-E2)
     video_note: str | None  # "Slideshow video of {n} photos" or "Video" in the photo's place
 
 

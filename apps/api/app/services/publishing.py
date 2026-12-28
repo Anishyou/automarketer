@@ -6,7 +6,7 @@ that moved meanwhile (an undo, a settled run) is never overwritten, and an attem
 
 import math
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, cast
 
@@ -405,10 +405,10 @@ async def _spec(
     text, first_comment, link = await links.rewrite(s, v, brand_id, scheduled_for, resend=resend)
     if resend_via is None:
         media, profile_key = await route_for(
-            s, brand_id=brand_id, platform=platform, asset_id=v.asset_id
+            s, brand_id=brand_id, platform=platform, asset_ids=_asset_ids(v)
         )
     else:
-        media = await media_for(s, v.asset_id, platform)
+        media = await media_for_all(s, _asset_ids(v), platform)
         profile_key = await social_accounts.profile_key(s, brand_id) if resend_via else None
     return PostSpec(
         workspace_id=v.workspace_id,
@@ -422,20 +422,36 @@ async def _spec(
         alt_text=v.alt_text,
         ai_generated=v.ai_generated,
         scheduled_for=scheduled_for,
-        media=media,
+        media=media[0] if media else None,
+        slides=tuple(media[1:]),
         aggregator_profile_key=profile_key,
         route_fixed=True,
     )
 
 
 async def route_for(
-    s: AsyncSession, *, brand_id: uuid.UUID, platform: Platform, asset_id: uuid.UUID | None
-) -> tuple[Media | None, bytes | None]:
-    """A new attempt's media and route: the encrypted profile key while the platform is connected
-    and the media fits MEDIA_RULES, else None (export). Review (check_variant) shares it."""
-    media = await media_for(s, asset_id, platform)
+    s: AsyncSession, *, brand_id: uuid.UUID, platform: Platform, asset_ids: Sequence[uuid.UUID]
+) -> tuple[list[Media], bytes | None]:
+    """A new attempt's media (the cover, then the slides) and route: the encrypted profile key
+    while the platform is connected and all of it fits MEDIA_RULES, else None (export). Review
+    (check_variant) shares it."""
+    media = await media_for_all(s, asset_ids, platform)
     connected = await social_accounts.publish_key(s, brand_id, platform)
     return media, route_key(platform, connected, media)
+
+
+def _asset_ids(v: PostVariant) -> list[uuid.UUID]:
+    """The cover's id, then the slides'."""
+    return [] if v.asset_id is None else [v.asset_id, *(uuid.UUID(i) for i in v.slides)]
+
+
+async def media_for_all(
+    s: AsyncSession, asset_ids: Sequence[uuid.UUID], platform: Platform
+) -> list[Media]:
+    """The media of a cover and its slides; none once any of them was deleted: a post goes out
+    with exactly the photos that were approved, or not at all."""
+    found = [m for i in asset_ids if (m := await media_for(s, i, platform)) is not None]
+    return found if len(found) == len(asset_ids) else []
 
 
 async def _media(s: AsyncSession, v: PostVariant) -> Media | None:

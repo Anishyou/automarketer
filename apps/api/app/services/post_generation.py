@@ -34,7 +34,7 @@ from app.domain.brands import Brand, BrandProfile
 from app.domain.calendar import CalendarSlot
 from app.domain.jobs import Job, JobStatus
 from app.domain.posts import Post, PostVariant
-from app.domain.strategy import Platform, StrategyFields
+from app.domain.strategy import PLATFORM_NAMES, Platform, StrategyFields
 from app.providers.image.base import PromptSpec
 from app.providers.registry import ProviderRegistry, serving
 from app.providers.storage.base import Storage
@@ -75,12 +75,13 @@ class PlatformRule:
     link: bool  # the brand website goes in the post's link
     first_comment: bool
     aspect: Aspect
+    carousel: bool = True  # a post may show several photos
 
 
 PLATFORM_RULES: dict[Platform, PlatformRule] = {
     "instagram": PlatformRule(2200, 3, 5, link=False, first_comment=True, aspect="4:5"),
     "facebook": PlatformRule(63206, 5, 15, link=True, first_comment=False, aspect="1:1"),
-    "gbp": PlatformRule(1500, 0, 0, link=True, first_comment=False, aspect="1:1"),
+    "gbp": PlatformRule(1500, 0, 0, link=True, first_comment=False, aspect="1:1", carousel=False),
     "linkedin": PlatformRule(3000, 5, 15, link=True, first_comment=False, aspect="1:1"),
 }
 # FR-E4: the overlay placement of a platform's image posts; each canvas has the platform's aspect.
@@ -101,7 +102,13 @@ VIDEO_PLANNED = (
 )
 ONE_IMAGE_FEW_PHOTOS = " It is planned as one image, because a video needs at least 3 real photos."
 ONE_IMAGE_NO_REAL = " It is planned as one image, because videos are made only from real photos."
-ONE_IMAGE_CAROUSEL = " It is planned as one image, because carousels come later."
+ONE_IMAGE_FEW_SLIDES = (
+    " It is planned as one image, because a carousel needs at least 3 real photos."
+)
+ONE_IMAGE_CAROUSEL_AI = (
+    " It is planned as one image, because carousels are made only from real photos."
+)
+ONE_IMAGE_PLATFORM = " It is planned as one image, because {name} posts show only one."
 # The re-pick (review.repick) finds the drafts made for lack of a real photo by these sentences.
 NO_PHOTO_GENERATED = "No real photo yet, so an AI image was made."
 NO_PHOTO_NONE = "No image: there is no real photo yet, and this workspace never uses AI."
@@ -110,6 +117,7 @@ OWNER_PHOTO_ARRIVED = (
     "description."
 )
 MIN_SCENES = 3  # a video slot needs this many real photos
+MIN_SLIDES, MAX_SLIDES = 3, 5  # FR-E2: what a carousel slot gets; a reviewer may go down to one
 RENDER_ATTEMPTS = 3
 NO_VISUAL_MESSAGE = (
     "This post has no image. Add a photo from the asset library, or ask the owner for photos."
@@ -523,6 +531,7 @@ class Draft:
     language: str
     visual_source: str
     asset_id: uuid.UUID | None
+    slides: list[str]
     ai_generated: bool
     visual_reason: str
     review_flags: list[dict[str, Any]]
@@ -633,6 +642,7 @@ async def check_variant(
     alt_text: str,
     link: str | None,
     asset: Asset | None,
+    slides: Sequence[Asset] = (),
     ai_generated: bool,
     workspace_id: uuid.UUID,
     job_id: uuid.UUID,
@@ -651,10 +661,15 @@ async def check_variant(
     sent_text, sent_comment, sent_link = links.as_sent(text, first_comment, link)
     async with AsyncSession(engine) as db:
         media, profile_key = await publishing.route_for(
-            db, brand_id=brand_id, platform=platform, asset_id=asset.id if asset else None
+            db,
+            brand_id=brand_id,
+            platform=platform,
+            asset_ids=[a.id for a in (asset, *slides) if a is not None],
         )
         banned = await _banned_words(db, workspace_id)
-    problems = await publishers[platform].validate(
+    problems = await publishers[
+        platform
+    ].validate(
         PostSpec(
             workspace_id=workspace_id,
             brand_id=brand_id,
@@ -667,16 +682,18 @@ async def check_variant(
             alt_text=alt_text,
             ai_generated=ai_generated,
             scheduled_for=scheduled_for,
-            media=media,
+            media=media[0] if media else None,
+            slides=tuple(media[1:]),
             aggregator_profile_key=profile_key,
             route_fixed=True,
         )
     )
     images = []
     # A rendered video's photos were moderated by its job; its MP4 bytes are no image.
-    if asset is not None and not assets.is_rendered(asset):
-        data = await storage.get(asset_key(asset.workspace_id, asset.brand_id, asset.id, asset.ext))
-        images.append(GateImage(data, ai_generated))
+    for a in (asset, *slides):
+        if a is not None and not assets.is_rendered(a):
+            data = await storage.get(asset_key(a.workspace_id, a.brand_id, a.id, a.ext))
+            images.append(GateImage(data, a.source == "generated"))
     flags = await gate.check(
         registry,
         http,
@@ -739,7 +756,7 @@ async def draft(
         )
         banned = await _banned_words(db, workspace_id)
         brand_voice = await voice.for_prompt(db, workspace_id, brand_id)
-        photos = await _real_photos(db, workspace_id, brand_id, avoid_assets, MIN_SCENES)
+        photos = await _real_photos(db, workspace_id, brand_id, avoid_assets, MAX_SLIDES)
     photo = photos[0] if photos else None
     profile = BrandProfile.model_validate(current.fields)
     guide = guide_for(profile.industry.value.vertical)
@@ -768,8 +785,16 @@ async def draft(
             reason += VIDEO_PLANNED
         else:
             reason += ONE_IMAGE_FEW_PHOTOS if plan == "real" else ONE_IMAGE_NO_REAL
-    elif slot.format != "image":
-        reason += ONE_IMAGE_CAROUSEL
+    slides: list[Asset] = []
+    if slot.format == "carousel":
+        if not rule.carousel:
+            reason += ONE_IMAGE_PLATFORM.format(name=PLATFORM_NAMES[platform])
+        elif plan != "real":
+            reason += ONE_IMAGE_CAROUSEL_AI
+        elif len(photos) < MIN_SLIDES:
+            reason += ONE_IMAGE_FEW_SLIDES
+        else:
+            slides = photos[1:]
     asset: Asset | None = photo if plan == "real" else None
     if plan == "generated":
         spec = PromptSpec(
@@ -820,6 +845,7 @@ async def draft(
             alt_text=alt_text,
             link=link,
             asset=asset,
+            slides=slides,
             ai_generated=ai_generated,
             workspace_id=workspace_id,
             job_id=job_id,
@@ -843,6 +869,7 @@ async def draft(
         language=fields.languages[0],
         visual_source=asset.source if asset is not None else "none",
         asset_id=asset.id if asset is not None else None,
+        slides=[str(a.id) for a in slides],
         ai_generated=ai_generated,
         visual_reason=reason,
         review_flags=[f.model_dump(mode="json") for f in flags],
@@ -976,6 +1003,24 @@ async def _post_on(
     return {"outcome": "generated" if row.job_id == job_id else "exists", "post_id": str(row.id)}
 
 
+async def slides_of(db: AsyncSession, variant: PostVariant) -> list[Asset]:
+    """The variant's slides in order, deleted ones too: a deleted slide can be restored, so the
+    gate checks it as well."""
+    if not variant.slides:
+        return []
+    ids = [uuid.UUID(i) for i in variant.slides]
+    found = {
+        a.id: a
+        for a in await db.scalars(
+            select(Asset).where(
+                Asset.id.in_(ids),
+                Asset.workspace_id == variant.workspace_id,
+            )
+        )
+    }
+    return [found[i] for i in ids if i in found]
+
+
 async def _real_photos(
     db: AsyncSession,
     workspace_id: uuid.UUID,
@@ -985,7 +1030,8 @@ async def _real_photos(
 ) -> list[Asset]:
     """FR-N2: the brand's next real photos other than `avoid`, best first. Owner photos, then
     uploaded, then crawled ones with confirmed rights; inside a tier the ones used least (by
-    variants on it or on its overlay composites, and by live rendered videos), then the newest."""
+    variants on it, on its overlay composites or with it as a slide, and by live rendered videos),
+    then the newest."""
     tier = case({"owner": 0, "uploaded": 1}, value=Asset.source, else_=2)
     used = aliased(Asset)
     in_variants = (
@@ -997,6 +1043,15 @@ async def _real_photos(
                 used.id == Asset.id,
                 (used.parent_id == Asset.id) & (used.variant == assets.OVERLAY),
             )
+        )
+        .scalar_subquery()
+    )
+    in_slides = (
+        select(func.count())
+        .select_from(PostVariant)
+        .where(
+            PostVariant.workspace_id == Asset.workspace_id,
+            PostVariant.slides.has_key(sql_cast(Asset.id, String)),
         )
         .scalar_subquery()
     )
@@ -1032,7 +1087,12 @@ async def _real_photos(
                     (Asset.source == "crawled") & Asset.rights_confirmed_at.is_not(None),
                 ),
             )
-            .order_by(tier, in_variants + in_videos, Asset.created_at.desc(), Asset.id.desc())
+            .order_by(
+                tier,
+                in_variants + in_slides + in_videos,
+                Asset.created_at.desc(),
+                Asset.id.desc(),
+            )
             .limit(limit)
         )
     )

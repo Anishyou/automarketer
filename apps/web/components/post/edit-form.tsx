@@ -22,6 +22,7 @@ export const CAPTION_LIMIT: Record<Platform, number> = {
 const maxTags = (p: Platform) => (p === "instagram" ? 5 : 15);
 const MAX_TAG = 30;
 const MAX_ALT = 250;
+export const MAX_PHOTOS = 5; // the API's MAX_SLIDES
 const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
 export const FUTURE = "Pick a time in the future, at most 366 days ahead.";
 
@@ -36,7 +37,8 @@ export type EditState = {
   comment: string;
   altText: string;
   assetId: string | null;
-  ai: boolean; // the draft photo is AI generated
+  slideIds: string[];
+  ai: boolean; // a draft photo is AI generated
   date: string;
   time: string;
   errors: Partial<Record<EditField, string>>;
@@ -73,6 +75,7 @@ export function openEdit(post: ReviewPost, v: ReviewVariant): EditState {
     firstComment: v.firstComment,
     altText: v.altText,
     assetId: v.assetId,
+    slideIds: v.slideIds,
     date: formatInTimeZone(post.startsAt, tz, "yyyy-MM-dd"),
     time: formatInTimeZone(post.startsAt, tz, "HH:mm"),
     startsAt: post.startsAt,
@@ -85,6 +88,7 @@ export function openEdit(post: ReviewPost, v: ReviewVariant): EditState {
     comment: v.firstComment ?? "",
     altText: v.altText,
     assetId: v.assetId,
+    slideIds: v.slideIds,
     ai: v.aiGenerated,
     date: opened.date,
     time: opened.time,
@@ -104,6 +108,7 @@ export function draftOf(e: EditState): PostEditValues {
     firstComment: e.comment === (o.firstComment ?? "") ? o.firstComment : e.comment,
     altText: e.altText,
     assetId: e.assetId,
+    slideIds: e.slideIds,
     date: e.date,
     time: e.time,
   };
@@ -156,6 +161,7 @@ export function fieldError(code: string | undefined, details: unknown): EditStat
   if (code === "alt_text_required") return { alt: "Describe the photo in a few words." };
   if (code === "invalid_schedule_time") return { when: FUTURE };
   if (code === "asset_not_usable") return { photo: "That photo can't be used for this post." };
+  if (code === "photo_repeated") return { photo: "Each photo can be in the post once." };
   return null;
 }
 
@@ -167,9 +173,12 @@ export function EditForm({
   onCancel,
   onEscape,
   onChangePhoto,
+  onAddPhoto,
   saving,
   photo,
+  slides,
   photoButton,
+  addButton,
   tz,
   video = false,
 }: {
@@ -179,9 +188,12 @@ export function EditForm({
   onCancel: () => void;
   onEscape: () => void;
   onChangePhoto: () => void;
+  onAddPhoto: () => void;
   saving: boolean;
   photo: string | null | undefined; // the draft photo's URL (a video's poster)
+  slides: (string | null | undefined)[]; // the URLs of the photos after the first
   photoButton: React.Ref<HTMLButtonElement>;
+  addButton: React.RefObject<HTMLButtonElement | null>;
   tz: string;
   video?: boolean; // the draft still holds the post's video
 }) {
@@ -286,6 +298,55 @@ export function EditForm({
             Change photo
           </Button>
         </div>
+        {edit.assetId && !video && platform !== "google_business" && (
+          <>
+            {slides.length > 0 && (
+              <ol className="flex flex-wrap gap-3" aria-label="More photos">
+                {slides.map((src, i) => (
+                  <li key={edit.slideIds[i]} className="flex flex-col items-center gap-1">
+                    <span className="grid size-14 place-items-center overflow-hidden rounded-lg bg-muted text-caption text-muted-foreground">
+                      {src === null && "Deleted"}
+                      {src && (
+                        // eslint-disable-next-line @next/next/no-img-element -- a signed URL or a fixture
+                        <img src={src} alt="" className="size-full object-cover" />
+                      )}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Remove photo ${i + 2}`}
+                      onClick={() => {
+                        onChange({ slideIds: edit.slideIds.filter((_, n) => n !== i) });
+                        // This button goes away with its photo.
+                        requestAnimationFrame(() => addButton.current?.focus());
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {slides.length + 1 < MAX_PHOTOS && (
+              <Button
+                ref={addButton}
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="w-fit"
+                onClick={onAddPhoto}
+              >
+                Add a photo
+              </Button>
+            )}
+            <FieldDescription>
+              {slides.length > 0
+                ? `A carousel of ${slides.length + 1} photos. It can have up to ${MAX_PHOTOS}.`
+                : `Add up to ${MAX_PHOTOS - 1} more to make it a carousel.`}
+            </FieldDescription>
+          </>
+        )}
         {error("photo")}
       </Field>
       {edit.assetId && (

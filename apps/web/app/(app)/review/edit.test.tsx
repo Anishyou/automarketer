@@ -67,6 +67,7 @@ const variant = (extra: Json = {}): Json => {
     language: "en",
     visual_source: "uploaded",
     asset_id: "a1",
+    slide_ids: [],
     ai_generated: false,
     visual_reason: "Your own photo of the dish.",
     review_flags: [],
@@ -758,6 +759,37 @@ describe("FR-G2 edit panel and asset swap", () => {
     expect(bodies(PATCH)[0]!.variants).toEqual([
       { platform: "instagram", asset_id: "a2", alt_text: "A bowl of ramen" },
     ]);
+  });
+
+  test("fr_e2_photos_added_and_removed_make_the_carousel_that_is_saved", async () => {
+    withQueue([post("p1", { version: 3 }, { slide_ids: ["s1"] })]);
+    for (const id of ["s1"])
+      routes[`GET /v1/assets/${id}/url`] = () => json(200, { url: `https://files.test/${id}.jpg` });
+    routes[ASSETS] = () => json(200, { items: [A1, A2], next_cursor: null });
+    savesOk();
+    await mount();
+    await ready();
+    await openEdit();
+    expect(inCard().getByText("A carousel of 2 photos. It can have up to 5.")).toBeInTheDocument();
+    const add = async (name: string) => {
+      fireEvent.click(inCard().getByRole("button", { name: "Add a photo" }));
+      const sheet = await screen.findByRole("dialog", { name: "Choose a photo" }, SLOW);
+      fireEvent.click(await within(sheet).findByRole("button", { name }, SLOW));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), SLOW);
+    };
+    await add("The counter at night, From the website");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(inCard().getByRole("button", { name: "Add a photo" })),
+    );
+    expect(screen.getByRole("group", { name: "Carousel of 3 photos" })).toBeInTheDocument();
+    // The one it already has can't go in twice.
+    await add("The counter at night, From the website");
+    expect(inCard().getByText("Each photo can be in the post once.")).toBeInTheDocument();
+    fireEvent.click(inCard().getByRole("button", { name: "Remove photo 2" }));
+    expect(screen.getByRole("group", { name: "Carousel of 2 photos" })).toBeInTheDocument();
+    save();
+    await waitFor(() => expect(count(PATCH)).toBe(1), SLOW);
+    expect(bodies(PATCH)[0]!.variants).toEqual([{ platform: "instagram", slide_ids: ["a2"] }]);
   });
 
   test("ac17_escape_in_the_sheet_closes_only_the_sheet", async () => {

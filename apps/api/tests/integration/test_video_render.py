@@ -61,7 +61,6 @@ VIDEO_PLANNED = (
 )
 ONE_IMAGE_FEW_PHOTOS = " It is planned as one image, because a video needs at least 3 real photos."
 ONE_IMAGE_NO_REAL = " It is planned as one image, because videos are made only from real photos."
-ONE_IMAGE_CAROUSEL = " It is planned as one image, because carousels come later."
 RENDERED = "Slideshow video of {n} real photos."
 FALLBACK = {
     "too_few_photos": (
@@ -459,16 +458,6 @@ class TestFR_E2:
         v = await variant_of(env, post)
         assert v["visual_source"] == "generated"
         assert v["visual_reason"].endswith(ONE_IMAGE_NO_REAL)
-        assert await jobs_of(env, "video_render") == []
-
-    async def test_fr_e2_2_a_carousel_slot_is_one_image(self, env: Env, vr: VRig) -> None:
-        await ready(env)
-        await photos(env, vr, 3)
-        post = await write(env, vr, fmt="carousel")
-        assert (await post_of(env, post))["status"] == "needs_review"
-        reason = (await variant_of(env, post))["visual_reason"]
-        assert reason.endswith(ONE_IMAGE_CAROUSEL)
-        assert "video" not in reason.lower()
         assert await jobs_of(env, "video_render") == []
 
     async def test_fr_e2_3_a_rejected_video_post_waits_for_a_new_render(

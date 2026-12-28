@@ -35,11 +35,18 @@ class PostSpec:
     ai_generated: bool
     scheduled_for: datetime  # the slot's UTC starts_at
     media: Media | None
+    # A carousel's images after `media`, in order (FR-E2).
+    slides: tuple[Media, ...] = ()
     # The brand's SecretBox-encrypted profile key when the platform is connected (FR-H8).
     aggregator_profile_key: bytes | None = field(default=None, repr=False)
     # True when the caller already chose the route (the key, or None for export) before the
     # write-ahead, so the publisher never derives it again (an in-doubt re-send keeps it).
     route_fixed: bool = False
+
+    @property
+    def all_media(self) -> tuple[Media, ...]:
+        """The cover, then the slides."""
+        return () if self.media is None else (self.media, *self.slides)
 
 
 @dataclass(frozen=True)

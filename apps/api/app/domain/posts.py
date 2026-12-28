@@ -63,6 +63,9 @@ class PostVariant(WorkspaceScoped, Base):
     asset_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("assets.id", ondelete="SET NULL"), index=True
     )
+    # A carousel's photos after `asset_id`, in order (FR-E2): original asset ids. One that was
+    # deleted meanwhile is left out wherever the post is shown or sent.
+    slides: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     ai_generated: Mapped[bool]
     visual_reason: Mapped[str] = mapped_column(Text)
     review_flags: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)  # ReviewFlag dumps

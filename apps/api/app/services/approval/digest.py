@@ -28,7 +28,7 @@ from app.domain.posts import Post, PostVariant
 from app.providers.email.base import Email, EmailError, EmailProvider
 from app.providers.storage.base import MAX_EXPIRES_IN, Storage
 from app.services import brand_profile, publishing, review
-from app.services.approval.links import LIFETIME, brand_name, shown_of, url, video_note
+from app.services.approval.links import LIFETIME, brand_name, shown_of, slide_media, url, video_note
 from app.services.publishing import CLAIM_LIMIT
 from app.services.strategy.calendar import to_utc, zone
 from app.workers.queue import JobContext, JobQueue
@@ -172,6 +172,7 @@ class Card:
     photo_alt: str
     approve_url: str
     skip_url: str
+    more_photos: tuple[tuple[str, str], ...] = ()  # a carousel's other photos: (url, alt)
     video_note: str | None = None  # in place of the image, which an <img> can't show for a video
 
 
@@ -387,18 +388,33 @@ async def _card(
     """A post as the link's row recorded it, with an image URL that works as long as the link."""
     shown, brand_id = link.shown, brand_of[link.post_id]
     photo_url, alt, note = None, "", None
+    more: list[tuple[str, str]] = []
     if shown["asset_id"] is not None:
         asset = await db.scalar(
             select(Asset).where(
                 Asset.id == uuid.UUID(shown["asset_id"]), Asset.deleted_at.is_(None)
             )
         )
-        variant = PostVariant(asset_id=asset.id, platform=shown["platforms"][0]) if asset else None
+        variant = (
+            PostVariant(
+                workspace_id=link.workspace_id,
+                asset_id=asset.id,
+                platform=shown["platforms"][0],
+                slides=shown.get("slides", []),
+            )
+            if asset
+            else None
+        )
         media = await publishing._media(db, variant) if variant is not None else None
         note = video_note(asset, media)
-        if asset is not None and media is not None and note is None:
+        if asset is not None and variant is not None and media is not None and note is None:
             left = int((link.expires_at - now()).total_seconds())
-            photo_url = await storage.signed_url(media.key, max(1, min(MAX_EXPIRES_IN, left)))
+            expires = max(1, min(MAX_EXPIRES_IN, left))
+            photo_url = await storage.signed_url(media.key, expires)
+            more = [
+                (await storage.signed_url(m.key, expires), alt)
+                for m, alt in await slide_media(db, variant)
+            ]
             alt = shown.get("alt_text") or asset.alt_text  # the variant's, as the landing page
     return Card(
         brand=names[brand_id],
@@ -410,6 +426,7 @@ async def _card(
         photo_alt=alt,
         approve_url=url(link, "approve"),
         skip_url=url(link, "skip"),
+        more_photos=tuple(more),
         video_note=note,
     )
 

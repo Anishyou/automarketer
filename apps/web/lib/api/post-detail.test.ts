@@ -285,6 +285,7 @@ describe("FR-F1 video on the post page", () => {
       ) => {
         variants: {
           photo: { src?: string; alt: string } | null;
+          slides?: (string | undefined)[];
           video?: { src?: string; poster?: string };
         }[];
       };
@@ -303,6 +304,7 @@ describe("FR-F1 video on the post page", () => {
         alt_text: "A bowl",
         ai_generated: false,
         asset_id: "v1",
+        slide_ids: [],
         video: false,
         poster_asset_id: null,
         ...variant,
@@ -313,6 +315,12 @@ describe("FR-F1 video on the post page", () => {
   const JPG = "https://files.test/p.jpg";
   const first = (variant: Record<string, unknown>, photos: Record<string, string | null>) =>
     toDetail(postOf(variant), photos, "Nori").variants[0]!;
+
+  test("fr_e2_a_carousel_carries_its_other_photos", () => {
+    const v = first({ asset_id: "a1", slide_ids: ["s1", "s2"] }, { a1: JPG, s1: "/s1.jpg" });
+    expect(v.slides).toEqual(["/s1.jpg", undefined]); // the second is still loading
+    expect(first({}, { v1: JPG }).slides).toBeUndefined();
+  });
 
   test("ac17_a_video_with_a_poster_gets_both_urls_and_no_photo_src", () => {
     const v = first({ video: true, poster_asset_id: "pp1" }, { v1: MP4, pp1: JPG });
