@@ -3,7 +3,7 @@
 import uuid
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -70,7 +70,8 @@ async def change_role(
 
 
 async def remove(db: AsyncSession, membership_id: uuid.UUID, actor_id: uuid.UUID) -> None:
-    """They lose access at once, and so do their API keys here, also if they join again."""
+    """They lose access at once, and so do their API keys here, also if they join again. The invites
+    they sent stop working, so none of them is a way back in."""
     member, email = await _lock(db, membership_id)
     await db.execute(
         sql_update(ApiKey)
@@ -81,6 +82,12 @@ async def remove(db: AsyncSession, membership_id: uuid.UUID, actor_id: uuid.UUID
         )
         .values(revoked_at=func.now())
     )
+    for invite in await db.scalars(
+        delete(Invite)
+        .where(Invite.workspace_id == member.workspace_id, Invite.invited_by == member.user_id)
+        .returning(Invite)
+    ):
+        audit.record(db, member.workspace_id, "invite.cancelled", actor_id, member=invite.email)
     audit.record(db, member.workspace_id, "member.removed", actor_id, member=email)
     await db.delete(member)
     await db.commit()

@@ -24,7 +24,7 @@ export function ApiStrategy({ brandId }: { brandId: string }) {
       save={strategy.save}
       suggestion={strategy.suggestion}
       onSuggest={strategy.suggest}
-      canEdit={member?.role !== "viewer"}
+      canEdit={member !== undefined && member.role !== "viewer"}
     />
   );
 }

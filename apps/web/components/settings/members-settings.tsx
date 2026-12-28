@@ -78,18 +78,18 @@ export function MembersSettings({
     if (!(await onRole(m, role))) return;
     toast({
       title: `${m.name} is now ${aRole(role)}`,
-      action: {
-        label: "Undo",
-        altText: "Undo",
-        onClick: () => void onRole(m, m.role),
-      },
+      // Someone who lowered their own role can't raise it again.
+      action:
+        m.id === meId
+          ? undefined
+          : { label: "Undo", altText: "Undo", onClick: () => void onRole(m, m.role) },
     });
   };
 
   const sendInvite = async () => {
     const e = email.trim().toLowerCase();
     if (!isEmail(e)) return setEmailError("Enter an email address, like ken@example.com.");
-    if (members.some((m) => m.email === e && !m.expired))
+    if (members.some((m) => m.email === e && !m.invited))
       return setEmailError(`${e} is already in this workspace.`);
     setSending(true);
     const error = await onInvite(e, inviteRole);

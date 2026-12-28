@@ -150,7 +150,7 @@ function Accounts({ brandId }: { brandId: string }) {
           rows: toRows(list.data),
         },
       ]}
-      canConnect={member?.role !== "viewer"}
+      canConnect={member !== undefined && member.role !== "viewer"}
       pending={pending}
       onConnect={(_, platform) => void connect(platform)}
       notice={

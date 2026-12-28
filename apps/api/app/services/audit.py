@@ -17,15 +17,18 @@ def record(
     workspace_id: uuid.UUID,
     action: AuditAction,
     actor_id: uuid.UUID | None,
+    *,
+    by_caller: bool = True,
     **details: str,
 ) -> None:
-    """Adds the event without a commit, so it is stored exactly when the action is."""
+    """Adds the event without a commit, so it is stored exactly when the action is.
+    `by_caller=False`: the request only found out about it, so its API key is not named."""
     db.add(
         AuditEvent(
             workspace_id=workspace_id,
             action=action,
             actor_id=actor_id,
-            api_key_id=db.info.get(API_KEY),
+            api_key_id=db.info.get(API_KEY) if by_caller else None,
             details=details,
         )
     )

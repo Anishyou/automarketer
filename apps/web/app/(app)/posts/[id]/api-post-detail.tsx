@@ -139,7 +139,7 @@ export function ApiPostDetail({ postId }: { postId: string }) {
     <Loaded
       post={post.data}
       attempts={attempts}
-      canPublish={member?.role !== "viewer"}
+      canPublish={member !== undefined && member.role !== "viewer"}
       refetch={() => void Promise.all([post.refetch(), attempts.refetch()])}
       refetchPost={post.refetch}
       startPolling={() => setPollUntil(Date.now() + POLL_FOR_MS)}

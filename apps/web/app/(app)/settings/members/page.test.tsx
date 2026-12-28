@@ -127,6 +127,14 @@ const invite = async (email: string) => {
 };
 
 describe("FR-A5 members settings", () => {
+  test("fr_a5_an_open_invite_can_be_sent_again", async () => {
+    invites = [invited("i1", "lee@example.com")];
+    mount();
+    await invite("lee@example.com");
+    await screen.findByText("Invite sent");
+    expect(sent).toEqual([[INVITE, { email: "lee@example.com", role: "editor" }]]);
+  });
+
   test("fr_a5_lists_members_and_open_invites", async () => {
     invites = [invited("i1", "lee@example.com"), invited("i2", "sam@example.com", "2020-01-01")];
     expect(metadata.title).toBe("Members · AutoMarketer");

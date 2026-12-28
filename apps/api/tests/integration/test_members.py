@@ -323,6 +323,19 @@ class TestFR_A3:
         await team.db.flush()  # back in: the old key stays revoked
         assert (await team.client.get(team.url, headers=key)).status_code == 401
 
+    async def test_fr_a3_a_removed_members_open_invites_stop_working(self, team: Team) -> None:
+        admin = as_(await team.sign_in("admin"))
+        me = (await team.client.get("/v1/me", headers=admin)).json()
+        kept = await team.token("ann@example.com")
+        owner, team.headers = team.headers, admin
+        token = await team.token()
+        team.headers = owner
+        member = await team.member(me["email"])
+        await team.client.delete(f"/v1/memberships/{member['id']}", headers=owner)
+        assert (await team.client.get(f"/v1/invite-links/{token}")).status_code == 404
+        assert (await team.client.get(f"/v1/invite-links/{kept}")).status_code == 200
+        assert (await team.actions())[:2] == ["member.removed", "invite.cancelled"]
+
     async def test_fr_a3_the_owner_cannot_be_changed_or_removed(self, team: Team) -> None:
         owner = next(m for m in (await team.members())["items"] if m["role"] == "owner")
         url = f"/v1/memberships/{owner['id']}"
@@ -450,3 +463,24 @@ class TestFR_A6:
             await s.commit()
         counts, _ = await retention.purge(scratch_engine, None)  # type: ignore[arg-type]
         assert counts["audit_events"] == 1
+
+
+async def test_fr_a5_sending_an_invite_does_not_block_the_workspaces_other_writes(
+    committed: Committed,
+) -> None:
+    class Slow(FakeEmailProvider):
+        async def send(self, email: Any) -> None:
+            async with AsyncSession(committed.engine) as other:
+                await other.execute(text("SET LOCAL lock_timeout = '1s'"))
+                audit.record(other, committed.workspace_id, "login", None)
+                await other.commit()
+            await super().send(email)
+
+    async with AsyncSession(committed.engine, expire_on_commit=False) as db:
+        inviter = User(email=f"{uuid.uuid4().hex}@committed.test")
+        db.add(inviter)
+        await db.commit()
+        invite = await invites.create(
+            db, Slow(), committed.workspace_id, inviter.id, LEE, Role.editor
+        )
+    assert invite.email == LEE

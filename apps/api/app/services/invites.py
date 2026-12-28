@@ -35,9 +35,10 @@ async def create(
 ) -> Invite:
     """Emails the link before the commit, so a failed send leaves nothing behind. Inviting an
     address again replaces its invite: the earlier link stops working."""
-    # Two invites for one address come one after the other.
+    # Two invites for one address come one after the other. FOR NO KEY UPDATE, because the lock is
+    # held while the email is sent: FOR UPDATE would block every insert of a row of the workspace.
     workspace = await db.scalar(
-        select(Workspace).where(Workspace.id == workspace_id).with_for_update()
+        select(Workspace).where(Workspace.id == workspace_id).with_for_update(key_share=True)
     )
     inviter = await db.get(User, user_id)
     assert workspace is not None and inviter is not None  # authorize() found both
