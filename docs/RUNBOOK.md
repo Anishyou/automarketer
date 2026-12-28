@@ -140,9 +140,15 @@ affected post (a fallen-back post is in `needs_review`, so `/retry` answers `not
 rewrite is planned as a video again. Deleting a photo also deletes the rendered videos made from
 it, so their posts are blocked until they are rejected and rewritten.
 
-A post stuck in `generating` (its `video_render` job was cancelled while still queued, or ended
-`dead` after a worker crash on its last attempt) is recovered with
-`POST /v1/posts/{post_id}/retry`, which queues a new `video_render` job for its current version.
+A post left in `generating` (its `video_render` job was cancelled while still queued, or ended
+`dead` after a worker crash on its last attempt) goes to `needs_review` on its one photo at the
+worker's next tick, logged as `video_render_fallback`. Before that tick,
+`POST /v1/posts/{post_id}/retry` queues a new `video_render` job for its current version instead.
+
+A rejected post whose rewrite died (a provider error, the posts cap, a crash) is queued again by the
+tick, 10 minutes later and at most once per UTC day, while its slot is more than 10 minutes ahead; a rewrite
+someone cancelled is not. Try again on the post page (`POST /v1/posts/{post_id}/retry`) queues it at
+once, unless one is already waiting.
 
 Publishing rate (FR-H4): each connected account has a token bucket, per brand and platform: 5 at
 once, then one every 72 minutes (at most 25 sends in any 24 hours, in the `rate_limits` table as
@@ -166,7 +172,8 @@ The off switch is `Workspace.auto_write`, on by default for every workspace:
 - set it with the calendar's "Write posts automatically" or `PATCH /v1/workspaces/{workspace_id}`
   `{"auto_write": false}` (owner or admin);
 - off stops the tick's writing and the provider spend it causes, and cancels the workspace's
-  queued automatic jobs (those with a `post_generation:` key); running jobs finish;
+  queued automatic jobs (those with a `post_generation:` key); running jobs finish. Rewrites of
+  rejected posts still run, and the tick still queues a failed one again;
 - "Write posts" still works when the switch is off, and still spends;
 - under `PROVIDERS=real`, switch it off before a brand's calendar is planned if no drafts should
   be written: with `PATCH /v1/workspaces/{workspace_id}` `{"auto_write": false}`, or from the

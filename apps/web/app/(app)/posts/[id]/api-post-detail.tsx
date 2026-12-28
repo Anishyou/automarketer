@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { api, ApiError } from "@/lib/api/client";
+import { FINISHED, useJob } from "@/lib/api/jobs";
 import {
   allRemoved,
   getAttempts,
@@ -31,6 +32,7 @@ import {
   getPost,
   hasLiveVariant,
   publishNow,
+  retryPost,
   toDetail,
   toPublish,
   toResults,
@@ -147,6 +149,7 @@ export function ApiPostDetail({ postId }: { postId: string }) {
       attempts={attempts}
       canPublish={me.data?.memberships[0]?.role !== "viewer"}
       refetch={() => void Promise.all([post.refetch(), attempts.refetch()])}
+      refetchPost={post.refetch}
       startPolling={() => setPollUntil(Date.now() + POLL_FOR_MS)}
       refocus={refocus}
       setRefocus={setRefocus}
@@ -159,6 +162,7 @@ function Loaded({
   attempts,
   canPublish,
   refetch,
+  refetchPost,
   startPolling,
   refocus,
   setRefocus,
@@ -167,6 +171,7 @@ function Loaded({
   attempts: Attempts;
   canPublish: boolean;
   refetch: () => void;
+  refetchPost: () => Promise<unknown>;
   startPolling: () => void;
   refocus: boolean;
   setRefocus: (v: boolean) => void;
@@ -281,6 +286,42 @@ function Loaded({
           }
         : { title: "Couldn't retry", description: "Check your connection and try again." }),
     });
+  };
+
+  // The job a rejected or generating post waits for (FR-G3, FR-F8). Once it has ended or is gone,
+  // the post is read again: only a post that still waits for that job was left without a result.
+  const waits = post.status === "rejected" || post.status === "generating";
+  const jobId = waits ? post.pending_job_id : null;
+  const job = useJob(jobId);
+  const ended =
+    FINISHED.includes(job.data?.status ?? "") ||
+    (job.error instanceof ApiError && job.error.status === 404);
+  const [checked, setChecked] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (jobId && ended && checked !== jobId) void refetchPost().then(() => setChecked(jobId));
+  }, [jobId, ended, checked, refetchPost]);
+  const stopped = waits && (jobId === null || (ended && checked === jobId));
+  const waiting = jobId !== null && job.data !== undefined && !ended;
+  const tryAgain = async () => {
+    const r = await retryPost(post.id);
+    if (r.ok) {
+      const key = ["post", post.id];
+      // A read of the old row never lands over the new job.
+      await queryClient.cancelQueries({ queryKey: key, exact: true });
+      queryClient.setQueryData<PostOut>(key, r.value.post);
+      return true;
+    }
+    if (r.status === 409) {
+      await refetchPost();
+      toast({ title: "This post changed", description: "We've loaded its latest state." });
+      return true;
+    }
+    toast({
+      variant: "error",
+      title: "Couldn't retry",
+      description: r.message ?? "Check your connection and try again.",
+    });
+    return false;
   };
 
   // Remove (FR-H6): confirmed in a dialog, one platform at a time.
@@ -405,6 +446,7 @@ function Loaded({
           setConfirmOpen(true);
         }}
         removing={removing}
+        rewrite={stopped || waiting ? { waiting, onRetry: tryAgain } : undefined}
       />
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent

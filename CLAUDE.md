@@ -185,6 +185,8 @@ make build       # docker build api + next build
   (`GET …/calendar`), and `GET /v1/posts/{post_id}/metrics` (034) and `…/clicks` (033) only once a variant is live;
   Retry calls publish-now and polls every 2 s for up to 2 minutes; Remove (FR-H6, `onRemove`) confirms in an
   AlertDialog, calls `unpublish` and writes the answer into the cached attempts before refetching them;
+  a `rejected` or `generating` post follows its `pending_job_id` with `useJob` and offers Try again (`retryPost`) once
+  that job ended and the post still waits for it (`rewrite` prop);
   `apps/web/lib/api/post-detail.ts` — the reads, `toDetail`/`toPublish`/`toResults` (attempt-keyed live and export
   links, http(s) only; `removable`/`removed`, `allRemoved`), `publishNow` and `unpublish`
 - `apps/web/app/(app)/settings/social-accounts/` — social accounts for `?brand={id}` (`SocialAccountsSettings` in
@@ -382,7 +384,13 @@ make build       # docker build api + next build
   (block flags or a gone visual → 409 `post_blocked`), `/reject` (queues `post_regeneration`), `PATCH /v1/posts/{post_id}`
   (edited variants get the `recheck_pending` block flag and a `review_check` job), `/undo` (10 minutes), `/retry`
   (also re-checks a variant holding `moderation_failed` or `platform_validation`: reset to `recheck_pending`, a new
-  `review_check`). `/retry` on a `generating` post re-queues its `video_render` job. Jobs
+  `review_check`). `/retry` on a `generating` post re-queues its `video_render` job; a waiting job
+  it finds starts now. The tick's
+  sixth step `review.recover` (`"recovered"`, at most `RECOVER_LIMIT` (100) posts) takes posts whose pending job
+  finished without delivering or is gone: a `rejected` one gets `post_regeneration` again after
+  `RECOVER_DELAY` (10 minutes; its slot must be further ahead), dedupe key `post_regeneration:{post_id}:{YYYY-MM-DD}` (once per UTC day), unless
+  someone cancelled the job; a `generating` one goes to `needs_review` on its interim photo
+  (`video_render.recover`, `render_failed` or `cancelled`), never a new render. Jobs
   `app/workers/handlers/review_check.py` and `post_regeneration.py` (payload
   `{post_id, version}`; another version skips); both run the gate and `Publisher.validate` through
   `post_generation.check_variant`, and regeneration reuses `post_generation.draft`. The three handlers
@@ -421,8 +429,8 @@ make build       # docker build api + next build
   write-ahead attempts, guarded writes; an in-doubt attempt is only ever re-sent with its own key; a post that is or
   may be live (`possibly_live`) never returns to `scheduled`, it stays `publishing` under a new job from `requeue`);
   `app/workers/scheduler.py` `tick` (schedule approved, publishes_ahead posts at the slot or after `UNDO_WINDOW`;
-  reconcile stopped runs; claim due posts with SKIP LOCKED; then the digests and the post jobs: five steps), run by the
-  worker every 30 s (`Worker(tick=…)`); storage
+  reconcile stopped runs; claim due posts with SKIP LOCKED; then the digests, the post jobs and
+  `review.recover`: six steps), run by the worker every 30 s (`Worker(tick=…)`); storage
   errors in `ExportPublisher` are retryable `PublishError`s; the `publish` job in
   `app/workers/handlers/publish.py`; `PublishAttempt` (`publish_attempts`, key `"{post_variant_id}:{attempt_no}"`)
   in `app/domain/publishing.py`; `GET /v1/posts/{post_id}/attempts` in `app/api/publishing.py`;

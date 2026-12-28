@@ -121,6 +121,7 @@ export function PostDetail({
   noLink = noLinkSentence,
   onRemove,
   removing = null,
+  rewrite,
 }: {
   basePath: string;
   brand: HeaderBrand & { timezone: string };
@@ -136,6 +137,8 @@ export function PostDetail({
   noLink?: (platforms: Platform[]) => string;
   onRemove?: (platform: Platform) => void; // left out: no Remove buttons
   removing?: Platform | null; // its Remove request is running
+  // A rejected or generating post: its job is on the way, or ended without a new version.
+  rewrite?: { waiting: boolean; onRetry: () => Promise<boolean> };
 }) {
   const when = (at: string, f = "EEE d MMM, HH:mm") => formatInTimeZone(at, brand.timezone, f);
   const failure = publish?.failure ?? null;
@@ -192,6 +195,14 @@ export function PostDetail({
     </DisabledReason>
   );
 
+  const video = post.status === "generating";
+  const stopped = {
+    title: video ? "Couldn't make the video" : "Couldn't write a new version",
+    description: `It stopped before it was ready. ${
+      canPublish ? "Try again." : "Ask an owner, admin or editor to try again."
+    }`,
+  };
+
   return (
     <div data-toasts="top" className="flex flex-col gap-8">
       <BrandHeader basePath={basePath} brand={brand} current="calendar" />
@@ -235,6 +246,22 @@ export function PostDetail({
           }
         />
       )}
+
+      {rewrite &&
+        (rewrite.waiting ? (
+          <Banner
+            title={video ? "The video is being made" : "A new version is being written"}
+            description="This page updates when it's ready."
+          />
+        ) : canPublish ? (
+          <TryAgainBanner
+            {...stopped}
+            onRetry={rewrite.onRetry}
+            onRecovered={() => focusHeading()}
+          />
+        ) : (
+          <Banner variant="danger" {...stopped} />
+        ))}
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:items-start">
         <section aria-labelledby="variants" className="flex flex-col gap-3">
