@@ -1347,7 +1347,7 @@ class TestFR_G3:
         copy = canned_copy()
         assert v["id"] == before["id"]
         assert v["text"] == f"{copy['hook']}\n\n{copy['body']}\n\n{copy['cta']}"
-        assert v["alt_text"] == copy["alt_text"]
+        assert v["alt_text"] == OLD_ALT  # the photo's own (FR-C3)
         assert v["first_comment"] == copy["first_comment"]
         assert v["hashtags"][:2] == ["norikitchen", "handrolls"]
         assert "warn:stale_flag" not in flag_keys(v)
