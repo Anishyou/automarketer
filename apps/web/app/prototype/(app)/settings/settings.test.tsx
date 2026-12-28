@@ -306,13 +306,14 @@ describe("FR-G6 notifications", () => {
 });
 
 describe("FR-L5 export and delete", () => {
-  test("danger_export_toasts", () => {
+  test("danger_export_toasts", async () => {
     mount("danger", DangerPage as Comp<object>);
     fireEvent.click(main().getByRole("button", { name: "Export data" }));
-    expect(screen.getByText("Export started")).toBeInTheDocument();
+    expect(await screen.findByText("Export started")).toBeInTheDocument();
+    expect(main().getByText(/We're preparing your file/)).toBeInTheDocument();
   });
 
-  test("danger_delete_requires_typing_the_workspace_name", () => {
+  test("danger_delete_requires_typing_the_workspace_name", async () => {
     mount("danger", DangerPage as Comp<object>);
     fireEvent.click(main().getByRole("button", { name: "Delete workspace" }));
     const confirm = alert().getByRole("button", { name: "Delete workspace" });
@@ -323,9 +324,12 @@ describe("FR-L5 export and delete", () => {
     fireEvent.change(input, { target: { value: "Sato Hospitality" } });
     expect(confirm).toBeEnabled();
     fireEvent.click(confirm);
-    expect(main().getByText("Sato Hospitality will be deleted on 29 Oct 2026")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Sato Hospitality will be deleted on 29 Oct 2026"),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     fireEvent.click(main().getByRole("button", { name: "Cancel deletion" }));
-    expect(main().getByRole("button", { name: "Delete workspace" })).toBeInTheDocument();
+    expect(await main().findByRole("button", { name: "Delete workspace" })).toBeInTheDocument();
   });
 });
 

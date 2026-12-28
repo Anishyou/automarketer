@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.errors import AppError
-from app.domain.accounts import Membership, Role, Workspace
+from app.core.permissions import MATRIX, Permission
+from app.domain.accounts import Membership, Workspace
 from app.domain.jobs import Job, JobStatus
 from app.services import post_generation
 
@@ -34,7 +35,7 @@ async def membership(
 def open_to() -> ColumnElement[bool]:
     """Whether the membership counts now, for a query over Membership and its Workspace."""
     return Workspace.delete_after.is_(None) | (
-        (Workspace.delete_after > func.now()) & (Membership.role == Role.owner)
+        (Workspace.delete_after > func.now()) & (Membership.role.in_(MATRIX[Permission.own]))
     )
 
 

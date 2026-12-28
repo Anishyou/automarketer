@@ -158,6 +158,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Export */
+        get: operations["get_export_v1_workspaces__workspace_id__export_get"];
+        put?: never;
+        /** Create Export */
+        post: operations["create_export_v1_workspaces__workspace_id__export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Plan Deletion */
+        post: operations["plan_deletion_v1_workspaces__workspace_id__deletion_post"];
+        /** Cancel Deletion */
+        delete: operations["cancel_deletion_v1_workspaces__workspace_id__deletion_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/members": {
         parameters: {
             query?: never;
@@ -1584,7 +1620,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "login" | "api_key.created" | "api_key.revoked" | "member.invited" | "invite.role_changed" | "invite.cancelled" | "invite.declined" | "member.joined" | "member.role_changed" | "member.removed" | "social_account.connected" | "social_account.disconnected" | "post.publish_requested" | "post.published" | "post.unpublished" | "webhook.created" | "webhook.removed";
+            action: "login" | "api_key.created" | "api_key.revoked" | "member.invited" | "invite.role_changed" | "invite.cancelled" | "invite.declined" | "member.joined" | "member.role_changed" | "member.removed" | "social_account.connected" | "social_account.disconnected" | "post.publish_requested" | "post.published" | "post.unpublished" | "webhook.created" | "webhook.removed" | "workspace.export_requested" | "workspace.deletion_planned" | "workspace.deletion_cancelled";
             /** Actor */
             actor: string | null;
             /** Api Key */
@@ -1910,6 +1946,19 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** DeletionIn */
+        DeletionIn: {
+            /** Name */
+            name: string;
+        };
+        /** DeletionOut */
+        DeletionOut: {
+            /**
+             * Delete After
+             * Format: date-time
+             */
+            delete_after: string;
+        };
         /** DerivedOut */
         DerivedOut: {
             /**
@@ -1934,6 +1983,27 @@ export interface components {
             url: string;
             /** Snippet */
             snippet: string;
+        };
+        /** ExportFile */
+        ExportFile: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "preparing" | "ready" | "failed";
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Expires At */
+            expires_at: string | null;
+            /** Url */
+            url: string | null;
+        };
+        /** ExportOut */
+        ExportOut: {
+            export: components["schemas"]["ExportFile"] | null;
         };
         /** Focal */
         Focal: {
@@ -2120,6 +2190,8 @@ export interface components {
             /** Workspace Name */
             workspace_name: string;
             role: components["schemas"]["Role"];
+            /** Delete After */
+            delete_after: string | null;
         };
         /** Mix */
         Mix: {
@@ -3463,6 +3535,132 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UsageOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_export_v1_workspaces__workspace_id__export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_export_v1_workspaces__workspace_id__export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_deletion_v1_workspaces__workspace_id__deletion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeletionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_deletion_v1_workspaces__workspace_id__deletion_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

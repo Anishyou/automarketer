@@ -275,6 +275,15 @@ make build       # docker build api + next build
   router `apps/api/app/api/members.py` (`GET /v1/workspaces/{workspace_id}/members`, `POST …/invites`, `PATCH`/`DELETE
   /v1/memberships/{membership_id}` and `/v1/invites/{invite_id}`, and the public `/v1/invite-links/{token}`,
   `…/accept`, `…/decline`; no API keys)
+- Workspace export and deletion (FR-L5, NFR-C4): `Workspace.delete_after` (NULL = not planned) and
+  `not_deleting(workspace_id_col)` in `app/domain/accounts.py`: every query that starts work for a workspace (the queue's
+  claim, each tick step, a public link) must filter on it. While a deletion is planned only the owner has a membership;
+  their reads work and their writes answer 409 `workspace_deleting` unless the route passes `authorize(…,
+  while_deleting=True)`. `app/services/workspace_deletion.py` (`plan`, `cancel`, `run_due` in the worker's tick after
+  `GRACE`), `app/services/workspace_export.py` (the `workspace_export` job; a new workspace table goes in `EXPORTED` or
+  `LEFT_OUT`, a column that proves something in `HIDDEN`; tests fail otherwise), router `app/api/workspace_data.py`
+  (owner only, no API keys); web `apps/web/app/(app)/settings/data/` with `components/settings/data-settings.tsx`
+  (`DataSettings`, and `DeletionBanner`, which the app layout shows on every page) and `lib/api/workspace-data.ts`
 - Audit log (FR-A6): `AuditEvent`/`AuditAction` in `app/domain/audit.py` (`audit_events`, kept 1 year by retention),
   `audit.record(db, workspace_id, action, actor_id, **details)` in `app/services/audit.py`, called in the action's own
   transaction (it never commits; `actor_id` None for the system; the API key comes from `db.info`, set by `deps.caller`);

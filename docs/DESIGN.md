@@ -1369,8 +1369,8 @@ zone and banned words", Social accounts /
 "The accounts we post to", linked for the shell's current brand (the switcher's, which keeps the
 brand last opened) or without `?brand=` when there is none, Members / "Who can see this
 workspace, and what they can do", API keys / "Keys for your own tools", Usage / "What you've used,
-and the monthly budget", and Notifications / "The review digest and who gets it"; while the brands load, one Skeleton row
-in an `aria-busy` block. The other sections come with V1-23.
+and the monthly budget", Notifications / "The review digest and who gets it", and Export and
+delete / "Take your data, or delete the workspace"; while the brands load, one Skeleton row in an `aria-busy` block. The other sections come with V1-23.
 
 Real app (`/settings/social-accounts?brand={id}`): one brand from `?brand=` with its name and mark,
 reached from the `/settings` index (the phone's "‹ Settings" back link comes with V1-23) and no
@@ -1402,6 +1402,14 @@ change goes back with the toast "Couldn't save the change". An owner or admin al
 section: adding one ends on "Copy your signing secret", shown this once; Send test says what the address answered;
 Remove asks "Remove this webhook?" and can't be undone; "Failing" marks an address whose last answer was an error or
 none, "Switched off" one that failed 50 times in a row, with how to switch it on again.
+
+Real app (`/settings/data`): the prototype's Export and delete screen (`DataSettings`) for the workspace of the
+shell's current brand. Under "Export your data" one line follows the latest export: "We're preparing your file. You
+can leave this page; we'll email you when it's ready.", "Download your data" with "Ready until `{time}`", or "We
+couldn't prepare your file. Try again." Anyone but the owner reads "Only the owner of `{workspace}` can export or
+delete it." The `DeletionBanner` "`{workspace}` will be deleted on `{day}`" with Cancel deletion is the shell's, on every
+page. Failures are toasts: "Couldn't start the export", "Couldn't delete the workspace" (the dialog stays open) and
+"Couldn't cancel the deletion".
 
 Real app (`/settings/api-keys`): the prototype's screen for the workspace of the shell's current brand
 (else the first), times in the browser's zone and the creator's email instead of a name. Someone in

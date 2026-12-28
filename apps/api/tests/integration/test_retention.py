@@ -17,7 +17,9 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from structlog.testing import capture_logs
 
+from app.core.security import secret_box
 from app.core.settings import Settings
+from app.providers.aggregator import build_aggregator
 from tests.helpers import accounts
 
 COUNT_KEYS = {"crawl_pages", "jobs", "assets", "rate_limits", "audit_events"}
@@ -578,10 +580,15 @@ class TestNFR_S8_Progress:
         assert await marker(scratch_engine) == 1
 
 
-def publishers_for(storage: Any) -> Any:
-    return importlib.import_module("app.providers.publishers").build_publishers(
-        Settings(_env_file=None), storage
-    )
+def tick_kwargs(storage: Any) -> dict[str, Any]:
+    settings = Settings(_env_file=None)
+    publishers = importlib.import_module("app.providers.publishers")
+    return {
+        "publishers": publishers.build_publishers(settings, storage),
+        "storage": storage,
+        "aggregator": build_aggregator(settings),
+        "box": secret_box(settings),
+    }
 
 
 class TestNFR_S8_Tick:
@@ -591,9 +598,7 @@ class TestNFR_S8_Tick:
         w = await world(scratch_engine, tmp_path)
         await jobs(w, "succeeded", 31, 3)
         worker = importlib.import_module("app.worker")
-        out = await worker.tick(
-            scratch_engine, publishers=publishers_for(w.storage), storage=w.storage
-        )
+        out = await worker.tick(scratch_engine, **tick_kwargs(w.storage))
         # A superset: later jobs add steps to scheduler.tick (031 adds "digests").
         assert set(out) >= {"scheduled", "reconciled", "claimed"} | DAILY_KEYS
         assert out["purged_jobs"] == 3
@@ -609,9 +614,7 @@ class TestNFR_S8_Tick:
         monkeypatch.setattr(retention(), "run_daily", boom)
         worker = importlib.import_module("app.worker")
         with capture_logs() as logs:
-            out = await worker.tick(
-                scratch_engine, publishers=publishers_for(w.storage), storage=w.storage
-            )
+            out = await worker.tick(scratch_engine, **tick_kwargs(w.storage))
         assert set(out) >= {"scheduled", "reconciled", "claimed"}
         assert DAILY_KEYS.isdisjoint(out)
         (failed,) = [e for e in logs if e["event"] == "retention_failed"]
@@ -637,7 +640,5 @@ class TestNFR_S8_Tick:
         monkeypatch.setattr(retention(), "run_daily", retention_boom)
         worker = importlib.import_module("app.worker")
         with pytest.raises(ValueError, match="scheduler"):
-            await worker.tick(
-                scratch_engine, publishers=publishers_for(w.storage), storage=w.storage
-            )
+            await worker.tick(scratch_engine, **tick_kwargs(w.storage))
         assert calls == [1]

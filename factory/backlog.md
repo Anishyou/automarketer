@@ -55,7 +55,7 @@ Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.
 - [x] Quotas and monthly budgets with usage endpoints and UI bars, and cost per post on the post page and overview — docs/PRODUCT.md FR-L3 FR-L6
 - [x] Workspace settings: default providers, banned words, approval mode, timezone, notification emails, webhook URL and secret — docs/PRODUCT.md FR-L4
 - [x] Webhooks (post.needs_review, post.published, post.failed) with HMAC signatures and retries — docs/PRODUCT.md FR-G6
-- [ ] Workspace export (JSON + media manifest) and deletion with 7-day grace — docs/PRODUCT.md FR-L5 NFR-C4
+- [x] Workspace export (JSON + media manifest) and deletion with 7-day grace — docs/PRODUCT.md FR-L5 NFR-C4
 - [ ] Instagram voice import: last 50 posts into a VoiceProfile merged into the BrandProfile with evidence, re-runnable, exclusions — docs/PRODUCT.md FR-N3
 - [ ] Voice calibration step in onboarding: three tones, pick and edit, stored as few-shot examples — docs/PRODUCT.md FR-N4
 - [ ] Vision alt text for assets and asset improve (image edit with optional mask) through ImageProvider.edit() — docs/PRODUCT.md FR-C3 FR-C4
