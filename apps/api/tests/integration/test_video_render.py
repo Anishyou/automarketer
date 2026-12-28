@@ -1300,6 +1300,54 @@ class TestFR_F8:
         assert uuid.UUID(again.json()["job_id"]) == new  # now it waits for the new one
         assert len(await jobs_of(env, "video_render")) == 2
 
+    @pytest.mark.parametrize("end", ["dead", "purged", "cancelled"])
+    async def test_fr_f8_the_tick_finishes_a_lost_render_on_its_photo(
+        self, end: str, env: Env, vr: VRig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await ready(env)
+        await photos(env, vr, 3)
+        post = await write(env, vr)
+        interim = (await variant_of(env, post))["asset_id"]
+        # The first attempt stores its video and fails after that; then the job is lost.
+        check_raises_on_video(monkeypatch)
+        job = await render(env, vr)
+        assert len(await videos(env)) == 1
+        if end == "purged":
+            await sql(env.c.engine, "DELETE FROM jobs WHERE id = :i", i=job["id"])
+        else:
+            error = json.dumps({"code": "lease_expired", "message": "m"})
+            await sql(
+                env.c.engine,
+                "UPDATE jobs SET status = :s, error = CAST(:e AS jsonb) WHERE id = :i",
+                s=end,
+                e=error,
+                i=job["id"],
+            )
+        with capture_logs() as logs:
+            await mod("app.services.review").recover(env.c.engine)
+        code = "cancelled" if end == "cancelled" else "render_failed"
+        (entry,) = [e for e in logs if e["event"] == "video_render_fallback"]
+        assert (entry["post_id"], entry["code"]) == (str(post), code)
+        assert entry["error_code"] == (None if end == "purged" else "lease_expired")
+        p = await post_of(env, post)
+        assert (p["status"], p["version"], p["pending_job_id"]) == ("needs_review", 1, None)
+        v = await variant_of(env, post)
+        assert (v["asset_id"], v["visual_reason"]) == (interim, FALLBACK[code])
+        assert await videos(env) == []
+        assert len(vr.video.specs) == 1  # never rendered again
+
+    @pytest.mark.parametrize("live", ["queued", "running"])
+    async def test_fr_f8_the_tick_leaves_a_render_that_is_still_coming(
+        self, live: str, env: Env, vr: VRig
+    ) -> None:
+        await ready(env)
+        await photos(env, vr, 3)
+        post = await write(env, vr)
+        await sql(env.c.engine, "UPDATE jobs SET status = :s WHERE type = 'video_render'", s=live)
+        before = await state(env, post)
+        await mod("app.services.review").recover(env.c.engine)
+        assert await state(env, post) == before
+
     @pytest.mark.parametrize("live", ["queued", "running"])
     async def test_fr_f8_20_retry_returns_a_render_that_is_still_coming(
         self, live: str, env: Env, vr: VRig

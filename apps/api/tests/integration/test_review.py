@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import Committed
@@ -1429,6 +1430,135 @@ class TestFR_G3:
         assert job_of(await retry(env, post)) == new
         (row,) = await run_jobs(env, rig, new)
         assert row["result"] == {"outcome": "regenerated", "post_id": str(post)}
+
+
+async def rejected(env: Env, rig: Rig, end: str = "dead") -> tuple[uuid.UUID, uuid.UUID]:
+    """A rejected post whose rewrite job has the status `end` ("purged": the row is gone)."""
+    await ready(env)
+    post = await with_photo(env, rig)
+    lost = job_of_post(await reject(env, post))
+    if end == "purged":
+        await sql(env.c.engine, "DELETE FROM jobs WHERE id = :i", i=lost)
+    else:
+        await sql(env.c.engine, "UPDATE jobs SET status = :s WHERE id = :i", s=end, i=lost)
+    return post, lost
+
+
+async def rewrites(env: Env, post_id: uuid.UUID) -> list[dict[str, Any]]:
+    return await rows(
+        env.c.engine,
+        "SELECT * FROM jobs WHERE type = 'post_regeneration' AND payload->>'post_id' = :p"
+        " ORDER BY id",
+        p=str(post_id),
+    )
+
+
+class TestFR_G3_Recover:
+    """Job 060: the tick's sixth step queues a rewrite that did not deliver again."""
+
+    async def test_fr_g3_a_dead_rewrite_is_queued_again_once_a_day_and_delivers(
+        self, env: Env, rig: Rig
+    ) -> None:
+        post, lost = await rejected(env, rig)
+        scheduler = importlib.import_module("app.workers.scheduler")
+        assert (await scheduler.tick(env.c.engine, publishers={}))["recovered"] == 1
+        new = await pending(env, post)
+        assert new != lost
+        job = await job_row(env.c.engine, new)
+        assert (job["type"], job["status"], job["max_attempts"]) == (
+            "post_regeneration",
+            "queued",
+            1,
+        )
+        assert job["payload"] == {"post_id": str(post), "version": 2}
+        day = await scalar(env.c.engine, "SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD')")
+        assert job["dedupe_key"] == f"post_regeneration:{post}:{day}"
+        assert job["run_after"] - job["created_at"] == timedelta(minutes=10)
+        assert job_of(await retry(env, post)) == new  # Try again waits for the tick's job
+
+        await sql(env.c.engine, "UPDATE jobs SET status = 'dead' WHERE id = :i", i=new)
+        await review().recover(env.c.engine)
+        assert await pending(env, post) == new  # once per UTC day
+        await sql(
+            env.c.engine,
+            "UPDATE jobs SET dedupe_key = :k WHERE id = :i",
+            k=f"post_regeneration:{post}:2020-01-01",
+            i=new,
+        )
+        await review().recover(env.c.engine)
+        next_day = await pending(env, post)
+        assert next_day != new
+        await sql(env.c.engine, "UPDATE jobs SET run_after = now() WHERE id = :i", i=next_day)
+        (row,) = await run_jobs(env, rig, next_day)
+        assert row["result"] == {"outcome": "regenerated", "post_id": str(post)}
+        assert (await post_row(env, post))["status"] == "needs_review"
+
+    @pytest.mark.parametrize("end", ["succeeded", "purged"])
+    async def test_fr_g3_a_rewrite_that_skipped_or_is_gone_is_queued_again(
+        self, end: str, env: Env, rig: Rig
+    ) -> None:
+        post, lost = await rejected(env, rig, end)
+        await review().recover(env.c.engine)
+        assert await pending(env, post) != lost
+
+    @pytest.mark.parametrize("end", ["queued", "running", "cancelled"])
+    async def test_fr_g3_a_waiting_or_cancelled_rewrite_is_left_alone(
+        self, end: str, env: Env, rig: Rig
+    ) -> None:
+        post, _ = await rejected(env, rig, end)
+        before = await state(env, post)
+        await review().recover(env.c.engine)
+        assert await state(env, post) == before
+
+    async def test_fr_g3_a_past_slot_and_an_undone_rejection_are_left_alone(
+        self, env: Env, rig: Rig
+    ) -> None:
+        post, _ = await rejected(env, rig)
+        await sql(env.c.engine, "UPDATE calendar_slots SET starts_at = now() - interval '1 minute'")
+        before = await state(env, post)
+        await review().recover(env.c.engine)
+        assert await state(env, post) == before
+        await sql(env.c.engine, "UPDATE calendar_slots SET starts_at = now() + interval '1 day'")
+        assert (await undo(env, post)).status_code == 200
+        before = await state(env, post)
+        await review().recover(env.c.engine)
+        assert await state(env, post) == before
+
+    async def test_fr_g3_two_ticks_and_a_retry_at_once_leave_one_waiting_job(
+        self, env: Env, rig: Rig
+    ) -> None:
+        post, _ = await rejected(env, rig)
+        await asyncio.gather(
+            review().recover(env.c.engine), review().recover(env.c.engine), retry(env, post)
+        )
+        (waiting,) = [j for j in await rewrites(env, post) if j["status"] == "queued"]
+        assert await pending(env, post) == waiting["id"]
+
+    async def test_fr_g3_a_retry_that_commits_before_the_ticks_lock_wins(
+        self, env: Env, rig: Rig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        post, _ = await rejected(env, rig)
+        real = AsyncSession.scalars
+        fired: list[uuid.UUID] = []
+
+        async def scalars(self: Any, statement: Any, *a: Any, **kw: Any) -> Any:
+            found = await real(self, statement, *a, **kw)
+            if not fired and getattr(statement, "_for_update_arg", None) is not None:
+                # What a lock granted on a row changed after the statement's snapshot looks like:
+                # the post is locked, but already waits for another job.
+                job = await add_job(env.c.engine, env.c.workspace_id, "post_regeneration")
+                fired.append(job)
+                await self.execute(
+                    text("UPDATE posts SET pending_job_id = :j WHERE id = :p"),
+                    {"j": job, "p": post},
+                )
+            return found
+
+        monkeypatch.setattr(AsyncSession, "scalars", scalars)
+        await review().recover(env.c.engine)
+        assert fired
+        assert await pending(env, post) == fired[0]
+        assert len(await rewrites(env, post)) == 1
 
 
 def job_of_post(r: httpx.Response) -> uuid.UUID:
