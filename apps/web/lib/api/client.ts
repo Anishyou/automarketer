@@ -25,5 +25,11 @@ export class ApiError extends Error {
   }
 }
 
+// A 4xx answer (404 included) stays the same however often it is asked; a 429 passes (NFR-S7).
+export const isFinal = (e: unknown) => e instanceof ApiError && e.status < 500 && e.status !== 429;
+
+// A query's `retry`: failures, 5xx and 429, up to 3 times.
+export const retryUnlessFinal = (failures: number, e: Error) => !isFinal(e) && failures < 3;
+
 export const isUnauthenticated = (e: unknown) =>
   e instanceof ApiError && e.status === 401 && e.code === "unauthenticated";

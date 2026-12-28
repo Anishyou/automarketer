@@ -13,7 +13,7 @@ import type { Answer, ReviewBrand } from "@/components/post/types";
 import { Banner } from "@/components/ui/banner";
 import { useToast } from "@/components/ui/toast";
 import { toAsset } from "@/lib/api/assets";
-import { api, ApiError } from "@/lib/api/client";
+import { api, ApiError, retryUnlessFinal } from "@/lib/api/client";
 import { useJob } from "@/lib/api/jobs";
 import { toPostEdit, toReviewPost } from "@/lib/api/review";
 import type { components } from "@/lib/api/schema";
@@ -244,7 +244,7 @@ export function ApiReview() {
     queries: wanted.map((id) => ({
       queryKey: ["asset-url", id],
       staleTime: Infinity,
-      retry: (n: number, e: Error) => !(e instanceof ApiError && e.status < 500) && n < 3,
+      retry: retryUnlessFinal,
       queryFn: async () => {
         const { data, error, response } = await api.GET("/v1/assets/{asset_id}/url", {
           params: { path: { asset_id: id } },
