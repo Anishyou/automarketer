@@ -137,6 +137,26 @@ _VOICE_ANALYSIS = {
     ],
 }
 
+_VOICE_SAMPLES = {
+    "idea": "The first bowl of the day",
+    "captions": [
+        {
+            "tone": "Warm",
+            "caption": "The broth has been on since dawn, and the first bowl is always our "
+            "favourite. Come in and share it with us.",
+        },
+        {
+            "tone": "Playful",
+            "caption": "Our broth got up at 5am so you didn't have to. The least you can do is "
+            "show up hungry. 🍜",
+        },
+        {
+            "tone": "Matter-of-fact",
+            "caption": "Broth simmered since 5am. Noodles made today. Doors open at noon.",
+        },
+    ],
+}
+
 # Output class name -> JSON text (or a function of the output class giving it) returned once the
 # script is empty. Later jobs add entries.
 CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
@@ -145,6 +165,7 @@ CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
     "ClaimCheck": '{"claims": []}',  # the brand-safety gate (FR-E5): no unsupported claim
     "ContentPillars": json.dumps(_CONTENT_PILLARS),
     "PostCopy": _post_copy,
+    "VoiceSamples": json.dumps(_VOICE_SAMPLES),
     "VoiceAnalysis": json.dumps(_VOICE_ANALYSIS),
 }
 

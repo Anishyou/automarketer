@@ -14,6 +14,7 @@ import { NOW } from "@/mocks/now";
 import { requestPin, shotLists } from "@/mocks/photo-requests";
 import { connectHandles } from "@/mocks/social-accounts";
 import { strategies } from "@/mocks/strategies";
+import { voiceSamples } from "@/mocks/voices";
 import { Wizard, type WizardBrand } from "./wizard";
 
 export const metadata: Metadata = { title: "Set up your brand · AutoMarketer" };
@@ -31,6 +32,7 @@ function wizardBrand(id: string, slots: typeof noriKitchenFirstSlots): WizardBra
     strategy: { ...strategies[id], proposed: true },
     handles: connectHandles[id],
     slots,
+    voices: voiceSamples[id],
   };
 }
 

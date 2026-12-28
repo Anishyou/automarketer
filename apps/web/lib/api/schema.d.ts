@@ -715,6 +715,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/brands/{brand_id}/voice/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write Samples
+         * @description Three captions for one idea, each in another tone. The job's result holds them:
+         *     `{idea, captions: [{tone, caption}]}`.
+         */
+        post: operations["write_samples_v1_brands__brand_id__voice_samples_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/voice-posts/{voice_post_id}": {
         parameters: {
             query?: never;
@@ -1791,6 +1812,8 @@ export interface components {
             quiet_hours: components["schemas"]["QuietHours"] | null;
             /** Brand Bar */
             brand_bar: boolean;
+            /** Voice Example */
+            voice_example: string | null;
         };
         /**
          * BrandProfile
@@ -1816,7 +1839,7 @@ export interface components {
         /**
          * BrandSettingsIn
          * @description Every key is optional. country and region are set together: country alone clears the
-         *     region, and country null clears both. quiet_hours null clears them.
+         *     region, and country null clears both. quiet_hours null and voice_example null clear them.
          */
         BrandSettingsIn: {
             /** Timezone */
@@ -1833,6 +1856,8 @@ export interface components {
             region?: string | null;
             /** Brand Bar */
             brand_bar?: boolean;
+            /** Voice Example */
+            voice_example?: string | null;
         };
         /**
          * BrandSummaryOut
@@ -3193,8 +3218,8 @@ export interface components {
             /** Note */
             note: string | null;
         };
-        /** VoiceImportOut */
-        VoiceImportOut: {
+        /** VoiceJobOut */
+        VoiceJobOut: {
             /**
              * Brand Id
              * Format: uuid
@@ -3219,6 +3244,8 @@ export interface components {
             examples: string[];
             /** Posts */
             posts: components["schemas"]["VoicePostOut"][];
+            /** Example */
+            example: string | null;
         };
         /** VoicePostOut */
         VoicePostOut: {
@@ -5120,7 +5147,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VoiceImportOut"];
+                    "application/json": components["schemas"]["VoiceJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    write_samples_v1_brands__brand_id__voice_samples_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceJobOut"];
                 };
             };
             /** @description Validation Error */

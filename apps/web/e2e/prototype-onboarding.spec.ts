@@ -92,12 +92,12 @@ test.describe("FR-M3 ac4 layout at both widths", () => {
     await page.goto("/prototype/onboarding");
     const rail = page.getByRole("navigation", { name: "Setup steps" });
     await expect(rail).toBeVisible();
-    await expect(rail.locator("li")).toHaveCount(6);
+    await expect(rail.locator("li")).toHaveCount(7);
     await expect(rail.locator('[aria-current="step"]')).toContainText("Website");
     await page.setViewportSize(PHONE);
     await page.goto("/prototype/onboarding");
     await expect(rail).toBeHidden();
-    await expect(page.getByText(/Step 1 of 6/)).toBeVisible();
+    await expect(page.getByText(/Step 1 of 7/)).toBeVisible();
     await expect(page.getByRole("progressbar").first()).toBeVisible();
   });
 
@@ -247,6 +247,12 @@ test.describe("FR-B1 ac7 J1 sign up to the first calendar by mouse", () => {
     await page.getByRole("button", { name: "Continue" }).click();
 
     await expect(
+      page.getByRole("heading", { level: 1, name: "Which sounds most like you?" }),
+    ).toBeVisible();
+    await page.getByRole("radio", { name: /^Playful/ }).click();
+    await expect(page.getByLabel("Your version")).toHaveValue(/^Our broth got up at 5am/);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(
       page.getByRole("heading", { level: 1, name: "Connect your accounts" }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Skip for now" })).toBeVisible();
@@ -260,6 +266,7 @@ test.describe("FR-B1 ac7 J1 sign up to the first calendar by mouse", () => {
     // The rail goes back with every value kept.
     await page.getByRole("button", { name: "Profile, done, go back" }).click();
     await expect(page.getByText("Broth worth the walk").first()).toBeVisible();
+    await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByText("Connected", { exact: true })).toBeVisible();
@@ -288,6 +295,7 @@ test.describe("FR-B1 ac7 J1 sign up to the first calendar by mouse", () => {
     await finishCrawl(page);
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Skip for now" }).click();
     await page.getByRole("button", { name: "Skip for now" }).click();
     await page.getByRole("button", { name: "Skip for now" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Your first 4 weeks" })).toBeVisible();
@@ -347,9 +355,10 @@ test.describe("FR-B7 ac10 no-website path", () => {
     await page.getByRole("option", { name: "Salon or spa" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("navigation", { name: "Setup steps" }).locator("li")).toHaveCount(
-      5,
+      6,
     );
     await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Skip for now" }).click();
     await page.getByRole("button", { name: "Skip for now" }).click();
     await page.getByRole("button", { name: "Skip for now" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Your first 4 weeks" })).toBeVisible();
@@ -414,6 +423,11 @@ test.describe("FR-M3 ac11 keyboard only", () => {
     await tabTo(page, /^Continue$/);
     await page.keyboard.press("Enter");
 
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Which sounds most like you?" }),
+    ).toBeFocused();
+    await tabTo(page, /^Skip for now$/);
+    await page.keyboard.press("Enter");
     await expect(
       page.getByRole("heading", { level: 1, name: "Connect your accounts" }),
     ).toBeFocused();

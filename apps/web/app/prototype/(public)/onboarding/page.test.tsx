@@ -105,6 +105,13 @@ async function toProfileStep() {
   return h1("Check your brand profile");
 }
 
+// Strategy leads to Voice (FR-N4), which these tests skip on their way to Accounts.
+async function skipVoice() {
+  await h1("Which sounds most like you?");
+  click("Skip for now");
+  return h1("Connect your accounts");
+}
+
 async function toStrategyStepWithoutAWebsite() {
   await mount();
   click("I don't have a website");
@@ -124,7 +131,7 @@ describe("FR-M1 ac3 onboarding renders without the shell", () => {
     expect(heading).not.toHaveTextContent(/designed yet/);
     expect(document.querySelector('[data-slot="sidebar-nav"]')).toBeNull();
     expect(document.querySelector('[data-slot="tab-bar"]')).toBeNull();
-    expect(screen.getByText(/Step 1 of 6/)).toBeInTheDocument();
+    expect(screen.getByText(/Step 1 of 7/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     expect(
       screen.getByText("We'll read it to learn your brand. It takes about a minute."),
@@ -134,12 +141,12 @@ describe("FR-M1 ac3 onboarding renders without the shell", () => {
 });
 
 describe("FR-M3 ac3 the step rail", () => {
-  test("ac3_the_rail_lists_six_steps_marks_the_current_one_and_only_done_steps_are_buttons", async () => {
+  test("ac3_the_rail_lists_seven_steps_marks_the_current_one_and_only_done_steps_are_buttons", async () => {
     await mount();
     const steps = Array.from(rail().querySelectorAll("ol > li")).map((li) => li.textContent);
-    expect(steps).toHaveLength(6);
-    ["Website", "Profile", "Strategy", "Accounts", "Photos", "First calendar"].forEach((name, i) =>
-      expect(steps[i], name).toContain(name),
+    expect(steps).toHaveLength(7);
+    ["Website", "Profile", "Strategy", "Voice", "Accounts", "Photos", "First calendar"].forEach(
+      (name, i) => expect(steps[i], name).toContain(name),
     );
     const current = rail().querySelectorAll('[aria-current="step"]');
     expect(current).toHaveLength(1);
@@ -149,12 +156,12 @@ describe("FR-M3 ac3 the step rail", () => {
     expect(within(rail()).queryAllByRole("link")).toHaveLength(0);
   });
 
-  test("ac3_the_rail_shows_five_steps_on_the_no_website_path", async () => {
+  test("ac3_the_rail_shows_six_steps_on_the_no_website_path", async () => {
     await mount();
     click("I don't have a website");
     await h1("Tell us about your business");
     const steps = Array.from(rail().querySelectorAll("ol > li")).map((li) => li.textContent);
-    expect(steps).toHaveLength(5);
+    expect(steps).toHaveLength(6);
     expect(steps[0]).toContain("Your business");
     expect(rail().querySelector('[aria-current="step"]')).toHaveTextContent("Your business");
   });
@@ -294,7 +301,7 @@ describe("FR-B1 ac8 crawl failures each offer a way forward", () => {
     await h1("members-only.example doesn't let us read it");
     click("Continue without a website");
     expect(await h1("Tell us about your business")).toBeInTheDocument();
-    expect(screen.getByText(/Step 1 of 5/)).toBeInTheDocument();
+    expect(screen.getByText(/Step 1 of 6/)).toBeInTheDocument();
   }, 30000);
 });
 
@@ -315,7 +322,7 @@ describe("FR-B7 ac10 no-website path", () => {
     choose(/Industry/, "Salon or spa");
     click("Continue");
     expect(await h1("Choose how you'll post")).toBeInTheDocument();
-    expect(screen.getByText(/Step 2 of 5/)).toBeInTheDocument();
+    expect(screen.getByText(/Step 2 of 6/)).toBeInTheDocument();
     expect(screen.getAllByLabelText(/Pillar name/).length).toBe(4);
 
     click("Back");
@@ -326,7 +333,7 @@ describe("FR-B7 ac10 no-website path", () => {
     await h1("Choose how you'll post");
     click("Continue");
 
-    expect(await h1("Connect your accounts")).toBeInTheDocument();
+    expect(await skipVoice()).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     click("Skip for now");
     expect(await h1("Ask for real photos")).toBeInTheDocument();
@@ -360,7 +367,7 @@ describe("FR-B4 ac9 profile step", () => {
   test("ac9_the_sheet_the_warning_and_show_me_open_the_first_low_confidence_section", async () => {
     const heading = await toProfileStep();
     expect(heading).toHaveFocus();
-    expect(screen.getByText(/Step 2 of 6/)).toBeInTheDocument();
+    expect(screen.getByText(/Step 2 of 7/)).toBeInTheDocument();
     expect(
       screen.getByText(
         "This is what we learned. Fix anything that's off; you can change it later too.",
@@ -432,7 +439,7 @@ describe("FR-B1 ac7 J1 every wizard step in order", () => {
     click("Continue");
 
     // Accounts: needs one connection, can be skipped
-    expect(await h1("Connect your accounts")).toHaveFocus();
+    expect(await skipVoice()).toHaveFocus();
     expect(
       screen.getByText(
         "We post through our publishing partner. You can do this later in settings.",
@@ -462,7 +469,7 @@ describe("FR-B1 ac7 J1 every wizard step in order", () => {
     click("Continue");
     await h1("Choose how you'll post");
     click("Continue");
-    await h1("Connect your accounts");
+    await skipVoice();
     expect(screen.getByText("Connected")).toBeInTheDocument();
     click("Continue");
 
@@ -498,7 +505,7 @@ describe("FR-B1 ac7 J1 every wizard step in order", () => {
     expect(weeks[0]).toHaveTextContent("Week of 26 Oct");
     expect(screen.getAllByText("4 posts")).toHaveLength(4);
     expect(screen.getAllByText(/^Why now:/)).toHaveLength(16);
-    expect(screen.getByText(/Step 6 of 6/)).toBeInTheDocument();
+    expect(screen.getByText(/Step 7 of 7/)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("·");
     expectGoes(linkOrButton("Go to calendar"), "/prototype/brands/nori-kitchen/calendar");
   }, 90000);
@@ -518,7 +525,7 @@ describe("FR-B1 ac7 J1 every wizard step in order", () => {
     click("Continue");
     await h1("Choose how you'll post");
     click("Continue");
-    await h1("Connect your accounts");
+    await skipVoice();
     click("Skip for now");
     await h1("Ask for real photos");
     click("Skip for now");

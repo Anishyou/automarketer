@@ -401,7 +401,9 @@ provider and viewport once.
   never replaced by the guess. "Continue" sends the country when it changed (`PATCH
   /v1/brands/{id}`), then `PUT …/strategy` (a failure of either
   toasts the strategy screen's save failure and stays), then `POST …/calendar/generate` `{}`, and goes on
-  even when that POST fails. Accounts (FR-H8) has the designed h1, lead and rows on the brand's
+  even when that POST fails. Voice (FR-N4) has its three captions written once per visit (`POST
+  …/voice/samples`, then the job's result); "Continue" saves the version (`PATCH /v1/brands/{id}`
+  `voice_example`) and a failure toasts "Couldn't save changes" and stays. Accounts (FR-H8) has the designed h1, lead and rows on the brand's
   social accounts: each arrival lists them again (`GET …/social-accounts`, Skeleton rows in an
   `aria-busy` block only while there are none) and then checks with the partner once (`POST
   …/sync`). The rows are the platforms the saved strategy posts to, in the API's order, or all of
@@ -459,7 +461,12 @@ provider and viewport once.
   Review the draft for your profile.", "We read your posts. There's nothing to change in your profile.", "We
   need at least 3 posts with text to learn how you write.", "Your profile is being updated. Try
   again in a minute." (409, here and on "Re-crawl website"), "Instagram is disconnected" or
-  "Couldn't read your Instagram posts". A viewer sees no buttons or switches.
+  "Couldn't read your Instagram posts". Last, "A caption that sounds like you" (FR-N4): the caption
+  picked during setup, or "None yet. Write one, and new posts take their tone from it.", with "Edit
+  caption" / "Write a caption", which opens a Textarea ("New posts take their tone from it. Leave it
+  empty for none.") with "Save caption" and "Cancel". Closing it returns focus to the
+  button. A viewer sees no buttons or switches, and this
+  part only when there is a caption.
 - `/brands/[id]/assets` (in the shell, title "Assets · AutoMarketer", no pill): the Asset library
   on the API, the brand name from its profile and no website line. Pages of 100 with a secondary
   "Show more assets" under the grid; thumbnails through signed URLs. Every asset reads rights
@@ -824,15 +831,15 @@ ThemeMenu.
 Public focused frame (no shell). Purpose: from an address (or no website) to a believable first
 month, without losing anything on the way back.
 
-- Header (56 px, translucent): desktop the wordmark; phone "Step 2 of 6" (caption 500) with a 4 px
+- Header (56 px, translucent): desktop the wordmark; phone "Step 2 of 7" (caption 500) with a 4 px
   Progress under the header. ThemeMenu and ghost "Exit" (AlertDialog "Leave setup?" / "What you
   entered here won't be kept." → "Leave setup" to `/prototype/brands`).
 - **Step rail** (desktop, 240 px, `nav "Setup steps"`, an `ol`): 44 px rows of a 24 px disc and
   the step name. Done: `bg-secondary` disc with a `Check`, and a button named "Website, done, go
   back" that jumps back with every value kept. Current: `bg-primary` disc, name 600,
   `aria-current="step"`. Upcoming: `border-input` disc, muted, not focusable. Website path:
-  Website, Profile, Strategy, Accounts, Photos, First calendar; no-website path: Your business,
-  Strategy, Accounts, Photos, First calendar.
+  Website, Profile, Strategy, Voice, Accounts, Photos, First calendar; no-website path: Your business,
+  Strategy, Voice, Accounts, Photos, First calendar.
 - Content column: 64 px from the rail, `max-w-2xl` (Reading and First calendar `max-w-4xl`); the
   step `h1` (focused on every step change) and lead, 32 px, the step.
 - Footer (sticky, translucent, aligned to the column): Back (secondary) left; "Skip for now"
@@ -847,7 +854,7 @@ month, without losing anything on the way back.
 
 Steps:
 
-- **Website (1 of 6):** "What's your website?", "We'll read it to learn your brand. It takes about a
+- **Website (1 of 7):** "What's your website?", "We'll read it to learn your brand. It takes about a
   minute.", Input "Website" (`max-w-md`, placeholder "yourbusiness.com"), link-button "I don't have
   a website". Errors "Enter your website address." and "That doesn't look like a web address. Try
   something like yourbusiness.com." Primary "Read my website", or "Continue" when that address
@@ -869,19 +876,27 @@ Steps:
   another address"; timeout "slow-site.example took too long to answer" ("We read 3 pages before
   it stopped answering…") → "Try again" (succeeds the second time). Edit and try another return
   to the Website step with the address selected. No footer.
-- **Profile (2 of 6):** "Check your brand profile", "This is what we learned. Fix anything that's
+- **Profile (2 of 7):** "Check your brand profile", "This is what we learned. Fix anything that's
   off; you can change it later too.", the formed BrandSheet (live with edits), Banner warning "3
   fields need a look" / "We weren't sure about these. Check them before you continue." with "Show
   me" (opens the first section holding a low-confidence field, Audiences, and focuses that field),
   then `ProfileForm` without the section index. "Continue" closes open sections and keeps their
   values; an invalid field opens its section instead.
-- **Your business (no-website path, 1 of 5, FR-B7):** "Tell us about your business", in one
+- **Your business (no-website path, 1 of 6, FR-B7):** "Tell us about your business", in one
   `max-w-md` column: Business name, What you do, Industry, and "Logo or photos" (Optional): a
   dashed 88 px `rounded-lg` target with "Choose files"; picked files are 64 px `rounded-md`
   thumbnails with a Remove icon button each. Errors "Enter your business name.", "Describe what
   you do in a sentence or two.", "Choose an industry."
 - **Strategy:** "Choose how you'll post" with Badge "Proposed", then `StrategyForm` without a save
   action; Continue validates like the strategy screen.
+- **Voice (FR-N4):** "Which sounds most like you?", "The same idea in three tones. Pick one and
+  change any words; new posts follow it." "The idea: {idea}" (caption, muted), a RadioGroup "Captions"
+  of three choice cards (the tone as title, the caption below) and, once one is picked, Textarea
+  "Your version" holding it to edit; link-button "Show three others" replaces the three and clears
+  the pick. While they are written: three Skeleton cards ("Writing three captions"). Failed: Banner
+  danger "Couldn't write the captions" / "Try again, or skip this for now." with "Try again".
+  "Continue" needs a caption; while it saves, Back and "Skip for now" wait. "Skip for now" saves
+  nothing.
 - **Accounts (FR-H8):** "Connect your accounts", "We post through our publishing partner. You can
   do this later in settings." A list (no card, 64 px rows, 16 px apart) of the platforms chosen
   in Strategy: icon in a 40 px `rounded-md` `bg-secondary` tile, the name, "Not connected" and a
@@ -1542,10 +1557,10 @@ Every hop is a link or button; nothing calls the network.
 
 - **J1 sign up:** Auth "Sign up" → "Create account" → onboarding → Prototype states "Works" →
   "Read my website" → the brand sheet forms → "Review profile" → Profile "Continue" → Strategy
-  "Continue" → Accounts "Connect" / "Allow" → "Continue" (or "Skip for now") → Photos "Send link"
+  "Continue" → Voice, a caption and "Continue" (or "Skip for now") → Accounts "Connect" / "Allow" → "Continue" (or "Skip for now") → Photos "Send link"
   → "Continue" (or "Skip for now") → "Go to calendar" → `/prototype/brands/nori-kitchen/calendar`
   (not designed yet until D3). The step rail jumps back to any done step with values kept.
-- **J2 no website:** "I don't have a website" → Your business → Strategy → Accounts → Photos →
+- **J2 no website:** "I don't have a website" → Your business → Strategy → Voice → Accounts → Photos →
   First calendar → `/prototype/brands/fresh-start/calendar`.
 - **J3 failed crawl:** Prototype states "Typo in address" / "Site blocks us" / "Site too slow" →
   "Read my website" → failure → "Edit address" / "Try another address" / "Try again", or

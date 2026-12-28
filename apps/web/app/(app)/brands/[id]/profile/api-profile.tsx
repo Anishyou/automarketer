@@ -84,7 +84,7 @@ export function ApiProfile({ brandId }: { brandId: string }) {
   }, [recrawlJob, status, refetchDraft, toast]);
 
   const findDraft = React.useCallback(() => void refetchDraft(), [refetchDraft]);
-  const { onImport, onUse, ...voice } = useVoice(brandId, findDraft);
+  const { onImport, onUse, onExample, ...voice } = useVoice(brandId, findDraft);
   const role = useMembership(brandId)?.role;
   const canEdit = role !== undefined && role !== "viewer";
 
@@ -235,6 +235,7 @@ export function ApiProfile({ brandId }: { brandId: string }) {
           connectHref={`/settings/social-accounts?brand=${brandId}`}
           onImport={canEdit ? onImport : undefined}
           onUse={canEdit ? onUse : undefined}
+          onExample={canEdit ? onExample : undefined}
         />
       }
     />

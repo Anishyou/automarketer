@@ -17,6 +17,7 @@ import {
   type WizardFailure,
   type WizardPath,
   type WizardStrategy,
+  type WizardVoice,
 } from "@/components/brand/onboarding-wizard";
 import { photoRequestError, type SentRequest } from "@/components/brand/photo-request-form";
 import { platform, type Platform, type ProfileFields } from "@/components/brand/types";
@@ -166,6 +167,67 @@ function usePlan(brandId: string | null, ready: boolean, zone: string, autoWrite
               }
             : { state: "planning", progress: skipped ? 0 : (job.data?.progress ?? 0) };
   return { step, first };
+}
+
+// One path's Voice step (FR-N4): the first arrival with a profile has three captions written, and
+// later ones show the same until "Show three others".
+function useVoiceSamples(brandId: string | null, ready: boolean): WizardVoice {
+  const { show: toast } = useToast();
+  const [opened, setOpened] = React.useState<string | null>(null); // the brand it was opened for
+  const [run, setRun] = React.useState<{
+    brandId: string;
+    jobId: string | null;
+    failed?: boolean;
+  } | null>(null);
+  const asked = run !== null && run.brandId === brandId;
+  const jobId = (asked && run.jobId) || null; // null: the request runs, or failed
+  const failed = asked && run.failed;
+  const job = useJob(jobId);
+
+  const write = React.useCallback(async () => {
+    if (!brandId) return;
+    setRun({ brandId, jobId: null });
+    try {
+      const { data } = await api.POST("/v1/brands/{brand_id}/voice/samples", {
+        params: { path: { brand_id: brandId } },
+      });
+      if (data) return setRun({ brandId, jobId: data.job_id });
+    } catch {}
+    setRun({ brandId, jobId: null, failed: true });
+  }, [brandId]);
+  React.useEffect(() => {
+    if (opened !== null && opened === brandId && ready && !asked) void write();
+  }, [opened, brandId, ready, asked, write]);
+
+  const status = job.data?.status;
+  const result = job.data?.result as Pick<WizardVoice, "idea" | "captions"> | null | undefined;
+  const done = status === "succeeded" && result ? result : null;
+  return {
+    load: done
+      ? "ready"
+      : failed || job.isError || FINISHED.includes(status ?? "")
+        ? "failed"
+        : "loading",
+    idea: done?.idea ?? "",
+    captions: done?.captions ?? [],
+    onOpen: React.useCallback(() => setOpened(brandId), [brandId]),
+    onMore: () => void write(),
+    save: async (caption) => {
+      try {
+        const { data } = await api.PATCH("/v1/brands/{brand_id}", {
+          params: { path: { brand_id: brandId! } },
+          body: { voice_example: caption },
+        });
+        if (data) return true;
+      } catch {}
+      toast({
+        variant: "error",
+        title: "Couldn't save changes",
+        description: "Check your connection and try again.",
+      });
+      return false;
+    },
+  };
 }
 
 const BLOCKED = {
@@ -319,7 +381,7 @@ function useAccounts(brandId: string | null): WizardAccounts {
 
 // The onboarding wizard on the API (FR-M1): POST a brand from the address, poll its crawl job
 // (FR-K2), then the profile it made; set the brand's zone to the browser's (FR-H7); load, save
-// and plan the strategy (FR-D1, FR-D4); connect the brand's social accounts (FR-H8).
+// and plan the strategy (FR-D1, FR-D4); pick the caption that sounds like the brand (FR-N4); connect the brand's social accounts (FR-H8).
 export function ApiOnboarding() {
   const { show: toast } = useToast();
   const queryClient = useQueryClient();
@@ -358,6 +420,8 @@ export function ApiOnboarding() {
     autoWrite,
   );
   const none = usePlan(manual, FINISHED.includes(manualStatus ?? ""), zoneOf(manual), autoWrite);
+  const websiteVoice = useVoiceSamples(run?.brandId ?? null, Boolean(fields));
+  const noneVoice = useVoiceSamples(manual, FINISHED.includes(manualStatus ?? ""));
   const websiteAccounts = useAccounts(run?.brandId ?? null);
   const noneAccounts = useAccounts(manual);
   // However the wizard is left, the brand list then shows the brand it created.
@@ -621,6 +685,7 @@ export function ApiOnboarding() {
       sendPhotos={sendPhotos}
       skipPhotos={skipPhotos}
       strategySteps={{ website: website.step, none: none.step }}
+      voiceSteps={{ website: websiteVoice, none: noneVoice }}
       accountsSteps={{ website: websiteAccounts, none: noneAccounts }}
       firstCalendars={{ website: website.first, none: none.first }}
       finish={{ website: toCalendar(run?.brandId), none: toCalendar(manual) }}

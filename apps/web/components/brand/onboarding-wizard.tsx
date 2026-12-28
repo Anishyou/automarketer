@@ -41,6 +41,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
@@ -156,17 +157,36 @@ export type WizardAccounts = {
   onRetry: () => Promise<boolean>; // the list's Try again
   onSyncRetry: () => Promise<boolean>; // the warning Banner's Try again
 };
+// The Voice step (FR-N4): one idea in three tones to pick from. `onOpen` runs on every arrival and
+// has them written when there are none yet; `save` keeps the picked, perhaps edited, caption.
+export type WizardVoice = {
+  load: "loading" | "failed" | "ready";
+  idea: string;
+  captions: { tone: string; caption: string }[];
+  onOpen: () => void;
+  onMore: () => void; // three others; also the failed state's Try again
+  save: (caption: string) => Promise<boolean>; // false when it failed (and said so)
+};
 export type WizardPhotos = { email: string; shots: Shot[]; pin?: string };
 export type WizardAsk = PhotoRequestAsk & { brandName: string; vertical: string };
 
 type Step =
-  "website" | "crawl" | "profile" | "business" | "strategy" | "accounts" | "photos" | "calendar";
+  | "website"
+  | "crawl"
+  | "profile"
+  | "business"
+  | "strategy"
+  | "voice"
+  | "accounts"
+  | "photos"
+  | "calendar";
 
 const stepNames: Record<Path, [Step[], string][]> = {
   website: [
     [["website", "crawl"], "Website"],
     [["profile"], "Profile"],
     [["strategy"], "Strategy"],
+    [["voice"], "Voice"],
     [["accounts"], "Accounts"],
     [["photos"], "Photos"],
     [["calendar"], "First calendar"],
@@ -174,6 +194,7 @@ const stepNames: Record<Path, [Step[], string][]> = {
   none: [
     [["business"], "Your business"],
     [["strategy"], "Strategy"],
+    [["voice"], "Voice"],
     [["accounts"], "Accounts"],
     [["photos"], "Photos"],
     [["calendar"], "First calendar"],
@@ -182,7 +203,8 @@ const stepNames: Record<Path, [Step[], string][]> = {
 const back: Partial<Record<Step, Step>> = {
   profile: "website",
   business: "website",
-  accounts: "strategy",
+  voice: "strategy",
+  accounts: "voice",
   photos: "accounts",
   calendar: "photos",
 };
@@ -207,6 +229,7 @@ export function OnboardingWizard({
   skipPhotos,
   plans,
   strategySteps,
+  voiceSteps,
   accountsSteps,
   firstCalendars,
   finish,
@@ -227,6 +250,7 @@ export function OnboardingWizard({
   skipPhotos?: (path: Path) => Promise<boolean>;
   plans?: Record<Path, WizardPlan>;
   strategySteps?: Record<Path, WizardStrategy>;
+  voiceSteps: Record<Path, WizardVoice>;
   accountsSteps?: Record<Path, WizardAccounts>;
   firstCalendars?: Record<Path, WizardCalendar>;
   finish: Record<Path, { label: string; href: string }>;
@@ -263,6 +287,10 @@ export function OnboardingWizard({
   const [strategyShowErrors, setStrategyShowErrors] = React.useState(false);
   // What the live Strategy step saved on Continue, per path: it picks the Accounts rows.
   const [savedStrategies, setSavedStrategies] = React.useState<Partial<Record<Path, Strategy>>>({});
+  // The picked caption per path, with the words it was picked for: others being written clear it.
+  const [picks, setPicks] = React.useState<Partial<Record<Path, { from: string; text: string }>>>(
+    {},
+  );
   const [connected, setConnected] = React.useState<Record<Path, Platform[]>>({
     website: [],
     none: [],
@@ -282,7 +310,7 @@ export function OnboardingWizard({
   const cancelButton = React.useRef<HTMLButtonElement>(null);
   const skipButton = React.useRef<HTMLButtonElement>(null);
   const skipInFlight = React.useRef(false);
-  const photosVisit = React.useRef(0);
+  const stepVisit = React.useRef(0);
   const focusUrl = React.useRef(false);
   const mounted = React.useRef(false);
   const returnFocus = useReturnFocus();
@@ -296,6 +324,18 @@ export function OnboardingWizard({
   React.useEffect(() => {
     if (step === "strategy") openStrategy?.();
   }, [step, openStrategy]);
+  const voice = voiceSteps[path];
+  const captions = voice.load === "ready" ? voice.captions : [];
+  const pick = captions.some((c) => c.caption === picks[path]?.from) ? picks[path]! : null;
+  const openVoice = voice.onOpen;
+  React.useEffect(() => {
+    if (step === "voice") openVoice();
+  }, [step, openVoice]);
+  // The button goes while they are written, so focus moves to the heading.
+  const moreCaptions = () => {
+    voice.onMore();
+    h1.current?.focus();
+  };
   const chosen = platforms.filter((p) => strategy?.cadence[p.id]);
   const accounts = plan ? undefined : accountsSteps?.[path];
   const openAccounts = accounts?.onOpen;
@@ -303,9 +343,9 @@ export function OnboardingWizard({
     if (step === "accounts" && openAccounts) return openAccounts();
   }, [step, openAccounts]);
 
-  // Leaving Photos ends the visit too, so a skip that answers later moves nothing.
+  // Leaving a step ends the visit, so a skip or a save that answers later moves nothing.
   React.useEffect(() => {
-    photosVisit.current += 1;
+    stepVisit.current += 1;
   }, [step]);
 
   // Focus the step heading on every step change (or the address, after a failed crawl). While
@@ -430,24 +470,35 @@ export function OnboardingWizard({
         if (!ok) return;
         setSavedStrategies((s) => ({ ...s, [path]: liveValue }));
       }
-      return setStep("accounts");
+      return setStep("voice");
+    }
+    if (step === "voice") {
+      const caption = pick?.text.trim();
+      if (!caption) return;
+      const visit = stepVisit.current;
+      setBusy(true);
+      const ok = await voice.save(caption);
+      setBusy(false);
+      if (ok && visit === stepVisit.current) setStep("accounts");
+      return;
     }
     if (step === "accounts") return setStep("photos");
     if (step === "photos") return setStep("calendar");
   };
 
   const skipStep = async () => {
+    if (step === "voice") return setStep("accounts");
     if (step === "accounts") return setStep("photos");
     if (!skipPhotos) return setStep("calendar");
     if (skipInFlight.current) return;
     skipInFlight.current = true;
-    const visit = photosVisit.current;
+    const visit = stepVisit.current;
     setSkipping(true);
     const ok = await skipPhotos(path);
     skipInFlight.current = false;
     // Rendered at once, so the button is enabled again before it gets focus back.
     flushSync(() => setSkipping(false));
-    if (visit !== photosVisit.current) return;
+    if (visit !== stepVisit.current) return;
     if (ok) setStep("calendar");
     else skipButton.current?.focus();
   };
@@ -899,6 +950,71 @@ export function OnboardingWizard({
       primary = submitButton("Continue");
       break;
 
+    case "voice":
+      title = "Which sounds most like you?";
+      lead = "The same idea in three tones. Pick one and change any words; new posts follow it.";
+      content =
+        voice.load === "failed" ? (
+          <Banner
+            variant="danger"
+            title="Couldn't write the captions"
+            description="Try again, or skip this for now."
+            action={
+              <Button type="button" variant="secondary" size="sm" onClick={moreCaptions}>
+                Try again
+              </Button>
+            }
+          />
+        ) : voice.load === "loading" ? (
+          <div aria-busy="true" className="flex flex-col gap-3">
+            <span className="sr-only">Writing three captions</span>
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-24 w-full rounded-lg" />
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-col items-start gap-6">
+            <p className="text-caption text-muted-foreground">{`The idea: ${voice.idea}`}</p>
+            <RadioGroup
+              aria-label="Captions"
+              className="w-full"
+              value={pick?.from ?? ""}
+              disabled={busy}
+              onValueChange={(from) => setPicks({ ...picks, [path]: { from, text: from } })}
+            >
+              {captions.map((c) => (
+                <RadioGroupItem
+                  key={c.caption}
+                  value={c.caption}
+                  title={c.tone}
+                  description={c.caption}
+                />
+              ))}
+            </RadioGroup>
+            {pick && (
+              <div className="flex w-full flex-col gap-2">
+                <Label htmlFor="wizard-voice">Your version</Label>
+                <Textarea
+                  id="wizard-voice"
+                  rows={4}
+                  maxLength={1000}
+                  disabled={busy}
+                  value={pick.text}
+                  onChange={(e) =>
+                    setPicks({ ...picks, [path]: { from: pick.from, text: e.target.value } })
+                  }
+                />
+              </div>
+            )}
+            <Button type="button" variant="link" className="px-0" onClick={moreCaptions}>
+              Show three others
+            </Button>
+          </div>
+        );
+      skip = true;
+      primary = submitButton("Continue", !pick?.text.trim());
+      break;
+
     case "accounts": {
       title = "Connect your accounts";
       if (accounts) {
@@ -1189,7 +1305,7 @@ export function OnboardingWizard({
     }
   }
 
-  const skipBusy = step === "photos" && skipping;
+  const skipBusy = (step === "photos" && skipping) || (step === "voice" && busy);
   const hasBack = Boolean(back[step]) || step === "strategy";
   const hasFooter = view !== "failed";
   const column = wide.includes(step) ? "max-w-4xl" : "max-w-2xl";
