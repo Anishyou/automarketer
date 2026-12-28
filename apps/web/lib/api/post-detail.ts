@@ -95,6 +95,12 @@ export const unpublish = (postId: string, p: Platform): Promise<Answer<Unpublish
     api.POST("/v1/posts/{post_id}/unpublish", { ...path(postId), body: { platform: toApi(p) } }),
   );
 
+// POST …/retry (FR-G3, FR-F8): the rewrite or the video again, or the job that already waits.
+export const retryPost = (
+  postId: string,
+): Promise<Answer<components["schemas"]["PostReviewOut"]>> =>
+  answer(api.POST("/v1/posts/{post_id}/retry", path(postId)));
+
 // The platforms an `outcome_unknown` answer names, as view ids.
 export const unknownPlatforms = (details: unknown): Platform[] =>
   ((details as { platforms?: string[] } | null)?.platforms ?? []).map(toView);

@@ -1394,3 +1394,98 @@ describe("FR-F1 video on the post page", () => {
     expect(theVideo()).toBeNull();
   }, 20000);
 });
+
+describe("FR-G3 FR-F8 a rewrite or a video that never arrived", () => {
+  const RETRY = "POST /v1/posts/p1/retry";
+  const JOB = (id: string) => `GET /v1/jobs/${id}`;
+  const job = (id: string, status: string) => given(JOB(id), 200, { id, status });
+  const waitsFor = (id: string | null, status = "rejected") =>
+    withData(post({ status, pending_job_id: id }), attempts([], { status, published_at: null }));
+  const TITLE = "Couldn't write a new version";
+
+  test("ac4_a_dead_rewrite_offers_try_again_then_follows_the_new_job_to_the_new_version", async () => {
+    waitsFor("j1");
+    job("j1", "dead");
+    job("j2", "running");
+    routes[RETRY] = () => {
+      const next = post({ status: "rejected", pending_job_id: "j2" });
+      given(POST, 200, next);
+      return json(200, { post: next, job_id: "j2" });
+    };
+    await mount();
+    await loaded();
+    expect(await screen.findByText(TITLE, {}, SLOW)).toBeInTheDocument();
+    fireEvent.click(within(banner(TITLE)).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("A new version is being written", {}, SLOW)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    expect(count(RETRY)).toBe(1);
+    given(POST, 200, post({ status: "needs_review", version: 4 }));
+    job("j2", "succeeded");
+    expect(await main().findByRole("link", { name: "Review" }, SLOW)).toBeInTheDocument();
+    expect(screen.queryByText("A new version is being written")).not.toBeInTheDocument();
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  }, 20000);
+
+  test("ac4_a_waiting_job_says_so_without_a_button", async () => {
+    waitsFor("j1", "generating");
+    job("j1", "queued");
+    await mount();
+    await loaded();
+    expect(await screen.findByText("The video is being made", {}, SLOW)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  test("ac4_a_purged_job_and_a_post_without_one_offer_try_again", async () => {
+    waitsFor("gone", "generating");
+    await mount();
+    await loaded();
+    expect(await screen.findByText("Couldn't make the video", {}, LONG)).toBeInTheDocument();
+    cleanup();
+    waitsFor(null);
+    await mount();
+    await loaded();
+    expect(await screen.findByText(TITLE, {}, SLOW)).toBeInTheDocument();
+  }, 30000);
+
+  test("ac4_a_version_that_landed_with_the_job_shows_no_banner", async () => {
+    waitsFor("j1");
+    routes[JOB("j1")] = () => {
+      given(POST, 200, post({ status: "needs_review" }));
+      return json(200, { id: "j1", status: "succeeded" });
+    };
+    await mount();
+    await loaded();
+    expect(await main().findByRole("link", { name: "Review" }, SLOW)).toBeInTheDocument();
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  });
+
+  test("ac4_a_viewer_gets_no_button", async () => {
+    waitsFor("j1");
+    job("j1", "dead");
+    routes["GET /v1/me"] = () => json(200, ME("viewer"));
+    await mount();
+    await loaded();
+    expect(await screen.findByText(TITLE, {}, SLOW)).toBeInTheDocument();
+    expect(banner(TITLE)).toHaveTextContent("Ask an owner, admin or editor to try again.");
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  test("ac4_a_failed_retry_keeps_the_banner_and_a_409_loads_the_latest_state", async () => {
+    waitsFor("j1");
+    job("j1", "dead");
+    given(RETRY, 500, err("internal_error", "Something went wrong."));
+    await mount();
+    await loaded();
+    const button = () => within(banner(TITLE)).getByRole("button", { name: "Try again" });
+    await screen.findByText(TITLE, {}, SLOW);
+    fireEvent.click(button());
+    expect(await screen.findByText("Couldn't retry", {}, SLOW)).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toBe(button()), SLOW);
+    given(RETRY, 409, err("nothing_to_retry"));
+    given(POST, 200, post({ status: "needs_review" }));
+    fireEvent.click(button());
+    expect(await screen.findByText("This post changed", {}, SLOW)).toBeInTheDocument();
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  }, 20000);
+});
