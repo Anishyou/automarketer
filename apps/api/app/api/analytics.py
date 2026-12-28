@@ -101,12 +101,29 @@ class OverviewOut(BaseModel):
     link_clicks: int = Field(
         description="Short-link clicks made in the window on any of the brand's posts, a count."
     )
+    cost_usd: float = Field(
+        description="What the AI providers charged for the posts of posts_published, in USD, "
+        "whenever it was spent (FR-L6); divide it by posts_published or link_clicks."
+    )
+
+
+class PostCostOut(BaseModel):
+    post_id: uuid.UUID = Field(description="The post's id.")
+    cost_usd: float = Field(
+        description="What the AI providers charged to write, check and rewrite the post, in USD."
+    )
 
 
 @post_router.get("/{post_id}/metrics")
 async def post_metrics(post_id: uuid.UUID, db: Db, member: Access) -> PostMetricsOut:
     body = await analytics.post_metrics(db, member.workspace_id, post_id)
     return PostMetricsOut.model_validate(body)
+
+
+@post_router.get("/{post_id}/cost")
+async def post_cost(post_id: uuid.UUID, db: Db, member: Access) -> PostCostOut:
+    cost = await analytics.post_cost(db, member.workspace_id, post_id)
+    return PostCostOut(post_id=post_id, cost_usd=float(cost))
 
 
 @brand_router.get("/{brand_id}/analytics/overview")

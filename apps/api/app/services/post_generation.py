@@ -36,7 +36,7 @@ from app.domain.jobs import Job, JobStatus
 from app.domain.posts import Post, PostVariant
 from app.domain.strategy import Platform, StrategyFields
 from app.providers.image.base import PromptSpec
-from app.providers.registry import ProviderRegistry
+from app.providers.registry import ProviderRegistry, serving
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
 from app.services import (
@@ -842,17 +842,18 @@ async def generate(
             return {"outcome": "skipped"}
         if existing := await _post_on(db, slot_id, job_id):
             return existing  # an earlier run, or another job, wrote it (NFR-R1)
-    values = await draft(
-        engine,
-        registry,
-        storage,
-        http,
-        workspace_id=workspace_id,
-        slot=slot,
-        job_id=job_id,
-        ctx=ctx,
-        publishers=publishers,
-    )
+    with serving(slot_id):
+        values = await draft(
+            engine,
+            registry,
+            storage,
+            http,
+            workspace_id=workspace_id,
+            slot=slot,
+            job_id=job_id,
+            ctx=ctx,
+            publishers=publishers,
+        )
 
     try:
         async with AsyncSession(engine) as db:

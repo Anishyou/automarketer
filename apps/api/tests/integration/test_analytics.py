@@ -1176,6 +1176,7 @@ class TestFR_I2:
             "engagements": None,
             "engagement_rate": None,
             "link_clicks": 0,
+            "cost_usd": 0,
         } | numbers
 
     async def test_fr_i2_12_overview_numbers_follow_the_latest_snapshots(

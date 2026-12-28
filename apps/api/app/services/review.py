@@ -30,7 +30,7 @@ from app.domain.posts import Post, PostVariant
 from app.domain.reviews import ReviewEvent
 from app.domain.strategy import Platform
 from app.providers.publishers.base import Publisher
-from app.providers.registry import ProviderRegistry
+from app.providers.registry import ProviderRegistry, serving
 from app.providers.storage.base import Storage
 from app.services import assets, brand_profile, links, post_generation, video_render
 from app.services.compliance import gate
@@ -436,7 +436,7 @@ async def recheck(
         if post is None or post.status != "needs_review" or post.version != version:
             return SKIPPED
         waiting = [v for v in post.variants if _holds(v, gate.RECHECK_PENDING)]
-        brand_id, starts_at = post.brand_id, post.slot.starts_at
+        brand_id, starts_at, slot_id = post.brand_id, post.slot.starts_at, post.slot_id
         current = await brand_profile.get(db, workspace_id, post.brand_id)
         ids = [v.asset_id for v in waiting if v.asset_id is not None]
         assets = {
@@ -448,26 +448,27 @@ async def recheck(
     profile = BrandProfile.model_validate(current.fields)
     flags: dict[uuid.UUID, list[dict[str, Any]]] = {}
     for v in waiting:
-        found = await post_generation.check_variant(
-            registry,
-            http,
-            storage,
-            profile=profile,
-            platform=cast(Platform, v.platform),
-            text=v.text,
-            hashtags=v.hashtags,
-            first_comment=v.first_comment,
-            alt_text=v.alt_text,
-            link=v.link,  # the stored link, not the brand's current website
-            asset=assets.get(v.asset_id) if v.asset_id is not None else None,
-            ai_generated=v.ai_generated,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            publishers=publishers,
-            engine=engine,
-            brand_id=brand_id,
-            scheduled_for=starts_at,
-        )
+        with serving(slot_id):
+            found = await post_generation.check_variant(
+                registry,
+                http,
+                storage,
+                profile=profile,
+                platform=cast(Platform, v.platform),
+                text=v.text,
+                hashtags=v.hashtags,
+                first_comment=v.first_comment,
+                alt_text=v.alt_text,
+                link=v.link,  # the stored link, not the brand's current website
+                asset=assets.get(v.asset_id) if v.asset_id is not None else None,
+                ai_generated=v.ai_generated,
+                workspace_id=workspace_id,
+                job_id=job_id,
+                publishers=publishers,
+                engine=engine,
+                brand_id=brand_id,
+                scheduled_for=starts_at,
+            )
         flags[v.id] = [f.model_dump(mode="json") for f in found]
         await ctx.raise_if_cancelled()
     async with AsyncSession(engine) as db:
@@ -521,19 +522,20 @@ async def regenerate(
         avoid = (
             assets.scene_ids(video) if video is not None else [old_asset.parent_id or old_asset.id]
         )
-    values = await post_generation.draft(
-        engine,
-        registry,
-        storage,
-        http,
-        workspace_id=workspace_id,
-        slot=slot,
-        job_id=job_id,
-        ctx=ctx,
-        publishers=publishers,
-        feedback={"reasons": reasons, "note": rejected.note},
-        avoid_assets=avoid,
-    )
+    with serving(slot.id):
+        values = await post_generation.draft(
+            engine,
+            registry,
+            storage,
+            http,
+            workspace_id=workspace_id,
+            slot=slot,
+            job_id=job_id,
+            ctx=ctx,
+            publishers=publishers,
+            feedback={"reasons": reasons, "note": rejected.note},
+            avoid_assets=avoid,
+        )
     try:
         async with AsyncSession(engine) as db:
             await brand_profile._lock_brand(db, workspace_id, slot.brand_id)
