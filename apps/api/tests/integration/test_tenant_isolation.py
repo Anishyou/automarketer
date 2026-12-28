@@ -34,6 +34,7 @@ from app.domain.reviews import ReviewEvent
 from app.domain.social_accounts import AggregatorProfile, SocialAccount
 from app.domain.strategy import Strategy
 from app.domain.usage import UsageRecord
+from app.domain.webhooks import Webhook
 from tests.api.test_route_protection import MUTATING, PUBLIC, SESSION_ONLY, operations
 from tests.helpers import as_, make_app
 from tests.integration.test_brand_profile import profile
@@ -119,6 +120,16 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
                 key_hash=hash_token(f"key-{name}"),
                 role=Role.viewer,
                 created_by=user,
+            )
+        )
+    ).id
+    webhook = (
+        await add(
+            Webhook(
+                workspace_id=ws,
+                url=f"https://{name.lower()}.example/hook",
+                events=["post.failed"],
+                secret=b"blob",
             )
         )
     ).id
@@ -265,6 +276,7 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
             "membership_id": membership,
             "invite_id": invite,
             "audit_event_id": event,
+            "webhook_id": webhook,
         },
     )
 

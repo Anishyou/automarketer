@@ -47,6 +47,7 @@ from app.services import (
     overlay,
     quotas,
     rate_limit,
+    webhooks,
 )
 from app.services.compliance import gate
 from app.services.compliance.gate import GateImage, ReviewFlag
@@ -904,6 +905,8 @@ async def generate(
             )
             if values.as_video:
                 await enqueue_render(db, post, [])
+            else:
+                await webhooks.enqueue(db, post.id, "post.needs_review")
             post_id = post.id
             await db.commit()
     except BaseException:

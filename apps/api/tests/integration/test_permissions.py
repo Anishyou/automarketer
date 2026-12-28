@@ -1,3 +1,4 @@
+import importlib
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -53,7 +54,7 @@ async def row_of(db: AsyncSession, table: str, row_id: Any) -> Any:
 
 async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[dict[str, Any], str]:
     """(the path's real ids, the table of the row the operation targets and must leave unchanged,
-    whose id is ids[<singular>_id]). A path with {job_id}, {api_key_id},
+    whose id is ids[<singular>_id]). A path with {job_id}, {api_key_id}, {webhook_id},
     {membership_id}, {invite_id}, {asset_id} or {brand_id} is aimed at a real row of that kind in
     `workspace`; every other path at the workspace row itself."""
     ids: dict[str, Any] = {"workspace_id": workspace.id}
@@ -77,6 +78,17 @@ async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[dict[s
         await db.flush()
         ids["api_key_id"] = key.id
         return ids, "api_keys"
+    if "{webhook_id}" in path:
+        hook = importlib.import_module("app.domain.webhooks").Webhook(
+            workspace_id=workspace.id,
+            url="https://hooks.example",
+            events=["post.failed"],
+            secret=b"x",
+        )
+        db.add(hook)
+        await db.flush()
+        ids["webhook_id"] = hook.id
+        return ids, "webhooks"
     if "{membership_id}" in path or "{invite_id}" in path:
         mod = accounts()
         row: Any

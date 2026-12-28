@@ -30,6 +30,7 @@ from app.api import (
     social_accounts,
     storage,
     strategy,
+    webhooks,
     workspaces,
 )
 from app.core.errors import (
@@ -106,6 +107,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(audit.router)
     app.include_router(api_keys.workspace_router)
     app.include_router(api_keys.router)
+    app.include_router(webhooks.workspace_router)
+    app.include_router(webhooks.router)
     app.include_router(jobs.router)
     app.include_router(brands.router)
     app.include_router(brands.brand_router)

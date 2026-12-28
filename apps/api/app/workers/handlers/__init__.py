@@ -20,6 +20,7 @@ from app.workers.handlers import (
     slot_idea,
     strategy_pillars,
     video_render,
+    webhook_delivery,
 )
 from app.workers.queue import JobContext
 
@@ -41,4 +42,5 @@ HANDLERS: dict[str, Handler] = {
     "metrics_pull": metrics_pull.run,
     "video_render": video_render.run,
     "photo_repick": photo_repick.run,
+    "webhook_delivery": webhook_delivery.run,
 }

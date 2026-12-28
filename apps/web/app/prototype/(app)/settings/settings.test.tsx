@@ -286,7 +286,7 @@ describe("FR-G6 notifications", () => {
     expect(failing).toHaveTextContent("Failing");
   });
 
-  test("notifications_add_webhook_and_send_test", () => {
+  test("notifications_add_webhook_and_send_test", async () => {
     mount("notifications", NotificationsPage as Comp<object>);
     fireEvent.click(main().getByRole("button", { name: "Add webhook" }));
     const url = dialog().getByRole("textbox", { name: "Address" });
@@ -295,9 +295,13 @@ describe("FR-G6 notifications", () => {
     expect(dialog().getByText(/Enter a full https address/)).toBeInTheDocument();
     fireEvent.change(url, { target: { value: "https://new.example/hook" } });
     fireEvent.click(dialog().getByRole("button", { name: "Add webhook" }));
-    expect(screen.getByText("Webhook added")).toBeInTheDocument();
+    expect(await screen.findByText("You won't see this secret again")).toBeInTheDocument();
+    expect(dialog().getByRole("textbox", { name: "Signing secret" })).toHaveValue(
+      "whsec_4be1f07c93a2d85e61b0",
+    );
+    fireEvent.click(dialog().getByRole("button", { name: "Done" }));
     fireEvent.click(main().getByRole("button", { name: "Send test to https://new.example/hook" }));
-    expect(screen.getByText("Test delivered")).toBeInTheDocument();
+    expect(await screen.findByText("Test delivered")).toBeInTheDocument();
   });
 });
 

@@ -224,7 +224,8 @@ make build       # docker build api + next build
   `components/settings/usage-settings.tsx`, `usageQuery` in `lib/api/usage.ts`)
 - `apps/web/app/(app)/settings/workspace/` — name, default time zone, AI images and banned words (`WorkspaceSettings` in
   `components/settings/workspace-settings.tsx`); `apps/web/app/(app)/settings/notifications/` — the digest of the
-  shell's brand and who gets it (`EmailSettings` in `components/settings/email-settings.tsx`)
+  shell's brand and who gets it (`EmailSettings` in `components/settings/email-settings.tsx`), and the webhooks
+  (`WebhooksSettings` in `components/settings/webhooks-settings.tsx`, `webhooksQuery` in `lib/api/webhooks.ts`)
 - `apps/web/app/(app)/settings/members/` — members and invites (`MembersSettings` in
   `components/settings/members-settings.tsx`, `membersQuery` in `lib/api/members.ts`);
   `apps/web/app/(public)/invite/[token]/` — the public invite page (`AuthScreen` with `invite` and `onDecline`)
@@ -261,6 +262,13 @@ make build       # docker build api + next build
   `Workspace.banned_words` (checked by the gate in `check_variant` and named in the post prompt, for posts written or
   edited from then on), set by `PATCH /v1/workspaces/{workspace_id}`; `Membership.approval_emails` (default true: gets
   the digest), set by `PATCH /v1/memberships/{membership_id}`, the owner's too; `GET /v1/brands/{brand_id}` reads a brand's settings
+- Webhooks (FR-G6): `Webhook` in `app/domain/webhooks.py` (`webhooks`, the secret as a `SecretBox` blob under
+  `secret_aad(id)`), `apps/api/app/services/webhooks.py`: `enqueue(s, post_id, event)` in the transaction that changed
+  the post (a savepoint, never raises), called where a post becomes ready to review (`post_generation.generate`,
+  `review.regenerate`, `video_render`), is published or fails (`publishing.settle`, `scheduler._reconcile`; never for
+  `exported`); one `webhook_delivery` job per address, its id the delivery id; `signature`; an address may hold a secret,
+  so log and audit only its host. Router `apps/api/app/api/webhooks.py` (`GET/POST
+  /v1/workspaces/{workspace_id}/webhooks`, `DELETE /v1/webhooks/{webhook_id}`, `POST …/test`; no API keys)
 - Members and invites (FR-A3/A5): `Invite` in `app/domain/accounts.py` (`invites`, one open per (workspace, email), the
   SHA-256 of its token only; the row is deleted on accept, decline, cancel or a new invite), `apps/api/app/services/invites.py` and `members.py` (the owner's row is fixed: 409 `owner_fixed`; removing a member revokes their keys and cancels the invites they sent),
   router `apps/api/app/api/members.py` (`GET /v1/workspaces/{workspace_id}/members`, `POST …/invites`, `PATCH`/`DELETE

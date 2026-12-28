@@ -30,7 +30,7 @@ from app.providers.storage.keys import asset_key
 from app.providers.text.base import ProviderError
 from app.providers.video import ffmpeg
 from app.providers.video.base import Scene, SlideshowSpec, VideoProvider
-from app.services import assets, brand_profile, post_generation, quotas
+from app.services import assets, brand_profile, post_generation, quotas, webhooks
 from app.services.compliance.gate import ReviewFlag
 from app.services.post_generation import MIN_SCENES, RENDER_ATTEMPTS
 from app.workers.queue import JobCancelled, JobContext
@@ -169,7 +169,7 @@ async def render(
     async with AsyncSession(engine) as db:
         post = await _post(db, workspace_id, post_id, version, ctx.job_id, lock=True)
         if post is not None:
-            _fall_back(post, code)
+            await _fall_back(db, post, code)
         for asset in stored:
             await post_generation.discard_video(db, asset.id)
         await db.commit()
@@ -187,15 +187,16 @@ async def recover(db: AsyncSession, post: Post, job: Job | None) -> None:
     log.warning("video_render_fallback", post_id=str(post.id), code=code, error_code=error_code)
     for asset in (await db.scalars(_stored(post))).all():
         await post_generation.discard_video(db, asset.id)
-    _fall_back(post, code)
+    await _fall_back(db, post, code)
 
 
-def _fall_back(post: Post, code: str) -> None:
+async def _fall_back(db: AsyncSession, post: Post, code: str) -> None:
     """The post waits for review on its interim photo."""
     if (variant := _variant(post)) is not None:
         variant.visual_reason = FALLBACKS[code]
     post.status = "needs_review"
     post.pending_job_id = None
+    await webhooks.enqueue(db, post.id, "post.needs_review")
 
 
 async def _make(
@@ -320,6 +321,7 @@ async def _attach(
         variant.review_flags = [f.model_dump(mode="json") for f in flags]
         post.status = "needs_review"
         post.pending_job_id = None
+        await webhooks.enqueue(db, post.id, "post.needs_review")
         await db.commit()
     log.info("video_attached", post_id=str(post_id), asset_id=str(video.id))
     return {"outcome": "rendered", "post_id": str(post_id), "asset_id": str(video.id)}

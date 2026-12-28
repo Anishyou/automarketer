@@ -95,6 +95,31 @@ curl -H "Authorization: Bearer $AUTOMARKETER_API_KEY" "$PUBLIC_API_URL/v1/worksp
 A key works in one workspace, with its role and never more than its creator's current role; it stops working while
 its creator isn't a member. A leaked key stops the moment it is revoked.
 
+## Webhooks
+
+Owners and admins add up to 10 https addresses under Settings, Notifications. Each gets a POST for the events it
+chose: `post.needs_review` (written, rewritten, or its video is ready), `post.published` and `post.failed`. A post
+that was exported to be posted by hand sends none.
+
+```json
+{"id":"<delivery>","type":"post.published","occurred_at":"2026-10-22T08:40:00+00:00","workspace_id":"…",
+ "data":{"post_id":"…","brand_id":"…","status":"published","platforms":["facebook"],"starts_at":"…","failure_reason":null}}
+```
+
+The signing secret is shown once, when the webhook is added. To check a request, take `t` and `v1` from
+`X-AutoMarketer-Signature: t=<unix seconds>,v1=<hex>`, compute the HMAC-SHA256 of `<t>.<raw body>` with the secret,
+compare it with `v1` in constant time, and refuse a `t` older than a few minutes:
+
+```python
+expected = hmac.new(secret.encode(), t.encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+ok = hmac.compare_digest(expected, v1) and abs(time.time() - int(t)) < 300
+```
+
+Any answer outside 200 to 299 (a redirect too), or none, is tried again, 12 times over about 3 hours. A repeat has
+the same `id` and `X-AutoMarketer-Delivery`, so a receiver can ignore one it has seen; events can arrive out of order.
+Only public addresses are called. Secrets are encrypted with `TOKEN_ENCRYPTION_KEY`: after changing it, remove each
+webhook and add it again.
+
 ## Environment
 
 | Variable | Default | Required | Purpose |

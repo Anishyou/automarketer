@@ -32,7 +32,7 @@ from app.domain.strategy import Platform
 from app.providers.publishers.base import Publisher
 from app.providers.registry import ProviderRegistry, serving
 from app.providers.storage.base import Storage
-from app.services import assets, brand_profile, links, post_generation, video_render
+from app.services import assets, brand_profile, links, post_generation, video_render, webhooks
 from app.services.compliance import gate
 from app.services.compliance.gate import ReviewFlag
 from app.services.post_generation import HASHTAG, PLATFORM_RULES
@@ -552,6 +552,8 @@ async def regenerate(
             if values.as_video:
                 post.status = "generating"
                 await post_generation.enqueue_render(db, post, avoid)
+            else:
+                await webhooks.enqueue(db, post.id, "post.needs_review")
             if old_asset is not None and (video is not None or old_asset.variant == assets.OVERLAY):
                 # superseded by the new version
                 await post_generation.discard_video(db, old_asset.id)
