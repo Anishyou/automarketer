@@ -50,7 +50,7 @@ Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.
 ## V1 — agencies, quality, insight (claim only after V0 exit)
 
 - [x] API keys: create (shown once)/list/revoke, SHA-256 hashed, bearer auth, last-used — docs/PRODUCT.md FR-A4
-- [ ] Member invites by signed email link, audit log, admin and viewer roles in use — docs/PRODUCT.md FR-A5 FR-A6
+- [x] Member invites by signed email link, audit log, admin and viewer roles in use — docs/PRODUCT.md FR-A5 FR-A6
 - [ ] OpenTelemetry traces across API, queue, worker and provider calls with trace id in responses — docs/PRODUCT.md NFR-O2
 - [ ] Quotas and monthly budgets with usage endpoints and UI bars, and cost per post on the post page and overview — docs/PRODUCT.md FR-L3 FR-L6
 - [ ] Workspace settings: default providers, banned words, approval mode, timezone, notification emails, webhook URL and secret — docs/PRODUCT.md FR-L4

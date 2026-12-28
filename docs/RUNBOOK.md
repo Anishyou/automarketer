@@ -137,6 +137,18 @@ its creator isn't a member. A leaked key stops the moment it is revoked.
 | `CAP_RENDERS_PER_DAY` | `20` | no | daily cap on video renders per workspace (1 to 100000) |
 | `CAP_REQUESTS_PER_DAY` | `1000` | no | daily cap on provider requests per workspace (1 to 100000) |
 
+## Members and the audit log
+
+Owners and admins invite people under Settings, Members. The link goes out by email (`EMAIL_FROM`, `SMTP_*`), works
+once and for 7 days, and inviting the same address again replaces it; a workspace sends at most 50 invites a UTC day
+(`invites.DAILY_LIMIT`). Removing someone also revokes the API keys they made in that workspace. The owner can't be
+changed or removed.
+
+`GET /v1/workspaces/{workspace_id}/audit` (owners and admins, newest first, `cursor` and `limit`) lists sign-ins, API
+keys created and revoked, invites, joins, role changes and removals, social accounts connected and disconnected, and
+posts published, sent by hand or removed. `actor` is null for what AutoMarketer did itself, and `api_key` names the key
+that acted for the actor.
+
 ## Limits and retention
 
 Daily hard caps (FR-L3) hold per workspace per UTC day, on the database clock; every counter
@@ -235,7 +247,8 @@ Retention (NFR-S8), enforced by the worker:
   running jobs are never deleted;
 - soft-deleted assets: 30 days after the delete (the restore window), rows and bytes, children
   before their original;
-- rate-limit and cap counters: 7 days after their window started.
+- rate-limit and cap counters: 7 days after their window started;
+- audit events: 1 year.
 
 The cleanup starts at the first worker tick after 00:00 UTC and drains in bounded batches: at most
 20 batches per kind and about 5 seconds per tick (`retention.TICK_BUDGET`, plus one storage call
@@ -246,7 +259,7 @@ never keeps the day's run from completing. With
 `STORAGE_BACKEND=local` and separate containers, the worker cannot delete bytes the API stored.
 
 Not purged yet: `usage_records`, `review_events`, `publish_attempts`, `photo_requests` and
-`approval_links`. Audit log retention (1 year) arrives with the audit log in V1-02.
+`approval_links`.
 
 ## Backups and restore
 

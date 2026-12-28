@@ -87,7 +87,7 @@ make build       # docker build api + next build
   `example.com` fixture site, digests written to the `E2E_OUTBOX` JSONL, and a 1 s tick. The tick also runs
   035's once-per-UTC-day retention purge on the worker's database, and writes posts for the slots in the next 8 days
   (the V0 journey turns `auto_write` off after sign-up and writes its posts with Write posts).
-  `tests.e2e.ctl` offers `digest-due`, `publish-due` and `short-link`. Both tools run only with
+  `tests.e2e.ctl` offers `digest-due`, `publish-due`, `short-link` and `invite-link`. Both tools run only with
   `PROVIDERS=fake` and a loopback `DATABASE_URL`. Locally, stop `make dev-worker` before
   `make test-e2e`, or it claims the journey's jobs without the fixture site.
 - E2E specs import `test` and `expect` from `e2e/fixtures.ts`, never `@playwright/test`: it fails a test when the
@@ -215,10 +215,15 @@ make build       # docker build api + next build
   lists and syncs on every arrival; its Connect opens a new window, calls connect and points the window at the partner,
   and each return to the tab sends one sync until that account is connected; `apps/web/app/(app)/settings/` — the `/settings` index (`settings-index.tsx`: `SectionList` from
   `components/settings/section.tsx` with Social accounts for the shell's brand, `useShellBrand()` from
-  `components/shell/app-shell.tsx`, and API keys)
+  `components/shell/app-shell.tsx`, Members and API keys)
 - `apps/web/app/(app)/settings/api-keys/` — API keys for the workspace of the shell's brand (`ApiKeysSettings` in
   `components/settings/api-keys-settings.tsx`; the prototype passes fixtures); `apps/web/lib/api/api-keys.ts` —
   `apiKeysQuery`
+- `apps/web/app/(app)/settings/members/` — members and invites (`MembersSettings` in
+  `components/settings/members-settings.tsx`, `membersQuery` in `lib/api/members.ts`);
+  `apps/web/app/(public)/invite/[token]/` — the public invite page (`AuthScreen` with `invite` and `onDecline`)
+- `apps/web/lib/api/me.ts` — `meQuery` and `useMembership(brandId?)`: the membership (role) in the workspace of that
+  brand, else of the shell's brand. Never read a role from `memberships[0]`
 - `apps/web/app/(app)/brands/[id]/analytics/` — the minimal overview (`AnalyticsScreen` in
   `components/insights/analytics-screen.tsx`): 034's `GET …/analytics/overview` (first without a window; its `to`
   gives the server's today), 032's social accounts for the disconnected Banner, `GET …/posts?status=published|exported
@@ -242,6 +247,15 @@ make build       # docker build api + next build
   (`create`, `list_active`, `revoke`, `authenticate`; at most `MAX_KEYS` (25) active per workspace, `last_used_at`
   written at most once a minute), `apps/api/app/api/api_keys.py` (`GET/POST /v1/workspaces/{workspace_id}/api-keys`,
   `DELETE /v1/api-keys/{api_key_id}`)
+- Members and invites (FR-A3/A5): `Invite` in `app/domain/accounts.py` (`invites`, one open per (workspace, email), the
+  SHA-256 of its token only; the row is deleted on accept, decline, cancel or a new invite), `apps/api/app/services/invites.py` and `members.py` (the owner's row is fixed: 409 `owner_fixed`; removing a member revokes their keys),
+  router `apps/api/app/api/members.py` (`GET /v1/workspaces/{workspace_id}/members`, `POST …/invites`, `PATCH`/`DELETE
+  /v1/memberships/{membership_id}` and `/v1/invites/{invite_id}`, and the public `/v1/invite-links/{token}`,
+  `…/accept`, `…/decline`; no API keys)
+- Audit log (FR-A6): `AuditEvent`/`AuditAction` in `app/domain/audit.py` (`audit_events`, kept 1 year by retention),
+  `audit.record(db, workspace_id, action, actor_id, **details)` in `app/services/audit.py`, called in the action's own
+  transaction (it never commits; `actor_id` None for the system; the API key comes from `db.info`, set by `deps.caller`);
+  `GET /v1/workspaces/{workspace_id}/audit`. A new security-relevant action adds its name to `AuditAction` and a call
 - `apps/api/app/db/base.py` — `Base` (UUIDv7 ids, timestamps) and the `WorkspaceScoped` mixin
 - `apps/api/app/domain/` — models per aggregate; import new model modules in `app/domain/__init__.py`
 - `apps/api/app/providers/*/base.py` — provider interfaces

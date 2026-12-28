@@ -345,12 +345,21 @@ provider and viewport once.
 
 #### Real app
 
-- `/auth`: the Auth screen below on the API, without the invite view, "Reset attempts" or the
-  Prototype states pill. Server answers: wrong password (login 401, or 422 for a too-short
+- `/auth`: the Auth screen below on the API, without "Reset attempts" or the Prototype states pill;
+  an invite has its own page, `/invite/[token]`. Server answers: wrong password (login 401, or 422 for a too-short
   password) shows the mismatch banner; 429 shows "Too many attempts" counting down from
   `Retry-After`; signup 409 shows the existing-account field error; a network failure or 5xx shows
   Banner danger "Something went wrong" / "Check your connection and try again." with the fields
   kept. Sign in goes to `/brands`, sign up to `/onboarding`.
+- `/invite/[token]` (title "Join a workspace · AutoMarketer", FR-A5): the Auth screen's invite view on
+  the API, with the inviter's email ("A teammate" once their account is gone). Someone without an
+  account reads "Choose a password" (at least 10 characters); someone with one gives its password,
+  with the mismatch and "Too many attempts" banners of `/auth`. "Accept and join" signs in and goes to
+  `/brands`. "Decline" and links that can't be used replace the page with an h1, a line and "Go to
+  sign in": "Invite declined" / "You won't join, and the link no longer works."; "This invite has
+  expired" / "Ask for a new one: invites work 7 days."; "This link doesn't work" / "It may have been
+  used, cancelled or replaced by a newer invite. Check you opened the whole link from the latest
+  email.". "Couldn't reach AutoMarketer" has Try again.
 - Session gate (`app/(app)/layout.tsx`, `GET /v1/me`): while loading, an empty page container with
   `aria-busy="true"` and a visually hidden "Loading"; a 401 goes to `/auth`; any other failure
   shows Banner danger "Couldn't load your account" / "Check your connection and try again." with
@@ -545,8 +554,7 @@ provider and viewport once.
   the caption "We write each post 8 days before it goes out, for every brand in this workspace.
   Nothing is posted until you approve it." While it is on and the brand's drafts wait for its photos,
   a second caption line says "We're waiting for photos before we write this brand's posts, until {EEE
-  d MMM, HH:mm} at the latest. Use Write posts to write them now." It shows the first membership's
-  workspace
+  d MMM, HH:mm} at the latest. Use Write posts to write them now." It shows the brand's workspace's
   `auto_write`, only once `GET /v1/me` and `GET /v1/workspaces/{id}` have answered (left out when
   either fails); editors and viewers see it disabled with the Tooltip "Ask an owner or admin to
   change this". A change shows at once and PATCHes `{"auto_write": on}`; changes while it saves are
@@ -557,7 +565,7 @@ provider and viewport once.
   writing" / "Check your connection and try again." (error); on an error the Switch returns to its
   saved value.
 - `/review` (in the shell, title "Review · AutoMarketer", no pill): the Review queue on the API for
-  the first membership's workspace (`GET …/review-queue`, 50 a page), brand names and colours from
+  the workspace of the brand the switcher shows (else the first) (`GET …/review-queue`, 50 a page), brand names and colours from
   each brand's profile (a Skeleton while it loads, "Brand" on the monogram's `bg-secondary` when it
   fails) and every time in the brand zone from `waiting[].timezone`. Decisions change the loaded
   posts in place, so decided posts stay listed, dimmed, this visit; the count is the latest
@@ -1356,9 +1364,10 @@ webhooks with Send test) and Export and delete (delete needs the workspace name 
 grace with Cancel deletion).
 
 Real app (`/settings`): title "Settings · AutoMarketer", the h1 "Settings" and the phone's section
-list at every width (bordered, descriptions and chevrons shown) with two sections: Social accounts /
+list at every width (bordered, descriptions and chevrons shown) with three sections: Social accounts /
 "The accounts we post to", linked for the shell's current brand (the switcher's, which keeps the
-brand last opened) or without `?brand=` when there is none, and API keys / "Keys for your own tools"; while the brands load, one Skeleton row
+brand last opened) or without `?brand=` when there is none, Members / "Who can see this
+workspace, and what they can do", and API keys / "Keys for your own tools"; while the brands load, one Skeleton row
 in an `aria-busy` block. The other sections come with V1-23.
 
 Real app (`/settings/social-accounts?brand={id}`): one brand from `?brand=` with its name and mark,
@@ -1378,6 +1387,18 @@ several workspaces also reads "These are `{workspace}`'s keys." An editor or vie
 or admin can see and manage API keys." instead of the list. Failures: "Couldn't load the API keys"
 with Try again; toasts "Couldn't create the key" (the dialog keeps what was typed), "Couldn't revoke
 the key" / "`{name}` still works. …" and "Couldn't copy the key" / "Select it and copy it yourself."
+
+Real app (`/settings/members`): the prototype's screen for the same workspace, with emails instead of
+names. Owners and admins invite, change roles and remove; an editor or viewer sees the list with each
+role as text and no buttons. An invite past its 7 days reads "The invite expired. Invite them again to
+send a new link." and may be sent again. Your own row's button is "Leave `{workspace}`": "Leave
+`{workspace}`?" / "You lose access straight away. Posts you made stay.", "Leave", toast "You left
+`{workspace}`". What stops an invite shows at the Email field and keeps the form. Failures: "Couldn't
+load the members" with Try again; toasts "Couldn't change the role of `{email}`", "Couldn't remove
+`{email}`" and "Couldn't cancel the invite". In no workspace: "You're not in a workspace. Ask a
+workspace owner to invite you."; `/onboarding` then, and for someone who is a viewer everywhere, shows
+Banner info "You can't add a brand yet" / "Ask a workspace owner to make you an editor, then come
+back."
 
 ### Approval email (`/prototype/email/digest`) and landing pages (`/prototype/a/[token]`)
 
