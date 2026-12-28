@@ -615,12 +615,14 @@ class TestFR_L3:
         assert lines[0] == "Invalid configuration:"
         assert [line for line in lines[1:] if line.strip().startswith(name)], str(exc.value)
 
+    def test_fr_l3_the_monthly_budget_cap_is_50_by_default(self) -> None:
+        s: Any = get_settings()
+        assert s.cap_budget_usd_per_month == 50
+
     @pytest.mark.parametrize("value", ["0", "0.99", "100001", "5.001", "lots"])
     def test_fr_l3_the_monthly_budget_cap_is_checked(
         self, monkeypatch: pytest.MonkeyPatch, value: str
     ) -> None:
-        s: Any = get_settings()
-        assert s.cap_budget_usd_per_month == 50
         monkeypatch.setenv("CAP_BUDGET_USD_PER_MONTH", value)
         with pytest.raises(config_error(), match="CAP_BUDGET_USD_PER_MONTH"):
             get_settings()

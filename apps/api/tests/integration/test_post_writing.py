@@ -516,7 +516,7 @@ class TestFR_E1_OffSwitch:
         token = await committed.sign_in("owner")
         r = await env.client.get(f"/v1/workspaces/{committed.workspace_id}", headers=as_(token))
         assert r.status_code == 200, r.text
-        assert set(r.json()) == {"id", "name", "ai_images", "auto_write"}
+        assert set(r.json()) == {"id", "name", "ai_images", "auto_write", "monthly_budget_usd"}
         assert r.json()["auto_write"] is True
 
     async def test_fr_e1_s3_a_workspace_with_the_switch_off_is_skipped(
