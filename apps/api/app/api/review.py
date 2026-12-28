@@ -23,8 +23,9 @@ from app.domain.accounts import Membership
 from app.domain.reviews import RejectReason
 from app.domain.strategy import Platform
 from app.services import review
+from app.services.assets import ALT_MAX
 from app.services.post_generation import PLATFORM_RULES
-from app.services.review import ALT_MAX, VariantChange
+from app.services.review import VariantChange
 
 TEXT_MAX = max(rule.limit for rule in PLATFORM_RULES.values())  # the longest caption
 

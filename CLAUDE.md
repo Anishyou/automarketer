@@ -332,7 +332,8 @@ make build       # docker build api + next build
 - `apps/api/app/providers/image/` — `ImageProvider`, `PromptSpec`, `build_prompt` (base), `FakeImageProvider` (fake),
   `OpenAIImageProvider` (openai, `IMAGE_MODEL`, priced in `IMAGE_PRICES`); call them only through
   `ProviderRegistry.images()`, which first moderates the built prompt (flagged → 422 `prompt_rejected`) and then holds a
-  Postgres advisory-lock slot per workspace and per provider for each call
+  Postgres advisory-lock slot per workspace and per provider for each call; `ProviderRegistry.edit_image()` does the same
+  for `ImageProvider.edit` (one photo, an optional mask, `build_edit_prompt`)
 - `apps/api/app/providers/moderation/` — `ModerationProvider`, `ModerationResult` (base), `FakeModerationProvider` (fake),
   `OpenAIModerationProvider` (openai, omni-moderation-latest, free so no `UsageRecord`); call it only through
   `ProviderRegistry.moderate()`, which raises 422 `unsupported_provider` when none is configured
@@ -392,6 +393,13 @@ make build       # docker build api + next build
 - `apps/api/app/services/assets.py` — assets: upload, rights-confirmed crawled import, derived set,
   soft delete/restore (a parent's delete sets `deleted_with_parent` on the children it removed; a restore brings back only those), signed URLs; `app/services/asset_media.py` — byte sniffing, Pillow re-encode,
   focal point, dominant colours
+- `apps/api/app/services/asset_ai.py` — AI on library photos: `describe` (FR-C3), the `asset_alt_text` job that every new
+  photo and improved version queues in `assets._create` (not logos, nor images made for a post, whose alt text is their subject): a small JPEG goes
+  to `ProviderRegistry.structured(image=…)` and the answer is written only while the alt text is empty; `request_improve`/`improve`
+  (FR-C4), `POST /v1/assets/{asset_id}/improve` (`{instruction, area?}`, 422 `not_a_photo`, `image_too_narrow`, 409
+  `ai_images_off`, `improve_running`) and its `asset_improve` job (`max_attempts=1`): pixels outside the area are kept by
+  compositing, and the result is a new top-level `generated` asset (`assets.create_version`) whose `version_of` is the
+  first photo of the chain. A post on a real photo takes the photo's own alt text (`assets.alt_text_ok`)
 - `apps/api/app/services/photo_requests.py` — photo request links (FR-N1): create and email, public
   read, PIN check, owner uploads (`assets.upload_from_owner`), `SHOT_LISTS`; the token is stored only
   as its sha256 and logged as `{token}`. The draft hold (FR-E1): `Brand.drafts_held_until` (NULL = not held) is
@@ -402,8 +410,8 @@ make build       # docker build api + next build
   `SETTLE` later): `review.repick` reads the `needs_review` ids (`_repick_candidates`), then locks and re-reads each
   post in id order and puts the next owner photo on variants showing a crawled visual, or an AI image or nothing for
   lack of a real photo (`NO_PHOTO_GENERATED`/`NO_PHOTO_NONE`), as a system `edit` event (`actor_id` NULL) with the
-  reason `post_generation.OWNER_PHOTO_ARRIVED` and a `review_check`. It never touches the text, alt text, hashtags or
-  time, nor a rendered video, a deliberate AI image, an owner or uploaded photo, or a reviewer's choice
+  reason `post_generation.OWNER_PHOTO_ARRIVED` and a `review_check`. The alt text becomes the
+  photo's when it has one. It never touches the text, hashtags or time, nor a rendered video, a deliberate AI image, an owner or uploaded photo, or a reviewer's choice
   (`CHOSEN_BY_REVIEWER`)
 - `apps/api/app/services/strategy/verticals.yaml` — vertical guides (`must`/`avoid`/`angles` per vertical, plus
   `default`), read by `strategy/verticals.py` (`guide_for(profile.industry.value.vertical)`, `load_guides`)

@@ -5,6 +5,8 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from app.workers.handlers import (
+    asset_alt_text,
+    asset_improve,
     calendar_generation,
     crawl,
     digest,
@@ -47,6 +49,8 @@ HANDLERS: dict[str, Handler] = {
     "photo_repick": photo_repick.run,
     "voice_import": voice_import.run,
     "voice_samples": voice_samples.run,
+    "asset_alt_text": asset_alt_text.run,
+    "asset_improve": asset_improve.run,
     "webhook_delivery": webhook_delivery.run,
     "workspace_export": workspace_export.run,
     "workspace_export_cleanup": workspace_export.cleanup,

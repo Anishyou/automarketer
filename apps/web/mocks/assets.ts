@@ -14,7 +14,7 @@ const asset = (a: Partial<Asset> & Pick<Asset, "id" | "brandId" | "name" | "sour
   colours: [],
   focal: { x: 50, y: 50 },
   crops: CROPS,
-  versions: [{ label: "Original", at: a.addedAt ?? "2026-10-18T10:00:00Z" }],
+  versionOf: null,
   rights: "confirmed",
   origin: null,
   confirmedBy: null,
@@ -109,11 +109,6 @@ export const assets: Asset[] = [
     size: 3_100_000,
     colours: ["#8A5A35", "#1F3A2E"],
     focal: { x: 60, y: 45 },
-    versions: [
-      { label: "Original", at: "2026-10-12T14:00:00Z" },
-      { label: "Cropped 1:1", at: "2026-10-19T09:30:00Z" },
-      { label: "Warmer light", at: "2026-10-20T16:15:00Z" },
-    ],
     addedAt: "2026-10-12T14:00:00Z",
   }),
   asset({

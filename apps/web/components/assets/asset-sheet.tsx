@@ -21,13 +21,21 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { AssetPreview, displayName } from "./asset-tile";
-import { formatSize, sourceLabels, typeLabels, type Asset } from "./types";
+import { areas, formatSize, sourceLabels, typeLabels, type Asset, type ImproveAsk } from "./types";
 
 const day = (iso: string, f = "d MMM") => formatInTimeZone(iso, "Europe/London", f);
-const versionName = (i: number) => (i === 0 ? "Original" : `Version ${i + 1}`);
+// Without its original (deleted, or on a later page) the first one listed is still a version.
+const versionName = (i: number, v: Asset) => (v.versionOf ? `Version ${i + 1}` : "Original");
 
 function rightsNote(a: Asset) {
   if (a.source === "owner") return `Sent by the owner on ${day(a.addedAt)}. Rights come with it.`;
@@ -40,35 +48,48 @@ function rightsNote(a: Asset) {
 // Everything about one asset: alt text, crops, details, versions and rights (FR-C2, FR-C3, FR-C4).
 export function AssetSheet({
   asset,
-  current,
+  versions,
+  improving,
   open,
   onOpenChange,
   onSaveAlt,
   onConfirmRights,
-  onRestore,
+  onImprove,
+  onOpenVersion,
   onDelete,
   onCloseAutoFocus,
 }: {
   asset: Asset | null;
-  current: number; // index of the current version
+  versions: Asset[]; // this photo and the ones AI made from it, oldest first
+  improving: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaveAlt: (alt: string) => void;
   onConfirmRights: () => void;
-  onRestore: (version: number) => void;
+  onImprove: (ask: ImproveAsk) => Promise<boolean>;
+  onOpenVersion: (version: Asset) => void;
   onDelete: () => void;
   onCloseAutoFocus?: (e: Event) => void;
 }) {
   const id = React.useId();
   const [alt, setAlt] = React.useState(asset?.alt ?? "");
   const [altError, setAltError] = React.useState<string | null>(null);
-  const [shown, setShown] = React.useState(asset?.id);
-  // Reset the form when another asset opens.
-  if (asset && asset.id !== shown) {
-    setShown(asset.id);
-    setAlt(asset.alt);
-    setAltError(null);
+  const [shown, setShown] = React.useState(asset);
+  // Reset the form when another asset opens; an alt text that arrives never replaces typed words.
+  if (asset && asset !== shown) {
+    if (asset.id !== shown?.id || alt === shown.alt) setAlt(asset.alt);
+    if (asset.id !== shown?.id) setAltError(null);
+    setShown(asset);
   }
+
+  // Another version in the open sheet: its name says so to a screen reader.
+  const title = React.useRef<HTMLHeadingElement>(null);
+  const before = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const id = open ? (asset?.id ?? null) : null;
+    if (id && before.current && before.current !== id) title.current?.focus();
+    before.current = id;
+  }, [open, asset?.id]);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -91,7 +112,9 @@ export function AssetSheet({
               )}
             </div>
             <SheetHeader>
-              <SheetTitle className="break-words">{displayName(asset)}</SheetTitle>
+              <SheetTitle ref={title} tabIndex={-1} className="break-words">
+                {displayName(asset)}
+              </SheetTitle>
             </SheetHeader>
             <div className="-mt-3 flex flex-wrap gap-2">
               <Badge>{sourceLabels[asset.source]}</Badge>
@@ -146,7 +169,11 @@ export function AssetSheet({
                   <FieldError id={`${id}-alt-help`}>{altError}</FieldError>
                 ) : (
                   <FieldDescription id={`${id}-alt-help`}>
-                    Written by AI. Make it more specific if you can.
+                    {asset.alt
+                      ? "Written by AI. Make it more specific if you can."
+                      : asset.type === "image"
+                        ? "AI writes one soon after the upload. You can also write your own."
+                        : "Describe it in a few words."}
                   </FieldDescription>
                 )}
                 <Button
@@ -163,6 +190,10 @@ export function AssetSheet({
                   Save alt text
                 </Button>
               </section>
+            )}
+
+            {asset.type === "image" && asset.rights === "confirmed" && (
+              <Improve key={asset.id} running={improving} onImprove={onImprove} />
             )}
 
             {asset.crops.length > 0 && asset.src && (
@@ -237,27 +268,28 @@ export function AssetSheet({
             <section className="flex flex-col gap-3">
               <h3 className="text-headline">Versions</h3>
               <ul className="flex flex-col gap-2">
-                {asset.versions
-                  .map((v, i) => ({ ...v, i }))
+                {versions
+                  .map((v, i) => ({ v, name: versionName(i, v) }))
                   .reverse()
-                  .map((v) => (
-                    <li key={v.i} className="flex min-h-11 items-center justify-between gap-2">
+                  .map(({ v, name }) => (
+                    <li key={v.id} className="flex min-h-11 items-center justify-between gap-2">
                       <span className="flex flex-col">
-                        <span className="text-body font-medium">{versionName(v.i)}</span>
+                        <span className="text-body font-medium">{name}</span>
                         <span className="text-caption text-muted-foreground">
-                          {v.i === 0 ? day(v.at) : `${v.label}, ${day(v.at)}`}
+                          {v.versionOf ? `AI generated, ${day(v.addedAt)}` : day(v.addedAt)}
                         </span>
                       </span>
-                      {v.i === current ? (
+                      {v.id === asset.id ? (
                         <Badge>Current</Badge>
                       ) : (
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => onRestore(v.i)}
+                          aria-label={`Open ${name}`}
+                          onClick={() => onOpenVersion(v)}
                         >
-                          Restore
+                          Open
                         </Button>
                       )}
                     </li>
@@ -291,4 +323,78 @@ export function AssetSheet({
   );
 }
 
-export { versionName };
+// Making a new version of a photo from an instruction (FR-C4).
+function Improve({
+  running,
+  onImprove,
+}: {
+  running: boolean;
+  onImprove: (ask: ImproveAsk) => Promise<boolean>;
+}) {
+  const id = React.useId();
+  const [text, setText] = React.useState("");
+  const [area, setArea] = React.useState("whole");
+  const [error, setError] = React.useState(false);
+  return (
+    <section className="flex flex-col gap-4">
+      <h3 className="text-headline">Improve this photo</h3>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${id}-ask`}>What should change?</Label>
+        <Textarea
+          id={`${id}-ask`}
+          rows={2}
+          maxLength={500}
+          placeholder="Make the light warmer"
+          value={text}
+          disabled={running}
+          aria-invalid={error || undefined}
+          aria-describedby={`${id}-help`}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError(false);
+          }}
+        />
+        {error ? (
+          <FieldError id={`${id}-help`}>Say in a few words what should change.</FieldError>
+        ) : (
+          <FieldDescription id={`${id}-help`}>
+            AI makes a new version. This one stays as it is.
+          </FieldDescription>
+        )}
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${id}-area`}>Where?</Label>
+        <Select value={area} disabled={running} onValueChange={setArea}>
+          <SelectTrigger id={`${id}-area`} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {areas.map((a) => (
+              <SelectItem key={a.value} value={a.value}>
+                {a.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className="w-fit"
+        loading={running}
+        onClick={() => {
+          const instruction = text.trim();
+          if (instruction.length < 3) return setError(true);
+          const box = areas.find((a) => a.value === area)?.box ?? null;
+          void onImprove({ instruction, area: box });
+        }}
+      >
+        Make a new version
+      </Button>
+      <p role="status" className="text-caption text-muted-foreground empty:hidden">
+        {running ? "Making it takes about a minute. You can close this meanwhile." : ""}
+      </p>
+    </section>
+  );
+}

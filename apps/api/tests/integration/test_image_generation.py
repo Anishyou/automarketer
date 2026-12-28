@@ -383,10 +383,9 @@ class Gate:
         self.peak: dict[str, int] = {}
         self.total = 0
         self.total_peak = 0
-        base_mod = imod("base")
         outer = self
 
-        class _P(base_mod.ImageProvider):  # type: ignore[name-defined,misc]
+        class _P(imod("fake").FakeImageProvider):  # type: ignore[misc]
             async def generate(
                 self, *, model: str, prompt: str, aspect: str, n: int, seed: int | None
             ) -> Any:
@@ -400,10 +399,8 @@ class Gate:
                 finally:
                     outer.inflight[key] -= 1
                     outer.total -= 1
-                return (
-                    await imod("fake")
-                    .FakeImageProvider()
-                    .generate(model=model, prompt=prompt, aspect=aspect, n=n, seed=seed)
+                return await super().generate(
+                    model=model, prompt=prompt, aspect=aspect, n=n, seed=seed
                 )
 
         self.provider = _P()

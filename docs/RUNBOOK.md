@@ -159,7 +159,7 @@ Settings > Export and delete, for the workspace's owner only (FR-L5).
 | `S3_BUCKET` | empty | with `STORAGE_BACKEND=s3` | bucket for assets and exports |
 | `S3_ENDPOINT_URL` | AWS | no | S3-compatible endpoint (minio) |
 | `S3_REGION` | `us-east-1` | no | S3 region; credentials come from the standard `AWS_*` variables |
-| `OPENAI_API_KEY` | none | with `PROVIDERS=real` | text, image and moderation calls |
+| `OPENAI_API_KEY` | none | with `PROVIDERS=real` | text, image and moderation calls; every new photo, those sent through a photo request link too, goes to the text model for its alt text |
 | `TEXT_PROVIDER` | `openai` | no | text provider |
 | `TEXT_MODEL` | `gpt-6-luna` | no | text model; must be priced |
 | `TEXT_FALLBACK_PROVIDER` | none | with `TEXT_FALLBACK_MODEL` | fallback text provider (FR-L2) |

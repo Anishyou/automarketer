@@ -18,7 +18,6 @@ from sqlalchemy import exists, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import aliased, contains_eager
 
-from app.api.validation import CONTROL
 from app.core.errors import AppError
 from app.core.safe_http import SafeHttpClient
 from app.domain.accounts import Workspace, not_deleting
@@ -44,7 +43,6 @@ UNDO_WINDOW = timedelta(minutes=10)
 MAX_AHEAD = timedelta(days=366)
 RECOVER_LIMIT = 100  # the most posts one tick recovers
 RECOVER_DELAY = timedelta(minutes=10)  # a short provider outage has passed by then
-ALT_MAX = 250
 # A check retries infrastructure errors (a moderation outage becomes a moderation_failed flag,
 # which retry clears); a regeneration's provider failures are not retryable.
 ATTEMPTS = {
@@ -74,10 +72,6 @@ class VariantChange:
     first_comment: str | None = None  # "" clears it
     alt_text: str | None = None
     asset_id: uuid.UUID | None = None
-
-
-def alt_text_ok(value: str) -> bool:
-    return bool(value.strip()) and len(value) <= ALT_MAX and not CONTROL.search(value)
 
 
 def stored_hashtags(tags: list[str]) -> list[str]:
@@ -571,7 +565,8 @@ async def repick(
 ) -> dict[str, Any]:
     """FR-N2: the owner's photos into the brand's drafts in review that show a crawled photo, or an
     AI image or nothing for lack of a real one. The swap is a system `edit`, so the reviewer sees
-    the new photo before approving; the copy, with its alt text, stays."""
+    the new photo before approving. The copy stays; the alt text becomes the photo's when it has
+    one."""
     async with AsyncSession(engine) as db:
         post_ids = await _repick_candidates(db, workspace_id, brand_id)
     swapped = 0
@@ -588,7 +583,12 @@ async def repick(
             if not photos or photos[0].source != "owner":
                 continue
             photo = photos[0]
+            described = assets.alt_text_ok(photo.alt_text)
             diff = [_entry("asset_id", v.platform, v.asset_id, photo.id) for v in variants]
+            if described:
+                diff += [
+                    _entry("alt_text", v.platform, v.alt_text, photo.alt_text) for v in variants
+                ]
             for v in variants:
                 await _change(
                     db,
@@ -598,6 +598,7 @@ async def repick(
                         "visual_source": "owner",
                         "ai_generated": False,
                         "visual_reason": post_generation.OWNER_PHOTO_ARRIVED,
+                        **({"alt_text": photo.alt_text} if described else {}),
                     },
                 )
             _event(db, post, "edit", None, diff=diff)
@@ -809,7 +810,7 @@ async def _variant_values(
     if change.asset_id is not None and change.asset_id != variant.asset_id:
         asset = await _usable_asset(db, post, change.asset_id)
         if change.alt_text is None:
-            if not alt_text_ok(asset.alt_text):
+            if not assets.alt_text_ok(asset.alt_text):
                 raise AppError("alt_text_required", 422, "Describe the new image: add an alt text.")
             values["alt_text"] = asset.alt_text
         values.update(

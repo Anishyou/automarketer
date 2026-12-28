@@ -97,6 +97,22 @@ class TestFR_E7:
         assert result.input_tokens == 11
         assert result.output_tokens == 7
 
+    async def test_fr_c3_sends_a_photo_beside_the_prompt(self) -> None:
+        seen: list[httpx2.Request] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            seen.append(request)
+            usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+            return httpx2.Response(200, json=completion("{}", usage))
+
+        await make_provider(handler).complete_json(
+            model="gpt-6-luna", system="S", prompt="PROMPT TEXT", output=Dish, image=b"JPEG"
+        )
+        assert json.loads(seen[0].content)["messages"][1]["content"] == [
+            {"type": "text", "text": "PROMPT TEXT"},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,SlBFRw=="}},
+        ]
+
     async def test_fr_e7_8_null_content_returns_empty_text(self) -> None:
         def handler(request: httpx2.Request) -> httpx2.Response:
             usage = {"prompt_tokens": 3, "completion_tokens": 0, "total_tokens": 3}

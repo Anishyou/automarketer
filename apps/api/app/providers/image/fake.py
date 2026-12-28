@@ -1,4 +1,5 @@
-"""FakeImageProvider: small solid PNGs coloured by their seed. No network."""
+"""FakeImageProvider: small solid PNGs coloured by their seed, and photos tinted by their edit
+prompt. No network."""
 
 import hashlib
 import io
@@ -36,6 +37,21 @@ class FakeImageProvider(ImageProvider):
                 image_seed = seed + i
             images.append(GeneratedImage(_png(SIZES[aspect], image_seed), image_seed))
         return ImageResult(images, len(prompt) // 4, 0)
+
+    async def edit(
+        self, *, model: str, prompt: str, image: bytes, mask: bytes | None, size: tuple[int, int]
+    ) -> ImageResult:
+        self.calls.append(
+            {"model": model, "prompt": prompt, "image": image, "mask": mask, "size": size}
+        )
+        if self.script:
+            raise self.script.popleft()
+        r, g, b = hashlib.sha256(prompt.encode()).digest()[:3]
+        with Image.open(io.BytesIO(image)) as photo:
+            tinted = Image.blend(photo.convert("RGB"), Image.new("RGB", photo.size, (r, g, b)), 0.3)
+        buf = io.BytesIO()
+        tinted.save(buf, "PNG")
+        return ImageResult([GeneratedImage(buf.getvalue(), None)], len(prompt) // 4, 0)
 
 
 def _png(size: tuple[int, int], seed: int) -> bytes:

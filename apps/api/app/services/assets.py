@@ -15,6 +15,7 @@ import structlog
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.validation import CONTROL
 from app.core.errors import AppError
 from app.core.safe_http import SafeHttpClient
 from app.core.settings import get_settings
@@ -25,9 +26,11 @@ from app.providers.video.base import RenderedVideo
 from app.services import asset_media
 from app.services.asset_media import Rendition
 from app.services.overlay import Overlaid
+from app.workers.queue import JobQueue
 
 log = structlog.get_logger()
 
+ALT_MAX = 250  # what a post takes; a library alt text may be longer
 RESTORE_WINDOW = timedelta(days=30)
 URL_EXPIRES_IN = 900
 # The video_render job's marker on the videos it stores (FR-F1), whatever provider rendered them.
@@ -126,13 +129,56 @@ async def create_generated(
     provider: str,
     model: str,
     seed: int | None,
+    alt_text: str = "",
 ) -> AssetView:
     """FR-E3: a generated image; every row of its set carries the prompt, provider, model, seed."""
     if asset_media.sniff(data)[0] != "image":
         raise asset_media.unsupported()
-    provenance = {"prompt_used": prompt_used, "provider": provider, "model": model, "seed": seed}
+    provenance = {
+        "prompt_used": prompt_used,
+        "provider": provider,
+        "model": model,
+        "seed": seed,
+        "alt_text": alt_text,
+    }
     return await _create(
         db, storage, workspace_id, brand_id, None, data, name, logo=False, provenance=provenance
+    )
+
+
+async def create_version(
+    db: AsyncSession,
+    storage: Storage,
+    base: Asset,
+    data: bytes,
+    *,
+    user_id: uuid.UUID,
+    prompt_used: str,
+    provider: str,
+    model: str,
+) -> AssetView:
+    """FR-C4: an AI edit of `base` as an asset of its own that names the photo the chain began
+    with. It is a generated image, so posts label it as AI, with the base's origin and rights."""
+    return await _create(
+        db,
+        storage,
+        base.workspace_id,
+        base.brand_id,
+        user_id,
+        data,
+        base.name,
+        logo=False,
+        provenance={
+            "prompt_used": prompt_used,
+            "provider": provider,
+            "model": model,
+            "seed": None,
+            "version_of": base.version_of or base.id,
+            "tags": base.tags,
+            "origin_url": base.origin_url,
+            "rights_confirmed_at": base.rights_confirmed_at,
+            "rights_confirmed_by": base.rights_confirmed_by,
+        },
     )
 
 
@@ -208,6 +254,11 @@ async def create_overlaid(
         db, storage, [(asset_key(row.workspace_id, row.brand_id, row.id, "jpg"), out.data)]
     )
     return row
+
+
+def alt_text_ok(value: str) -> bool:
+    """Whether a post can take it."""
+    return bool(value.strip()) and len(value) <= ALT_MAX and not CONTROL.search(value)
 
 
 def is_rendered(asset: Asset) -> bool:
@@ -309,6 +360,14 @@ async def _create(
         db.add(row)
         await db.flush()  # the id the next child points at
         rows.append(row)
+    if common["type"] == "image" and not common["alt_text"]:  # FR-C3
+        await JobQueue.enqueue(
+            db,
+            workspace_id=workspace_id,
+            type="asset_alt_text",
+            payload={"asset_id": str(rows[0].id)},
+            max_attempts=3,
+        )
     objects = [
         (asset_key(workspace_id, brand_id, row.id, row.ext), r.data)
         for row, r in zip(rows, renditions, strict=True)
@@ -426,7 +485,7 @@ async def restore(db: AsyncSession, asset_id: uuid.UUID, workspace_id: uuid.UUID
     asset = await _load(db, asset_id, workspace_id, deleted=True)
     if asset.deleted_at is not None:
         if asset.deleted_at < datetime.now(UTC) - RESTORE_WINDOW:
-            raise _not_found()
+            raise not_found()
         await db.execute(
             update(Asset)
             .where(Asset.parent_id == asset.id, Asset.deleted_with_parent)
@@ -458,7 +517,7 @@ async def _load(
     # populate_existing: a bulk UPDATE may have changed rows this session already holds.
     asset = await db.scalar(query.execution_options(populate_existing=True))
     if asset is None:
-        raise _not_found()
+        raise not_found()
     return asset
 
 
@@ -479,5 +538,5 @@ async def _views(db: AsyncSession, assets: list[Asset]) -> list[AssetView]:
     return [AssetView(a, by_parent[a.id]) for a in assets]
 
 
-def _not_found() -> AppError:
+def not_found() -> AppError:
     return AppError("asset_not_found", 404, "Asset not found")

@@ -232,10 +232,27 @@ describe("FR-C3 ac14 asset detail sheet", () => {
     expect(sheet.querySelector("dl")).not.toBeNull();
     expect(within(sheet).getByText("Current")).toBeInTheDocument();
     expect(within(sheet).getByText(/Uploaded by Maya Sato on 12 Oct/)).toBeInTheDocument();
-    const restore = within(sheet).getAllByRole("button", { name: "Restore" });
-    expect(restore.length).toBeGreaterThanOrEqual(2);
-    fireEvent.click(restore[0]);
-    expect(await screen.findByText(/restored/)).toBeInTheDocument();
+    expect(within(sheet).getByText("Original")).toBeInTheDocument();
+  });
+
+  test("fr_c4_improving_a_photo_opens_the_new_version_and_the_original_stays", async () => {
+    await mount("nori-kitchen");
+    const sheet = await openAsset(/omakase.counter/i);
+    const make = () => within(sheet).getByRole("button", { name: "Make a new version" });
+    fireEvent.click(make());
+    expect(within(sheet).getByText("Say in a few words what should change.")).toBeInTheDocument();
+    fireEvent.change(within(sheet).getByLabelText("What should change?"), {
+      target: { value: "Make the light warmer" },
+    });
+    fireEvent.click(make());
+    expect(make()).toBeDisabled();
+    expect(await screen.findByText("New version ready", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(within(sheet).getByText("Version 2")).toBeInTheDocument();
+    expect(within(sheet).getByText(/^Made with AI on/)).toBeInTheDocument();
+    expect(within(sheet).getByRole("heading", { level: 2 })).toHaveFocus();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Open Original" }));
+    expect(within(sheet).getByText(/Uploaded by Maya Sato/)).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("What should change?")).toHaveValue("");
   });
 
   test("ac14_alt_text_is_editable_and_empty_alt_text_is_refused", async () => {

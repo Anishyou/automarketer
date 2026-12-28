@@ -25,6 +25,13 @@ class ProviderError(Exception):
 class TextProvider(ABC):
     @abstractmethod
     async def complete_json(
-        self, *, model: str, system: str, prompt: str, output: type[BaseModel]
+        self,
+        *,
+        model: str,
+        system: str,
+        prompt: str,
+        output: type[BaseModel],
+        image: bytes | None = None,
     ) -> TextCompletion:
-        """Asks for JSON matching `output`'s schema and returns the raw, unvalidated text."""
+        """Asks for JSON matching `output`'s schema, about `image` (a JPEG) when there is one, and
+        returns the raw, unvalidated text."""

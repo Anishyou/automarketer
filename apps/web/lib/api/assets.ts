@@ -34,7 +34,7 @@ export async function toAsset(a: AssetOut, me: string | undefined): Promise<Asse
     colours: a.colours,
     focal: { x: (a.focal?.x ?? 0.5) * 100, y: (a.focal?.y ?? 0.5) * 100 },
     crops: CROPS.filter((c) => a.derived.some((d) => d.variant === c)),
-    versions: [{ label: "Original", at: a.created_at }],
+    versionOf: a.version_of,
     rights: "confirmed", // the API refuses crawled imports without confirmed rights
     origin: a.origin_url,
     confirmedBy: who(a.rights_confirmed_by),
