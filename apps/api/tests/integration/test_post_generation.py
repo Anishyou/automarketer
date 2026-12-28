@@ -773,7 +773,7 @@ class TestFR_I7:
         rule = pg().PLATFORM_RULES["instagram"]
         body = "http://a.co " + "b" * (pg().body_cap(rule) - len("http://a.co "))
         hook, cta = "H" * pg().HOOK_MAX, "C" * pg().CTA_MAX
-        tags = [c * pg().TAG_MAX for c in "abcdefghijklmno"]
+        tags = [c * pg().TAG_MAX for c in "abcde"]
         copy = canned_copy("instagram", hook=hook, body=body, cta=cta, hashtags=tags)
         # The worst case fits as written, so only the shortened length can refuse it.
         caption = pg().compose("instagram", f"{hook}\n\n{body}\n\n{cta}", tags)

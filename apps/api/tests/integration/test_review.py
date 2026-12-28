@@ -1884,7 +1884,7 @@ class TestFR_E4:
         await ready(env)
         await photo(env, rig, source="owner", alt=OLD_ALT)
         post, comp = await gen_post(env, rig)
-        tags = ["one", "two", "three", "four", "five", "six"]
+        tags = ["one", "two", "three", "four", "five"]
         r = await edit(
             env, post, ig(hashtags=tags, first_comment="New comment", alt_text="New alt")
         )
@@ -1898,7 +1898,7 @@ class TestFR_E4:
         await ready(env)
         await photo(env, rig, source="owner", alt=OLD_ALT)
         post, comp = await gen_post(env, rig)
-        tags = ["one", "two", "three", "four", "five", "six"]
+        tags = ["one", "two", "three", "four", "five"]
         r = await edit(env, post, ig(asset_id=str(comp["id"]), hashtags=tags))
         assert r.status_code == 200, r.text
         assert (await variant(env, post))["asset_id"] == comp["id"]
