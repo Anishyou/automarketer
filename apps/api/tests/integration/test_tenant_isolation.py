@@ -28,7 +28,7 @@ from app.domain.calendar import CalendarSlot
 from app.domain.jobs import Job
 from app.domain.links import LinkClick, ShortLink
 from app.domain.photo_requests import PhotoRequest
-from app.domain.posts import Post, PostVariant
+from app.domain.posts import Post, PostAlternative, PostVariant
 from app.domain.publishing import PublishAttempt
 from app.domain.reviews import ReviewEvent
 from app.domain.social_accounts import AggregatorProfile, SocialAccount
@@ -227,6 +227,16 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
     ).id
     of_variant = {**of_post, "post_variant_id": variant, "platform": "instagram"}
     await add(ReviewEvent(**of_post, actor_id=user, kind="edit", version=1, diff=[]))
+    await add(
+        PostAlternative(
+            **of_post,
+            platform="instagram",
+            kind="caption",
+            job_id=uuid.uuid4(),
+            text=name,
+            hashtags=["ramen"],
+        )
+    )
     await add(
         ApprovalLink(
             **of_post,

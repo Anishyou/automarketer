@@ -124,6 +124,25 @@ def _post_copy(output: type[BaseModel]) -> str:
     return json.dumps({**_POST_COPY, "hashtags": _POST_TAGS[:n], **extra})
 
 
+_POST_HOOKS = ("First bowl at noon.", "Broth has a bedtime.", "Ask what's in the pot.")
+
+
+def _post_alternatives(output: type[BaseModel]) -> str:
+    option = next(
+        d for d in output.model_json_schema()["$defs"].values() if "hook" in d["properties"]
+    )
+    n = option["properties"]["hashtags"].get("minItems", 0)
+    extra = {"first_comment": _FIRST_COMMENT} if "first_comment" in option["properties"] else {}
+    copy = {k: _POST_COPY[k] for k in ("body", "cta")}
+    return json.dumps(
+        {
+            "options": [
+                {"hook": hook, **copy, "hashtags": _POST_TAGS[:n], **extra} for hook in _POST_HOOKS
+            ]
+        }
+    )
+
+
 # The voice of FakeAggregator's Instagram posts (FR-N3).
 _VOICE_ANALYSIS = {
     "words": ["warm", "plain-spoken", "proud"],
@@ -164,6 +183,7 @@ CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
     "CalendarIdeas": _calendar_ideas,
     "ClaimCheck": '{"claims": []}',  # the brand-safety gate (FR-E5): no unsupported claim
     "ContentPillars": json.dumps(_CONTENT_PILLARS),
+    "PostAlternatives": _post_alternatives,
     "PostCopy": _post_copy,
     "VoiceSamples": json.dumps(_VOICE_SAMPLES),
     "AltText": json.dumps({"alt_text": "A bowl of ramen on a wooden counter"}),

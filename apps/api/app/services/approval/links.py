@@ -165,7 +165,7 @@ async def tap(
         skipped = await _latest(db, post.id, ["skip"])
         return answer("used", decision="skip", at=skipped.created_at if skipped else None)
     if post.status in REWRITING:
-        rejected = await _latest(db, post.id, ["reject"])
+        rejected = await _latest(db, post.id, ["reject", "regenerate"])
         return answer(
             "open_in_app",
             reason="rewriting",

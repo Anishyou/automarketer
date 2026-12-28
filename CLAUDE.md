@@ -505,6 +505,16 @@ make build       # docker build api + next build
   `build_publishers` when None, as `publish` does.
   Review owns the moves into and out of `needs_review` (approve, reject, edit, undo, regeneration, skip); approved →
   scheduled → publishing → published/exported/failed belongs to the publisher (job 029)
+- Alternatives (FR-E6): model `PostAlternative` (`post_alternatives`, kind `caption|image`), service
+  `app/services/alternatives.py` (`request`, `make`, `offered`, `mark_chosen`), `POST`/`GET /v1/posts/{post_id}/alternatives`
+  (`{platform, kind}` → the `post_alternatives` job, one waiting per post, platform and kind). It makes 3 captions
+  (`captions_model`), or the next real photos the post doesn't show, topped up with AI images when `ai_images` is
+  `allowed`, or `fallback_only` without such a photo. The post never changes: choosing one is an ordinary `PATCH
+  /v1/posts/{post_id}` (`review.edit` stamps `chosen_at`); the others stay for A/B tests
+- Rewrite with feedback (FR-E8): `POST /v1/posts/{post_id}/regenerate` (`{base_version, feedback}`) is `review.rewrite`: a
+  `regenerate` event with the feedback as `note`, status `rejected` and the `post_regeneration` job, so undo, retry and
+  recovery work as for a reject (`SENT_BACK`). The job passes the current copy and the feedback as `changes` and keeps the
+  photos, their alt text and the visual's reason (`post_generation.Kept`), except for a video or a cover that is gone
 - Approval email (FR-G6, FR-G7): `ApprovalLink` in `app/domain/approvals.py` (`approval_links`, one row per post per
   recipient per digest email; `shown` snapshot, `total`/`blocked` counts, `used_*` the standing decision);
   `app/services/approval/links.py` (`token`/`url` HMAC-signed from the row, `tap` walks the decision table under a

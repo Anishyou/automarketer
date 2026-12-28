@@ -980,6 +980,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/posts/{post_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Regenerate Post */
+        post: operations["regenerate_post_v1_posts__post_id__regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/posts/{post_id}/alternatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Alternatives */
+        get: operations["list_alternatives_v1_posts__post_id__alternatives_get"];
+        put?: never;
+        /** Ask Alternatives */
+        post: operations["ask_alternatives_v1_posts__post_id__alternatives_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/posts/{post_id}/undo": {
         parameters: {
             query?: never;
@@ -1396,6 +1431,83 @@ export interface components {
         AcceptIn: {
             /** Password */
             password: string;
+        };
+        /**
+         * AlternativeOut
+         * @description FR-E6: a caption (text, hashtags, first_comment) or an image (asset_id, alt_text) to edit
+         *     the post with. The ones of one request share its job_id.
+         */
+        AlternativeOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "caption" | "image";
+            /** Text */
+            text: string | null;
+            /** Hashtags */
+            hashtags: string[] | null;
+            /** First Comment */
+            first_comment: string | null;
+            /** Asset Id */
+            asset_id: string | null;
+            /** Alt Text */
+            alt_text: string | null;
+            /** Ai Generated */
+            ai_generated: boolean;
+            /** Chosen At */
+            chosen_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** AlternativesIn */
+        AlternativesIn: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "caption" | "image";
+        };
+        /** AlternativesJobOut */
+        AlternativesJobOut: {
+            /**
+             * Post Id
+             * Format: uuid
+             */
+            post_id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /** AlternativesOut */
+        AlternativesOut: {
+            /** Items */
+            items: components["schemas"]["AlternativeOut"][];
         };
         Angle: string;
         /** ApiKeyCreatedOut */
@@ -2850,6 +2962,13 @@ export interface components {
             next_cursor: string | null;
             /** Waiting */
             waiting: components["schemas"]["WaitingOut"][];
+        };
+        /** RewriteIn */
+        RewriteIn: {
+            /** Base Version */
+            base_version: number;
+            /** Feedback */
+            feedback: string;
         };
         /**
          * Role
@@ -5815,6 +5934,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_post_v1_posts__post_id__regenerate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewriteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_alternatives_v1_posts__post_id__alternatives_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlternativesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_alternatives_v1_posts__post_id__alternatives_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlternativesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlternativesJobOut"];
                 };
             };
             /** @description Validation Error */

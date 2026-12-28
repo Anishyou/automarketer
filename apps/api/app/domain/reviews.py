@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, WorkspaceScoped
 from app.domain.posts import _one_of
 
-ReviewKind = Literal["approve", "reject", "edit", "undo", "regenerated", "skip"]
+ReviewKind = Literal["approve", "reject", "edit", "undo", "regenerated", "skip", "regenerate"]
 ReviewChannel = Literal["app", "email"]
 RejectReason = Literal["off_brand", "wrong_facts", "bad_image", "tone", "other"]
 
@@ -33,5 +33,5 @@ class ReviewEvent(WorkspaceScoped, Base):
     channel: Mapped[str] = mapped_column(String(8), server_default=text("'app'"))
     version: Mapped[int]
     reasons: Mapped[list[str] | None] = mapped_column(JSONB)  # reject only
-    note: Mapped[str | None] = mapped_column(Text)  # reject only
+    note: Mapped[str | None] = mapped_column(Text)  # what a reject or a regenerate asked for
     diff: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)  # edit only

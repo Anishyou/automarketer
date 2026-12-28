@@ -138,7 +138,10 @@ POST_SYSTEM = (
     "plain letters, digits and basic punctuation (no accents, emoji, currency signs or dashes). "
     "When there is a first_comment, it adds one short thought to the post. When the data has "
     "rejected, a reviewer turned down the previous version of this post for those reasons, and "
-    "the new post must avoid them. When the data has banned_words, never use any of them. When "
+    "the new post must avoid them. When the data has changes, a reviewer asked for them on the "
+    "post in changes.current: write that post again, make the changes in changes.asked as far as "
+    "the profile's facts and these rules allow, and keep what they don't mention. When the data "
+    "has banned_words, never use any of them. When "
     "the data has voice, it shows how the brand writes: match its style and use of "
     "emoji, and on Instagram its length, but never copy an example or reuse its offers, dates or "
     "facts."
@@ -163,9 +166,9 @@ def _unique_casefold(tags: list[str]) -> list[str]:
     return tags
 
 
-class PostCopy(BaseModel):
-    """The LLM's copy for one post; post_copy_model sets the platform's limits. Limits are
-    patterns, lengths and item counts so the model is valid in strict mode."""
+class CaptionCopy(BaseModel):
+    """The LLM's words for one post; `sized` sets the platform's limits. Limits are patterns,
+    lengths and item counts so the model is valid in strict mode."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -173,6 +176,11 @@ class PostCopy(BaseModel):
     body: str
     cta: str = _line(CTA_MAX)
     hashtags: list[str]
+
+
+class PostCopy(CaptionCopy):
+    """The LLM's copy for one post."""
+
     alt_text: str = _line(250)
     image_subject: str = _line(300)
     shows_real: bool
@@ -186,6 +194,11 @@ def body_cap(rule: PlatformRule) -> int:
 
 
 def post_copy_model(platform: Platform) -> type[PostCopy]:
+    return sized(platform, PostCopy)
+
+
+def sized[Copy: CaptionCopy](platform: Platform, base: type[Copy]) -> type[Copy]:
+    """`base` with the platform's limits on the body and the hashtags, and its first comment."""
     rule = PLATFORM_RULES[platform]
     # The cap is a pattern quantifier: OpenAI strict mode takes no minLength/maxLength.
     body = Annotated[str, Field(pattern=rf"^[^{MULTILINE_CHARS}]{{1,{body_cap(rule)}}}$")]
@@ -198,8 +211,23 @@ def post_copy_model(platform: Platform) -> type[PostCopy]:
     if rule.first_comment:
         extra["first_comment"] = (Annotated[str, _line(500)], ...)
     return create_model(
-        "PostCopy", __base__=PostCopy, body=(body, ...), hashtags=(tags, ...), **extra
+        base.__name__, __base__=base, body=(body, ...), hashtags=(tags, ...), **extra
     )
+
+
+def words(
+    platform: Platform, profile: BrandProfile, copy: CaptionCopy
+) -> tuple[str, list[str], str | None]:
+    """The text, hashtags and first comment a variant stores for `copy`; raises when the caption
+    is over the platform's limit as it is sent, with its links shortened."""
+    text = f"{copy.hook}\n\n{copy.body}\n\n{copy.cta}"
+    hashtags = merge_hashtags(platform, profile.hashtags.value, copy.hashtags)
+    limit = PLATFORM_RULES[platform].limit
+    if links.published_length(platform, text, hashtags) > limit:
+        raise AppError(
+            "provider_invalid_output", 502, f"The text provider's caption is over {limit}."
+        )
+    return text, hashtags, getattr(copy, "first_comment", None)
 
 
 def compose(platform: Platform, text: str, hashtags: list[str]) -> str:
@@ -287,10 +315,12 @@ def build_post_prompt(
     feedback: dict[str, Any] | None = None,
     banned_words: Sequence[str] = (),
     brand_voice: dict[str, Any] | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> str:
     """The profile's values (no confidence, no evidence: snippets are crawl text), the guide, the
     slot, the objective and the language; the brand's voice (voice.for_prompt) once it is known;
-    with `feedback` ({"reasons", "note"}), why a reviewer rejected the previous version (FR-G3)."""
+    with `feedback` ({"reasons", "note"}), why a reviewer rejected the previous version (FR-G3);
+    and `extra`, more top-level entries."""
     values = {name: field["value"] for name, field in profile.model_dump(mode="json").items()}
     local = slot.starts_at.astimezone(tz)
     angles = next((p.angles for p in fields.pillars if p.name == slot.pillar), [])
@@ -317,6 +347,7 @@ def build_post_prompt(
         data["banned_words"] = list(banned_words)
     if brand_voice is not None:
         data["voice"] = brand_voice
+    data.update(extra or {})
     return POST_PROMPT_HEADER + json.dumps(data, ensure_ascii=False)
 
 
@@ -715,6 +746,16 @@ async def check_variant(
     return flags
 
 
+@dataclass(frozen=True)
+class Kept:
+    """FR-E8: the visual a rewritten post keeps: its photo without the overlay, and the rest."""
+
+    photo: Asset
+    slides: list[Asset]
+    alt_text: str
+    reason: str
+
+
 async def draft(
     engine: AsyncEngine,
     registry: ProviderRegistry,
@@ -728,10 +769,13 @@ async def draft(
     publishers: "Mapping[Platform, Publisher]",
     feedback: dict[str, Any] | None = None,
     avoid_assets: Sequence[uuid.UUID] = (),
+    changes: dict[str, Any] | None = None,
+    kept: Kept | None = None,
 ) -> Draft:
     """The slot's variant: the copy from one LLM call, the visual and its overlay composite
     (FR-E4; not for a video draft), then the gate. `feedback` and
-    `avoid_assets` come from a reviewer's reject (FR-G3). A video slot with MIN_SCENES real photos
+    `avoid_assets` come from a reviewer's reject (FR-G3), `changes` ({"asked", "current"}) and
+    `kept` from a rewrite they asked for (FR-E8). A video slot with MIN_SCENES real photos
     gets the first as its interim photo and `as_video`. The budget is checked,
     then the daily posts cap charged, before anything else."""
     settings = get_settings()
@@ -767,26 +811,32 @@ async def draft(
         workspace_id=workspace_id,
         job_id=job_id,
         system=POST_SYSTEM,
-        prompt=build_post_prompt(profile, guide, fields, slot, tz, feedback, banned, brand_voice),
+        prompt=build_post_prompt(
+            profile,
+            guide,
+            fields,
+            slot,
+            tz,
+            feedback,
+            banned,
+            brand_voice,
+            {"changes": changes} if changes is not None else None,
+        ),
     )
     await ctx.raise_if_cancelled()
-    text = f"{copy.hook}\n\n{copy.body}\n\n{copy.cta}"
-    hashtags = merge_hashtags(platform, profile.hashtags.value, copy.hashtags)
-    if links.published_length(platform, text, hashtags) > rule.limit:  # as sent, links shortened
-        raise AppError(
-            "provider_invalid_output", 502, f"The text provider's caption is over {rule.limit}."
-        )
-    first_comment: str | None = getattr(copy, "first_comment", None)
+    text, hashtags, first_comment = words(platform, profile, copy)
 
     plan, reason = plan_visual(ai_images, copy.shows_real, photo is not None)
-    as_video = slot.format == "video" and plan == "real" and len(photos) >= MIN_SCENES
-    if slot.format == "video":
+    as_video = (
+        slot.format == "video" and plan == "real" and len(photos) >= MIN_SCENES and kept is None
+    )
+    if slot.format == "video" and kept is None:
         if as_video:
             reason += VIDEO_PLANNED
         else:
             reason += ONE_IMAGE_FEW_PHOTOS if plan == "real" else ONE_IMAGE_NO_REAL
     slides: list[Asset] = []
-    if slot.format == "carousel":
+    if slot.format == "carousel" and kept is None:
         if not rule.carousel:
             reason += ONE_IMAGE_PLATFORM.format(name=PLATFORM_NAMES[platform])
         elif plan != "real":
@@ -796,7 +846,7 @@ async def draft(
         else:
             slides = photos[1:]
     asset: Asset | None = photo if plan == "real" else None
-    if plan == "generated":
+    if plan == "generated" and kept is None:
         spec = PromptSpec(
             subject=copy.image_subject,
             style=", ".join(profile.tone.value.words)[:200],
@@ -822,6 +872,9 @@ async def draft(
     alt_text = copy.alt_text
     if asset is not None and plan == "real" and not as_video and assets.alt_text_ok(asset.alt_text):
         alt_text = asset.alt_text
+    if kept is not None:
+        asset, slides, alt_text, reason = kept.photo, kept.slides, kept.alt_text, kept.reason
+        ai_generated = any(a.source == "generated" for a in (asset, *slides))
     await ctx.raise_if_cancelled()
     composite = None
     if asset is not None and platform in OVERLAY_PLACEMENTS and not as_video:

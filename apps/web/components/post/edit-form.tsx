@@ -10,7 +10,8 @@ import { Field, FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import type { PostEditValues, ReviewPost, ReviewVariant } from "./types";
+import { Alternatives } from "./alternatives";
+import type { Alternative, Answer, PostEditValues, ReviewPost, ReviewVariant } from "./types";
 
 // The API's limits (PLATFORM_RULES): the composed caption in code points, and hashtags.
 export const CAPTION_LIMIT: Record<Platform, number> = {
@@ -174,6 +175,9 @@ export function EditForm({
   onEscape,
   onChangePhoto,
   onAddPhoto,
+  onUsePhoto,
+  alternatives,
+  photos,
   saving,
   photo,
   slides,
@@ -189,6 +193,9 @@ export function EditForm({
   onEscape: () => void;
   onChangePhoto: () => void;
   onAddPhoto: () => void;
+  onUsePhoto: (photo: { id: string; ai: boolean; altText: string }) => void;
+  alternatives: (kind: "caption" | "image") => Promise<Answer<Alternative[]>>;
+  photos: Record<string, string | null>;
   saving: boolean;
   photo: string | null | undefined; // the draft photo's URL (a video's poster)
   slides: (string | null | undefined)[]; // the URLs of the photos after the first
@@ -240,6 +247,21 @@ export function EditForm({
           {length(compose(draft.text, draft.hashtags))} of {CAPTION_LIMIT[platform]} characters
         </FieldDescription>
         {error("caption")}
+        <Alternatives
+          kind="caption"
+          ask={() => alternatives("caption")}
+          inForm={(a) => a.text === edit.text}
+          onUse={(a) =>
+            onChange({
+              text: a.text,
+              ...(platform !== "google_business" && {
+                tags: a.hashtags.map((h) => `#${h}`).join(" "),
+              }),
+              ...(platform === "instagram" && { comment: a.firstComment ?? "" }),
+              errors: { ...errors, caption: undefined, hashtags: undefined },
+            })
+          }
+        />
       </Field>
       {platform !== "google_business" && (
         <Field className="max-w-none">
@@ -348,6 +370,13 @@ export function EditForm({
           </>
         )}
         {error("photo")}
+        <Alternatives
+          kind="image"
+          ask={() => alternatives("image")}
+          inForm={(a) => a.assetId === edit.assetId}
+          onUse={(a) => onUsePhoto({ id: a.assetId!, ai: a.ai, altText: a.altText })}
+          photos={photos}
+        />
       </Field>
       {edit.assetId && (
         <Field className="max-w-none">

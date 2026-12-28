@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, type QueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./client";
 
 const POLL_MS = 1000;
@@ -31,4 +31,23 @@ export function useJob(jobId: string | null) {
         ? false
         : POLL_MS,
   });
+}
+
+const GIVE_UP_MS = 10 * 60 * 1000;
+
+// The result of a job once it succeeded, else null (also when it gets no turn in ten minutes). A
+// read that fails is tried again: the job goes on without this page.
+export async function waitForJob(queryClient: QueryClient, jobId: string) {
+  const until = Date.now() + GIVE_UP_MS;
+  for (let misses = 0; misses < 5 && Date.now() < until;) {
+    try {
+      const job = await queryClient.fetchQuery({ ...jobQuery(jobId), staleTime: 0 });
+      if (FINISHED.includes(job.status)) return job.status === "succeeded" ? job.result : null;
+      misses = 0;
+    } catch {
+      misses += 1;
+    }
+    await new Promise((r) => setTimeout(r, POLL_MS));
+  }
+  return null;
 }

@@ -5,6 +5,7 @@ import { fromZonedTime } from "date-fns-tz";
 import { compose } from "@/components/post/edit-form";
 import { ReviewQueue } from "@/components/post/review-queue";
 import type {
+  Alternative,
   Changed,
   ReviewBrand,
   ReviewFlag,
@@ -98,6 +99,12 @@ function JobWatch({ onDone }: { jobId: string; onDone: () => void }) {
   return null;
 }
 
+const otherCaptions = [
+  "One counter, eight seats, and a chef who remembers your order. See you tonight.",
+  "You could cook at home. Or you could sit down, look up, and have it handed to you.",
+  "Fresh in this morning, on the counter by six. The good seats go first.",
+];
+
 // The review queue on fixtures: decisions and edits succeed locally, a saved change is checked
 // for 1.5 s, and the Prototype states pill shows the other states.
 export default function ReviewPage() {
@@ -160,6 +167,38 @@ export default function ReviewPage() {
       now={() => Date.parse(NOW)}
       approve={decide("approved")}
       reject={decide("rejected")}
+      rewrite={decide("rejected")}
+      alternatives={async (p, platform, kind) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        const v = p.variants.find((x) => x.platform === platform)!;
+        const other = (id: string, extra: Partial<Alternative>): Alternative => ({
+          id,
+          text: "",
+          hashtags: v.hashtags,
+          firstComment: v.firstComment,
+          assetId: null,
+          altText: "",
+          ai: false,
+          ...extra,
+        });
+        return {
+          ok: true,
+          value:
+            kind === "caption"
+              ? otherCaptions.map((text, i) => other(`caption-${i}`, { text }))
+              : assets
+                  .filter(
+                    (a) =>
+                      a.brandId === p.brand.id &&
+                      a.type === "image" &&
+                      a.src &&
+                      a.id !== v.assetId &&
+                      !v.slideIds.includes(a.id),
+                  )
+                  .slice(0, 3)
+                  .map((a) => other(`photo-${a.id}`, { assetId: a.id, altText: a.alt })),
+        };
+      }}
       undo={async (p) => ({
         ok: true,
         value: {

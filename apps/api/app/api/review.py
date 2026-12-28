@@ -1,7 +1,9 @@
 """The review queue (FR-G1..G4): the queue and bulk approve under /v1/workspaces/{workspace_id}, and
-approve, reject, edit, undo and retry of one post under /v1/posts/{post_id}."""
+approve, reject, regenerate, edit, undo, retry and alternatives of one post under
+/v1/posts/{post_id}."""
 
 import uuid
+from datetime import datetime
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, Query
@@ -20,9 +22,10 @@ from app.api.posts import Access, PostOut, access, post_outs
 from app.api.validation import CONTROL, TEXT_CONTROL, refuse
 from app.core.permissions import Permission
 from app.domain.accounts import Membership
+from app.domain.posts import AlternativeKind
 from app.domain.reviews import RejectReason
 from app.domain.strategy import Platform
-from app.services import post_generation, review
+from app.services import alternatives, post_generation, review
 from app.services.assets import ALT_MAX
 from app.services.post_generation import PLATFORM_RULES
 from app.services.review import VariantChange
@@ -78,6 +81,15 @@ class RejectIn(BaseModel):
         return self
 
 
+class RewriteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_version: Version
+    feedback: Annotated[
+        str, Field(max_length=1000), refuse(TEXT_CONTROL), AfterValidator(_not_blank)
+    ]
+
+
 class VariantEditIn(BaseModel):
     """Omitted or null fields stay as they are."""
 
@@ -123,6 +135,43 @@ class PostEditIn(BaseModel):
     variants: Annotated[
         list[VariantEditIn], Field(max_length=4), AfterValidator(_one_per_platform)
     ] = []
+
+
+class AlternativesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    platform: Platform
+    kind: AlternativeKind
+
+
+class AlternativesJobOut(BaseModel):
+    post_id: uuid.UUID
+    job_id: uuid.UUID
+
+
+class AlternativeOut(BaseModel):
+    """FR-E6: a caption (text, hashtags, first_comment) or an image (asset_id, alt_text) to edit
+    the post with. The ones of one request share its job_id."""
+
+    id: uuid.UUID
+    job_id: uuid.UUID
+    platform: Platform
+    kind: AlternativeKind
+    text: str | None
+    hashtags: list[str] | None
+    first_comment: str | None
+    asset_id: uuid.UUID | None
+    alt_text: str | None
+    ai_generated: bool
+    chosen_at: datetime | None
+    created_at: datetime
+
+
+FROM_ASSET = {"alt_text", "ai_generated"}
+
+
+class AlternativesOut(BaseModel):
+    items: list[AlternativeOut]
 
 
 class BulkApproveEntryIn(BaseModel):
@@ -224,6 +273,38 @@ async def reject_post(post_id: uuid.UUID, body: RejectIn, db: Db, member: Access
     )
     (out,) = await post_outs(db, [post])
     return out
+
+
+@router.post("/{post_id}/regenerate")
+async def regenerate_post(post_id: uuid.UUID, body: RewriteIn, db: Db, member: Access) -> PostOut:
+    post = await review.rewrite(
+        db, member.workspace_id, member.user_id, post_id, body.base_version, body.feedback
+    )
+    (out,) = await post_outs(db, [post])
+    return out
+
+
+@router.post("/{post_id}/alternatives", status_code=202)
+async def ask_alternatives(
+    post_id: uuid.UUID, body: AlternativesIn, db: Db, member: Access
+) -> AlternativesJobOut:
+    job = await alternatives.request(db, member.workspace_id, post_id, body.platform, body.kind)
+    return AlternativesJobOut(post_id=post_id, job_id=job.id)
+
+
+@router.get("/{post_id}/alternatives")
+async def list_alternatives(post_id: uuid.UUID, db: Db, member: Access) -> AlternativesOut:
+    rows = await alternatives.offered(db, member.workspace_id, post_id)
+    return AlternativesOut(
+        items=[
+            AlternativeOut(
+                **{c: getattr(a, c) for c in AlternativeOut.model_fields if c not in FROM_ASSET},
+                alt_text=asset.alt_text if asset is not None else None,
+                ai_generated=asset is not None and asset.source == "generated",
+            )
+            for a, asset in rows
+        ]
+    )
 
 
 @router.patch("/{post_id}")

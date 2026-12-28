@@ -792,6 +792,106 @@ describe("FR-G2 edit panel and asset swap", () => {
     expect(bodies(PATCH)[0]!.variants).toEqual([{ platform: "instagram", slide_ids: ["a2"] }]);
   });
 
+  const alternative = (id: string, extra: Json): Json => ({
+    id,
+    job_id: "j5",
+    platform: "instagram",
+    kind: "caption",
+    text: null,
+    hashtags: null,
+    first_comment: null,
+    asset_id: null,
+    alt_text: null,
+    ai_generated: false,
+    chosen_at: null,
+    created_at: "2026-10-20T12:00:00Z",
+    ...extra,
+  });
+  const OTHERS = "/v1/posts/p1/alternatives";
+
+  test("fr_e6_a_chosen_caption_fills_the_form_and_is_saved_like_an_edit", async () => {
+    withQueue([E1]);
+    routes[`POST ${OTHERS}`] = () => json(202, { post_id: "p1", job_id: "j5" });
+    routes["GET /v1/jobs/j5"] = () => json(200, job("j5", "succeeded"));
+    routes[`GET ${OTHERS}`] = () =>
+      json(200, {
+        items: [
+          alternative("n1", { text: "One.", hashtags: ["ramen"], first_comment: "Come by." }),
+          alternative("n2", { text: "Two.", hashtags: ["ramen", "soho"] }),
+          alternative("old", { text: "From an earlier ask.", hashtags: [], job_id: "j4" }),
+        ],
+      });
+    savesOk();
+    await mount();
+    await ready();
+    const caption = await openEdit();
+    fireEvent.click(inCard().getByRole("button", { name: "Write 3 other captions" }));
+    const list = await inCard().findByRole("list", { name: "Other captions" }, SLOW);
+    expect(bodies(`POST ${OTHERS}`)).toEqual([{ platform: "instagram", kind: "caption" }]);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(count(PATCH)).toBe(0);
+    fireEvent.click(within(list).getByRole("button", { name: "Use caption 1" }));
+    expect(caption).toHaveValue("One.");
+    expect(within(list).getByRole("button", { name: "Use caption 1" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    save();
+    await waitFor(() => expect(count(PATCH)).toBe(1), SLOW);
+    expect(bodies(PATCH)[0]!.variants).toEqual([
+      { platform: "instagram", text: "One.", hashtags: ["ramen"], first_comment: "Come by." },
+    ]);
+  });
+
+  test("fr_e6_a_chosen_photo_brings_its_description", async () => {
+    withQueue([E1]);
+    routes[`POST ${OTHERS}`] = () => json(202, { post_id: "p1", job_id: "j5" });
+    routes["GET /v1/jobs/j5"] = () => json(200, job("j5", "succeeded"));
+    routes[`GET ${OTHERS}`] = () =>
+      json(200, {
+        items: [
+          alternative("n1", {
+            kind: "image",
+            asset_id: "g1",
+            alt_text: "Steam over a bowl",
+            ai_generated: true,
+          }),
+        ],
+      });
+    routes["GET /v1/assets/g1/url"] = () => json(200, { url: "https://files.test/g1.jpg" });
+    savesOk();
+    await mount();
+    await ready();
+    await openEdit();
+    fireEvent.click(inCard().getByRole("button", { name: "Show 3 other photos" }));
+    const list = await inCard().findByRole("list", { name: "Other photos" }, SLOW);
+    expect(await within(list).findByRole("img", { name: "Steam over a bowl" }, SLOW)).toBeVisible();
+    expect(within(list).getByText("AI image")).toBeVisible();
+    fireEvent.click(within(list).getByRole("button", { name: "Use photo 1" }));
+    expect(field("Photo description")).toHaveValue("Steam over a bowl");
+    save();
+    await waitFor(() => expect(count(PATCH)).toBe(1), SLOW);
+    expect(bodies(PATCH)[0]!.variants).toEqual([
+      { platform: "instagram", asset_id: "g1", alt_text: "Steam over a bowl" },
+    ]);
+  });
+
+  test.each([
+    ["none", "succeeded", "There are no other photos to show. Add some in Assets."],
+    ["a failed job", "dead", "Couldn't find others. Try again."],
+  ])("fr_e6_%s_is_said_and_the_form_stays", async (_, status, message) => {
+    withQueue([E1]);
+    routes[`POST ${OTHERS}`] = () => json(202, { post_id: "p1", job_id: "j5" });
+    routes["GET /v1/jobs/j5"] = () => json(200, job("j5", status));
+    routes[`GET ${OTHERS}`] = () => json(200, { items: [] });
+    await mount();
+    await ready();
+    await openEdit();
+    fireEvent.click(inCard().getByRole("button", { name: "Show 3 other photos" }));
+    expect(await inCard().findByText(message, {}, SLOW)).toBeVisible();
+    expect(field("Caption")).toBeVisible();
+  });
+
   test("ac17_escape_in_the_sheet_closes_only_the_sheet", async () => {
     withQueue([E1]);
     routes[ASSETS] = () => json(200, { items: [A1, A2], next_cursor: null });

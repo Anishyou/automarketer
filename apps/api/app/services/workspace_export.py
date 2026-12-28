@@ -28,7 +28,7 @@ from app.domain.calendar import CalendarSlot
 from app.domain.jobs import FINISHED, Job, JobStatus
 from app.domain.links import LinkClick, ShortLink
 from app.domain.photo_requests import PhotoRequest
-from app.domain.posts import Post, PostVariant
+from app.domain.posts import Post, PostAlternative, PostVariant
 from app.domain.publishing import PublishAttempt
 from app.domain.reviews import ReviewEvent
 from app.domain.social_accounts import AggregatorProfile, SocialAccount
@@ -63,6 +63,7 @@ EXPORTED: tuple[type[Base], ...] = (
     CalendarSlot,
     Post,
     PostVariant,
+    PostAlternative,
     ReviewEvent,
     PublishAttempt,
     Asset,

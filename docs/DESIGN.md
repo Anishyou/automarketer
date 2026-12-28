@@ -1223,6 +1223,19 @@ Purpose: approve, edit or reject each post waiting for you, fastest path first.
   Banner in the form ("Couldn't save changes" / "Check the values and try again." or "Check your
   connection and try again."; "Someone changed this post" / "Cancel to load their version, then edit
   again.").
+- Others (FR-E6): in the form a secondary sm "Write 3 other captions" under Caption and "Show 3 other
+  photos" under Photo (loading while the job runs; afterwards "Write 3 more" / "Show more"). The status
+  line reads "{n} others are ready.", "There are no other photos to show. Add some in Assets." or
+  "Couldn't write others. Try again." ("find" for photos). The list "Other captions" stacks the texts and
+  "Other photos" is a row of three squares (Badge "AI image" on AI ones), each in a bordered box with a
+  secondary "Use this" (`aria-label` "Use caption {n}" / "Use photo {n}"; "In use" with `aria-pressed` once it
+  is in the form). Using one only fills the form; Save changes saves it.
+- Ask for changes (FR-E8): above the actions "Not quite right?" (caption, muted) and a secondary sm "Ask for
+  changes", which opens Dialog "Ask for changes" / "We'll write the post again with your notes and keep its
+  photos." with the Textarea "What should change?" (1000 characters; "Tell us what to change." when empty),
+  Cancel and "Write it again". It then goes on as Reject does, with the toast "Writing it again" / "The new
+  version comes back here for you to check." and Undo, and the post's Badge reads "Rewriting". "Couldn't send
+  your notes" is a danger Banner in the dialog with the notes kept.
 - Photo picker: "Change photo" opens Sheet `side="auto"` "Choose a photo" (a bottom sheet below
   `lg`) with the brand's images as `AssetTile`s (crawled ones whose rights are unconfirmed are left
   out, as generation leaves them out), the current one with `aria-current` and the Badge "Current",

@@ -15,9 +15,10 @@ import { useToast } from "@/components/ui/toast";
 import { toAsset } from "@/lib/api/assets";
 import { api, ApiError, retryUnlessFinal } from "@/lib/api/client";
 import { meQuery, useMembership } from "@/lib/api/me";
-import { useJob } from "@/lib/api/jobs";
-import { toPostEdit, toReviewPost } from "@/lib/api/review";
+import { useJob, waitForJob } from "@/lib/api/jobs";
+import { toAlternative, toPostEdit, toReviewPost } from "@/lib/api/review";
 import type { components } from "@/lib/api/schema";
+import { toApi } from "@/lib/api/strategy";
 
 type PostOut = components["schemas"]["PostOut"];
 type Page = components["schemas"]["ReviewQueueOut"];
@@ -337,6 +338,32 @@ function Queue({ workspace }: { workspace: string | undefined }) {
             }),
           (d) => (replace(p.id, d), view(d)),
         ).then(dropGone(p.id));
+      }}
+      rewrite={(p, feedback) => {
+        return call(
+          () =>
+            api.POST("/v1/posts/{post_id}/regenerate", {
+              ...path(p.id),
+              body: { base_version: p.version, feedback },
+            }),
+          (d) => (replace(p.id, d), view(d)),
+        ).then(dropGone(p.id));
+      }}
+      alternatives={async (p, platform, kind) => {
+        const asked = await call(
+          () =>
+            api.POST("/v1/posts/{post_id}/alternatives", {
+              ...path(p.id),
+              body: { platform: toApi(platform), kind },
+            }),
+          (d) => d.job_id,
+        );
+        if (!asked.ok) return asked;
+        if (!(await waitForJob(queryClient, asked.value))) return { ok: false, status: 500 };
+        return call(
+          () => api.GET("/v1/posts/{post_id}/alternatives", path(p.id)),
+          (d) => d.items.filter((a) => a.job_id === asked.value).map(toAlternative),
+        );
       }}
       undo={(p) => {
         return call(

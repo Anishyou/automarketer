@@ -32,6 +32,7 @@ PostStatus = Literal[
     "failed",
     "skipped",  # declined from the approval email (FR-G7): this version won't go out
 ]
+AlternativeKind = Literal["caption", "image"]
 VisualSource = Literal["owner", "uploaded", "crawled", "generated", "none"]
 
 
@@ -69,6 +70,30 @@ class PostVariant(WorkspaceScoped, Base):
     ai_generated: Mapped[bool]
     visual_reason: Mapped[str] = mapped_column(Text)
     review_flags: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)  # ReviewFlag dumps
+
+
+class PostAlternative(WorkspaceScoped, Base):
+    """FR-E6: one of the captions or images offered in place of a variant's. The ones nobody chose
+    stay, for A/B tests (FR-I4)."""
+
+    __tablename__ = "post_alternatives"
+    __table_args__ = (
+        CheckConstraint(_one_of("kind", get_args(AlternativeKind)), name="kind_valid"),
+        Index("ix_post_alternatives_post_id_id", "post_id", "id"),
+    )
+
+    post_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"))
+    platform: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(8))
+    job_id: Mapped[uuid.UUID]  # the job that made it and its siblings; that row is purged
+    # A caption's values, in their stored form, or an image's asset.
+    text: Mapped[str | None] = mapped_column(Text)
+    hashtags: Mapped[list[str] | None] = mapped_column(JSONB)
+    first_comment: Mapped[str | None] = mapped_column(Text)
+    asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("assets.id", ondelete="CASCADE"), index=True
+    )
+    chosen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Post(WorkspaceScoped, Base):
