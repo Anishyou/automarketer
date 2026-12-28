@@ -196,7 +196,7 @@ export function AddPostSheet({
         <SheetHeader>
           <SheetTitle>Add a post</SheetTitle>
           <SheetDescription>
-            We write it from your idea. Until it&apos;s written, generating the next 4 weeks again
+            We write it from your idea. Until it&apos;s written, generating the calendar again
             replaces it.
           </SheetDescription>
         </SheetHeader>

@@ -127,12 +127,19 @@ export type WizardStrategy = {
   save: (value: Strategy) => Promise<boolean>; // false when it failed (and said so)
 };
 // The First calendar without `plans`: nothing planned (no strategy saved), planning, failed, or
-// the plan from `start` (ISO) in `timezone`; `held` while the drafts wait for the owner's photos.
+// the plan of `weeks` weeks from `start` (ISO) in `timezone`; `held` while the drafts wait for the owner's photos.
 export type WizardCalendar =
   | { state: "none" }
   | { state: "planning"; progress: number }
   | { state: "failed"; onRetry: () => void }
-  | { state: "ready"; slots: CalendarSlot[]; timezone: string; start: string; held: boolean };
+  | {
+      state: "ready";
+      slots: CalendarSlot[];
+      timezone: string;
+      start: string;
+      weeks: number;
+      held: boolean;
+    };
 // The Accounts step without `plans`, on the caller's social accounts (FR-H8). `onOpen` runs on
 // every arrival and returns the cleanup for leaving; `onConnect` runs inside the click.
 export type WizardAccounts = {
@@ -1103,7 +1110,7 @@ export function OnboardingWizard({
     }
 
     case "calendar": {
-      title = "Your first 4 weeks";
+      title = firstCalendar ? "Your first weeks" : "Your first 4 weeks"; // a real plan may be longer
       primary = (
         <Button asChild className="flex-1 lg:flex-none">
           <Link href={finish[path].href}>{finish[path].label}</Link>
@@ -1121,7 +1128,7 @@ export function OnboardingWizard({
           content = (
             <Banner
               variant="danger"
-              title="Couldn't plan your first 4 weeks"
+              title="Couldn't plan your first weeks"
               description="Try again, or plan it later from the calendar."
               action={
                 <Button type="button" variant="secondary" size="sm" onClick={firstCalendar.onRetry}>
@@ -1157,6 +1164,7 @@ export function OnboardingWizard({
                 slots={firstCalendar.slots}
                 start={firstCalendar.start}
                 timezone={firstCalendar.timezone}
+                weeks={firstCalendar.weeks}
               />
             </div>
           );

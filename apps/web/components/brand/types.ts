@@ -113,6 +113,7 @@ export type Strategy = {
   pillars: Pillar[];
   languages: { name: string; on: boolean }[];
   mix: { images: number; carousels: number; videos: number };
+  country: string | null; // the brand's, as an ISO code; its holidays and seasons (FR-D6)
   autopilot: boolean;
   proposed: boolean;
   savedAt: string | null;

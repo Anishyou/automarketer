@@ -11,14 +11,7 @@ import { api, ApiError, isUnauthenticated } from "@/lib/api/client";
 import { jobQuery, useJob } from "@/lib/api/jobs";
 import { answer } from "@/lib/api/post-detail";
 import type { components } from "@/lib/api/schema";
-import {
-  NEXT_4_WEEKS,
-  strategyQuery,
-  toApi,
-  toSlot,
-  toStrategy,
-  useBrandHeader,
-} from "@/lib/api/strategy";
+import { strategyQuery, toApi, toSlot, toStrategy, useBrandHeader } from "@/lib/api/strategy";
 import { workspaceQuery } from "@/lib/api/workspace";
 
 type Out = components["schemas"]["CalendarOut"];
@@ -134,6 +127,7 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
   });
 
   const [genJob, setGenJob] = React.useState<string | null>(null);
+  const [genWeeks, setGenWeeks] = React.useState(4); // what the job plans
   const job = useJob(genJob);
   const status = job.data?.status;
   const result = job.data?.result as { outcome?: string; slots?: number } | null | undefined;
@@ -150,18 +144,21 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
     else
       toast({
         variant: "success",
-        title: "Next 4 weeks planned",
+        title: `Next ${genWeeks} weeks planned`,
         description: `${result?.slots ?? 0} posts planned. Nothing is posted until you approve it.`,
       });
-  }, [genJob, status, result, queryClient, brandId, toast]);
+  }, [genJob, genWeeks, status, result, queryClient, brandId, toast]);
 
   const generate = async () => {
     try {
       const { data, error, response } = await api.POST("/v1/brands/{brand_id}/calendar/generate", {
         params: { path: { brand_id: brandId } },
-        body: NEXT_4_WEEKS,
+        body: {},
       });
-      if (data) return setGenJob(data.job_id);
+      if (data) {
+        setGenWeeks(data.weeks);
+        return setGenJob(data.job_id);
+      }
       if (new ApiError(response.status, error).code === "strategy_not_saved")
         return toast({
           variant: "error",
@@ -487,7 +484,7 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
       generating={
         genJob
           ? {
-              title: "Planning the next 4 weeks",
+              title: `Planning the next ${genWeeks} weeks`,
               count: `${progress} %`,
               value: progress,
               label: "Planning posts",
@@ -495,6 +492,7 @@ export function ApiCalendar({ brandId }: { brandId: string }) {
           : null
       }
       onGenerate={generate}
+      weeks={planned.data?.default_weeks}
       onWritePosts={writePosts}
       onMove={moveSlot}
       canMove={canEdit}

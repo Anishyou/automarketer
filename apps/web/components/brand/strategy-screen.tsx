@@ -101,6 +101,7 @@ export function StrategyScreen({
   save,
   suggestion = null,
   onSuggest,
+  canEdit = true,
   children,
 }: {
   brand: HeaderBrand;
@@ -113,6 +114,7 @@ export function StrategyScreen({
   save: (value: Strategy) => Promise<StrategySave>;
   suggestion?: PillarSuggestion;
   onSuggest?: () => void;
+  canEdit?: boolean; // false: the strategy is shown, and nothing in it can be changed
   children?: React.ReactNode;
 }) {
   const { show: toast } = useToast();
@@ -156,7 +158,8 @@ export function StrategyScreen({
               : undefined
           }
           actions={
-            ready && (
+            ready &&
+            canEdit && (
               // Phone: a bar fixed above the tab bar. Desktop: beside the title.
               <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 border-t bg-background px-4 py-3 supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-xl lg:static lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
                 <Button className="w-full lg:w-auto" loading={saving} onClick={submit}>
@@ -166,19 +169,25 @@ export function StrategyScreen({
             )
           }
         />
-        {ready && value.proposed && (
+        {ready && !canEdit && (
+          <Banner
+            title="You can't change this strategy"
+            description="Ask someone who can edit it."
+          />
+        )}
+        {ready && canEdit && value.proposed && (
           <Banner
             title="We proposed this from your brand profile"
             description="Change anything, then save. Nothing is planned until you do."
           />
         )}
-        {ready && <PillarSuggestionBanner suggestion={suggestion} onRetry={onSuggest} />}
+        {ready && canEdit && <PillarSuggestionBanner suggestion={suggestion} onRetry={onSuggest} />}
       </div>
       {load === "loading" && <StrategySkeleton />}
       {load === "error" && <StrategyLoadError onRetry={onRetry} />}
       {ready && (
         // Locked while saving, so nothing typed meanwhile is lost when the saved strategy returns.
-        <fieldset ref={formRef} disabled={saving} className="max-w-3xl min-w-0">
+        <fieldset ref={formRef} disabled={saving || !canEdit} className="max-w-3xl min-w-0">
           <StrategyForm value={value} errors={errors} onChange={onChange} />
         </fieldset>
       )}
