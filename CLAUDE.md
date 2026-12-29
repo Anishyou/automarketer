@@ -75,7 +75,7 @@ Identical to `factory/factory.config.json`:
 ```bash
 make lint        # ruff check + ruff format --check + eslint/prettier + pip-audit + pnpm audit (AUDIT=0 skips audits offline)
 make typecheck   # mypy --strict (apps/api) + tsc --noEmit (apps/web)
-make test        # pytest -q --cov (needs postgres from compose; testcontainers fallback) + vitest
+make test        # pytest --cov in one process per CPU, at most 4 (needs postgres from compose; testcontainers fallback) + vitest
 make build       # docker build api + next build
 ```
 
@@ -98,6 +98,9 @@ make build       # docker build api + next build
 - E2E specs import `test` and `expect` from `e2e/fixtures.ts`, never `@playwright/test`: it fails a test when the
   Content-Security-Policy blocked anything.
 - Name tests after the acceptance criterion: `test_fr_b2_rejects_private_ip`.
+- `make test` runs the API suite through `python -m tests.parallel`: each process takes every nth test
+  (`TEST_SHARD`, in `tests/conftest.py`) on a database it creates and drops, so a test must not rely on another one
+  having run before it.
 - `make bench` (`python -m tests.bench`, NFR-P1/P3) measures the performance targets in a throwaway database next to
   `DATABASE_URL`'s (`PROVIDERS=fake`, loopback only) and exits 1 when one is missed; run it alone on the machine.
   `tests/bench/data.py` `fill` writes its big workspace, which `tests/integration/test_query_plans.py` reads too: a new

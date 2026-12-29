@@ -26,7 +26,7 @@ typecheck:
 	$(WEB) pnpm tsc --noEmit
 
 test:
-	$(API) uv run pytest -q --cov=app --cov-fail-under=70
+	$(API) uv run python -m tests.parallel
 	$(WEB) pnpm vitest run
 
 test-e2e:
