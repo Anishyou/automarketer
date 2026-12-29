@@ -2,6 +2,7 @@
 the Pillow re-encode, and the derived set (thumbnail, focal-point crops, dominant colours)."""
 
 import io
+import math
 import re
 import struct
 from dataclasses import dataclass
@@ -180,6 +181,33 @@ def decode(data: bytes, ext: str) -> Image.Image:
     img = img.convert("RGBA" if img.has_transparency_data else "RGB")
     img.info = {}  # EXIF, XMP, ICC, text chunks: savers fall back to info for some of them
     return img
+
+
+def fit_image(
+    data: bytes, ext: str, *, ratio: tuple[float, float] | None, max_bytes: int | None
+) -> Rendition:
+    """FR-H5: the image as a JPEG a platform takes: transparent parts on white, cropped around the
+    centre to an aspect (width / height) within `ratio`, and made smaller until it is at most
+    `max_bytes`. CPU-bound: run it in a thread."""
+    img = decode(data, ext)
+    if img.mode == "RGBA":
+        img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img)
+    img = img.convert("RGB")
+    if ratio is not None:
+        w, h = img.size
+        low, high = ratio
+        # Rounded towards the inside, so the result never misses the limit by a pixel.
+        if w / h < low:
+            h = max(1, math.floor(w / low))
+        elif w / h > high:
+            w = max(1, math.floor(h * high))
+        left, top = (img.width - w) // 2, (img.height - h) // 2
+        img = img.crop((left, top, left + w, top + h))
+    out = _encode(img, "jpg")
+    while max_bytes is not None and len(out) > max_bytes and min(img.size) > 1:
+        img = img.resize((max(1, img.width * 4 // 5), max(1, img.height * 4 // 5)))
+        out = _encode(img, "jpg")
+    return Rendition("fit", out, "jpg", img.width, img.height)
 
 
 def _encode(img: Image.Image, ext: str) -> bytes:

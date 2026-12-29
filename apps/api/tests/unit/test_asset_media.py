@@ -128,3 +128,39 @@ class TestFR_C3:
         img = Image.new("RGB", (400, 400), "#ff0000")
         img.paste(Image.new("RGB", (400, 100), "#0000ff"), (0, 300))
         assert media().dominant_colours(img) == ["#ff0000", "#0000ff"]
+
+
+class TestFitImage:
+    def _image(self, size: tuple[int, int], mode: str = "RGB", ext: str = "webp") -> bytes:
+        buf = io.BytesIO()
+        colour = (200, 30, 30, 0) if mode == "RGBA" else (200, 30, 30)
+        Image.new(mode, size, colour).save(buf, media().PIL_FORMATS[ext])
+        return buf.getvalue()
+
+    def test_fr_h5_a_webp_becomes_a_jpeg_of_the_same_size(self) -> None:
+        out = media().fit_image(self._image((40, 50)), "webp", ratio=(0.8, 1.91), max_bytes=None)
+        assert (out.ext, out.width, out.height) == ("jpg", 40, 50)
+        assert media().sniff(out.data) == ("image", "jpg")
+
+    @pytest.mark.parametrize("size", [(101, 999), (999, 101), (7, 1000), (1000, 7), (333, 1001)])
+    def test_fr_h5_an_odd_aspect_is_cropped_inside_the_limits(self, size: tuple[int, int]) -> None:
+        out = media().fit_image(self._image(size), "webp", ratio=(0.8, 1.91), max_bytes=None)
+        assert out.width is not None and out.height is not None
+        assert 0.8 <= out.width / out.height <= 1.91
+        assert min(out.width, out.height) == min(size)  # only the long side is cut
+
+    def test_fr_h5_too_many_bytes_make_it_smaller(self) -> None:
+        noise = Image.effect_noise((600, 600), 100).convert("RGB")
+        buf = io.BytesIO()
+        noise.save(buf, "PNG")
+        out = media().fit_image(buf.getvalue(), "png", ratio=None, max_bytes=60_000)
+        assert len(out.data) <= 60_000
+        assert out.width == out.height
+        assert out.width is not None and 100 < out.width < 600
+
+    def test_fr_h5_transparent_parts_become_white(self) -> None:
+        out = media().fit_image(
+            self._image((20, 20), "RGBA", "png"), "png", ratio=None, max_bytes=None
+        )
+        with Image.open(io.BytesIO(out.data)) as im:
+            assert im.getpixel((10, 10)) == (255, 255, 255)

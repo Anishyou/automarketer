@@ -258,6 +258,46 @@ async def create_overlaid(
     return row
 
 
+def fit_variant(platform: str) -> str:
+    return f"fit:{platform}"
+
+
+async def create_fit(
+    db: AsyncSession, storage: Storage, original: Asset, platform: str, out: Rendition
+) -> None:
+    """FR-H5: `out` as the original's rendition for one platform, with its provenance; nothing once
+    the original is deleted or has one. The lock lets one caller store it and holds off a delete
+    of the original until it is committed."""
+    live = await db.scalar(
+        select(Asset.id)
+        .where(Asset.id == original.id, Asset.deleted_at.is_(None))
+        .with_for_update(key_share=True)
+    )
+    made = await db.scalar(
+        select(Asset.id)
+        .where(Asset.parent_id == original.id, Asset.variant == fit_variant(platform))
+        .where(Asset.deleted_at.is_(None))
+        .limit(1)
+    )
+    if live is None or made is not None:
+        return
+    row = Asset(
+        parent_id=original.id,
+        variant=fit_variant(platform),
+        ext=out.ext,
+        size_bytes=len(out.data),
+        width=out.width,
+        height=out.height,
+        colours=[],
+        tags=[],
+        **{name: getattr(original, name) for name in OVERLAY_COPIED},
+    )
+    db.add(row)
+    await db.flush()
+    key = asset_key(row.workspace_id, row.brand_id, row.id, row.ext)
+    await _store(db, storage, [(key, out.data)])
+
+
 def alt_text_ok(value: str) -> bool:
     """Whether a post can take it."""
     return bool(value.strip()) and len(value) <= ALT_MAX and not CONTROL.search(value)
@@ -540,7 +580,7 @@ async def _views(db: AsyncSession, assets: list[Asset]) -> list[AssetView]:
         .where(
             Asset.parent_id.in_([a.id for a in assets]),
             Asset.deleted_at.is_(None),
-            Asset.variant != OVERLAY,  # a post's composite, not a rendition
+            Asset.variant.in_(asset_media.VARIANTS),  # not a post's composite or a platform's fit
         )
         .execution_options(populate_existing=True)
     )
