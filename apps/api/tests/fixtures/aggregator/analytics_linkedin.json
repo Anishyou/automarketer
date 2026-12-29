@@ -1,0 +1,52 @@
+{
+  "call": "post_analytics",
+  "args": {
+    "profile_key": "test-profile-key",
+    "platform": "linkedin",
+    "remote_id": "test-post-li"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/analytics/post",
+    "headers": {
+      "Authorization": "Bearer test-api-key",
+      "Profile-Key": "test-profile-key"
+    },
+    "json": {
+      "id": "test-post-li",
+      "platforms": [
+        "linkedin"
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "json": {
+      "status": "success",
+      "id": "test-post-li",
+      "linkedin": {
+        "id": "test-post-li",
+        "analytics": {
+          "impressionCount": 820,
+          "uniqueImpressionsCount": 610,
+          "likeCount": 24,
+          "commentCount": 3,
+          "shareCount": 2,
+          "clickCount": 41
+        }
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "impressions": 820,
+      "reach": 610,
+      "likes": 24,
+      "comments": 3,
+      "shares": 2,
+      "saves": null,
+      "clicks": 41
+    }
+  },
+  "fake": false
+}

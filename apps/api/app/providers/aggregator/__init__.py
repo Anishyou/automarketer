@@ -7,7 +7,7 @@ from app.providers.aggregator.client import (
     AggregatorError,
     AggregatorInDoubt,
     AggregatorPost,
-    facebook_text,
+    post_text,
 )
 from app.providers.aggregator.fake import (
     FAKE_API_KEY,
@@ -23,7 +23,7 @@ __all__ = [
     "AggregatorInDoubt",
     "AggregatorPost",
     "build_aggregator",
-    "facebook_text",
+    "post_text",
 ]
 
 

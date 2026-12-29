@@ -28,7 +28,6 @@ from app.api.deps import Db, authorize
 from app.api.validation import CONTROL, TEXT_CONTROL, ZoneName, refuse
 from app.core.permissions import Permission
 from app.domain.brands import Brand, Digest
-from app.domain.social_accounts import SocialPlatform
 from app.domain.strategy import Platform
 from app.providers.storage.base import Storage
 from app.services import brands
@@ -180,7 +179,7 @@ class BrandSummaryOut(BaseModel):
     colour: str | None
     next_post: NextPostOut | None
     needs_review: int
-    accounts: list[SocialPlatform]
+    accounts: list[Platform]
     covers: list[str]
 
 

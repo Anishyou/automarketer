@@ -144,7 +144,7 @@ async def plaintext_key(app: FastAPI, engine: AsyncEngine, brand_id: uuid.UUID) 
 def by_platform(response: httpx.Response) -> dict[str, dict[str, Any]]:
     assert response.status_code == 200, response.text
     items = response.json()["items"]
-    assert [i["platform"] for i in items] == ["instagram", "facebook", "gbp"]
+    assert [i["platform"] for i in items] == ["instagram", "facebook", "gbp", "linkedin"]
     assert all(set(i) == ITEM_KEYS for i in items)
     return {i["platform"]: i for i in items}
 

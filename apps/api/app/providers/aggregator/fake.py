@@ -11,8 +11,8 @@ import uuid
 from typing import Any
 
 from app.core.safe_http import MockTransport, Request, Response
-from app.domain.social_accounts import SOCIAL_PLATFORMS, SocialPlatform
-from app.domain.strategy import PLATFORM_NAMES
+from app.domain.social_accounts import SOCIAL_PLATFORMS
+from app.domain.strategy import PLATFORM_NAMES, Platform
 from app.providers.aggregator.client import FROM_WIRE, WIRE
 
 FAKE_HOST = "aggregator.fake.invalid"
@@ -72,8 +72,8 @@ def _history() -> list[dict[str, Any]]:
 
 class FakeAggregator:
     def __init__(self) -> None:
-        # profile key -> platform -> handle, read on every request; an absent key has all three.
-        self.linked: dict[str, dict[SocialPlatform, str]] = {}
+        # profile key -> platform -> handle, read on every request; an absent key has them all.
+        self.linked: dict[str, dict[Platform, str]] = {}
         self.posts: dict[str, dict[str, Any]] = {}  # idempotencyKey -> the first response
         self.analytics: dict[str, dict[str, Any]] = {}  # post id -> analytics, else the default
         self.history: dict[str, list[dict[str, Any]]] = {}  # profile key -> posts, else default
@@ -99,7 +99,7 @@ class FakeAggregator:
             return _scripted(self.fail_after_record.pop(0))
         return response
 
-    def _linked(self, key: str) -> dict[SocialPlatform, str]:
+    def _linked(self, key: str) -> dict[Platform, str]:
         if key in self.linked:
             return self.linked[key]
         return {p: f"{p}-{key[-6:]}" for p in SOCIAL_PLATFORMS}

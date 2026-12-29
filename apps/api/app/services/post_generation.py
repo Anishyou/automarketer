@@ -77,13 +77,16 @@ class PlatformRule:
     first_comment: bool
     aspect: Aspect
     carousel: bool = True  # a post may show several photos
+    link_room: int = 0  # characters a generated caption leaves for a link sent in the text
 
 
 PLATFORM_RULES: dict[Platform, PlatformRule] = {
     "instagram": PlatformRule(2200, 3, 5, link=False, first_comment=True, aspect="4:5"),
     "facebook": PlatformRule(63206, 5, 15, link=True, first_comment=False, aspect="1:1"),
     "gbp": PlatformRule(1500, 0, 0, link=True, first_comment=False, aspect="1:1", carousel=False),
-    "linkedin": PlatformRule(3000, 5, 15, link=True, first_comment=False, aspect="1:1"),
+    "linkedin": PlatformRule(
+        3000, 5, 15, link=True, first_comment=False, aspect="1:1", link_room=100
+    ),
 }
 # FR-E4: the overlay placement of a platform's image posts; each canvas has the platform's aspect.
 OVERLAY_PLACEMENTS: dict[Platform, Placement] = {
@@ -138,7 +141,9 @@ POST_SYSTEM = (
     "true only when printing the hook on the image helps the post (for example an offer, an "
     f"event or a date), the hook is at most {overlay.HEADLINE_MAX} characters, and it uses only "
     "plain letters, digits and basic punctuation (no accents, emoji, currency signs or dashes). "
-    "When there is a first_comment, it adds one short thought to the post. When the data has "
+    "When there is a first_comment, it adds one short thought to the post. On LinkedIn, write for "
+    "people at work: what the brand learned, does or offers that is useful to them, in short "
+    "paragraphs and with few emoji. When the data has "
     "rejected, a reviewer turned down the previous version of this post for those reasons, and "
     "the new post must avoid them. When the data has changes, a reviewer asked for them on the "
     "post in changes.current: write that post again, make the changes in changes.asked as far as "
@@ -190,9 +195,10 @@ class PostCopy(CaptionCopy):
 
 
 def body_cap(rule: PlatformRule) -> int:
-    """The body's most characters: the limit less the worst case of every other caption part."""
+    """The body's most characters: the limit less the worst case of every other caption part and
+    of a link that is sent in the text."""
     tags = 2 + rule.max_tags * (TAG_MAX + 2) - 1 if rule.max_tags else 0  # "\n\n#tag #tag"
-    return min(BODY_MAX, rule.limit - HOOK_MAX - CTA_MAX - 4 - tags)
+    return min(BODY_MAX, rule.limit - HOOK_MAX - CTA_MAX - 4 - tags - rule.link_room)
 
 
 def post_copy_model(platform: Platform) -> type[PostCopy]:

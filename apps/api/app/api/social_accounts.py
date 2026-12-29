@@ -3,7 +3,7 @@ hosted connect link and the sync after the member returns from the partner page.
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict
@@ -12,6 +12,7 @@ from app.api.brand_profile import BrandAccess, brand_access
 from app.api.deps import Db
 from app.core.security import SecretBox
 from app.core.settings import Settings, get_settings
+from app.domain.strategy import Platform
 from app.providers.aggregator import AggregatorClient
 from app.services import social_accounts
 from app.services.social_accounts import AccountStatus, AccountView, ReturnTo
@@ -45,7 +46,7 @@ class ConnectOut(BaseModel):
 
 
 class SocialAccountOut(BaseModel):
-    platform: Literal["instagram", "facebook", "gbp"]
+    platform: Platform
     status: AccountStatus
     handle: str | None
     connected_at: datetime | None

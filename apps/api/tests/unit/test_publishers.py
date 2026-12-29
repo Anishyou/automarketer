@@ -234,7 +234,7 @@ class TestFR_H2:
 class TestFR_H8:
     # AC 5: build_publishers (rewrites job 029's test_fr_h2_4_*: V0-30 is built)
     @pytest.mark.parametrize("mode", ["fake", "real"])
-    def test_fr_h8_5_v0_platforms_share_one_aggregator_publisher(
+    def test_fr_h8_5_the_platforms_share_one_aggregator_publisher(
         self, tmp_path: Path, mode: str
     ) -> None:
         settings = Settings(_env_file=None) if mode == "fake" else real_settings()
@@ -242,14 +242,9 @@ class TestFR_H8:
         assert set(routes) == PLATFORMS
         aggregator = routes["instagram"]
         assert isinstance(aggregator, pub("aggregator").AggregatorPublisher)
-        assert routes["facebook"] is aggregator
-        assert routes["gbp"] is aggregator
+        assert all(p is aggregator for p in routes.values())
         assert aggregator.supports_idempotency is True
         assert aggregator.publishes_ahead is False
-        linkedin = routes["linkedin"]
-        assert isinstance(linkedin, pub("export").ExportPublisher)
-        assert not isinstance(linkedin, pub("aggregator").AggregatorPublisher)
-        assert linkedin.publishes_ahead is True
 
     async def test_fr_h8_5_fake_mode_round_trip_without_the_network(self) -> None:
         aggregator = importlib.import_module("app.providers.aggregator")
@@ -259,7 +254,7 @@ class TestFR_H8:
         back = f"http://localhost:5111/settings/social-accounts?brand={BRAND_ID}"
         assert await client.connect_url(key, back) == back
         linked = await client.linked_accounts(key)
-        assert set(linked) == {"instagram", "facebook", "gbp"}
+        assert set(linked) == PLATFORMS
         result = await client.post(
             key,
             platform="gbp",
