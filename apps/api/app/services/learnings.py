@@ -33,6 +33,20 @@ async def for_prompt(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.U
     return [row.text for row in await current(db, workspace_id, brand_id)]
 
 
+async def removed(db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID) -> Sequence[str]:
+    """What people removed, the latest first: the weekly job never gives these again."""
+    found = await db.scalars(
+        select(Learning.text)
+        .where(
+            Learning.workspace_id == workspace_id,
+            Learning.brand_id == brand_id,
+            Learning.ended_reason == "removed",
+        )
+        .order_by(Learning.ended_at.desc(), Learning.id.desc())
+    )
+    return found.all()
+
+
 async def _open(db: AsyncSession, workspace_id: uuid.UUID, learning_id: uuid.UUID) -> Learning:
     """A current learning, under its brand's lock, which the weekly job takes too."""
     query = select(Learning).where(

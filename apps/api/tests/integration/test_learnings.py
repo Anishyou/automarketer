@@ -210,6 +210,57 @@ class TestJob:
         job, _ = await run(c, brand, answer())
         assert job["result"] == {"outcome": "learned", "added": 0, "ended": 0}
         assert len(await texts(c, brand)) == 3
+        # Nor does one that only repeats a pinned one.
+        job, _ = await run(c, brand, answer(("Pinned.", [], None)))
+        assert job["result"] == {"outcome": "learned", "added": 0, "ended": 0}
+
+    async def test_fr_i5_a_removed_learning_never_comes_back(self, committed: Committed) -> None:
+        c = committed
+        brand = await add_brand(c.engine, c.workspace_id)
+        await measured(c, brand)
+        await add(c, brand, "Never post memes.", ended_at=NOW, ended_reason="removed")
+        await add(c, brand, "Post at 6pm.", ended_at=NOW, ended_reason="replaced")
+        job, fake = await run(
+            c, brand, answer(("never post memes.", [], None), ("Post at 6pm.", [], None))
+        )
+        assert job["result"] == {"outcome": "learned", "added": 1, "ended": 0}
+        assert sent_data(fake)["removed_learnings"] == ["Never post memes."]
+        assert await texts(c, brand) == ["Post at 6pm."]
+
+    async def test_fr_i5_two_that_differ_only_in_case_both_count(
+        self, committed: Committed
+    ) -> None:
+        c = committed
+        brand = await add_brand(c.engine, c.workspace_id)
+        await measured(c, brand)
+        for first in "Aa":
+            await add(c, brand, first + "x" * 299)
+        new: list[tuple[str, list[int], str | None]] = [
+            (letter * 300, [], None) for letter in "bcdef"
+        ]
+        job, _ = await run(c, brand, answer(*new))
+        assert job["result"] == {"outcome": "learned", "added": 5, "ended": 2}
+        assert sum(map(len, await texts(c, brand))) == LIMIT
+
+    async def test_fr_i5_text_repeated_word_for_word_is_the_same_learning(
+        self, committed: Committed
+    ) -> None:
+        c = committed
+        brand = await add_brand(c.engine, c.workspace_id)
+        await measured(c, brand)
+        # Joined emoji, a zero-width non-joiner and two spaces.
+        old = [
+            "Use the \U0001f9d1\u200d\U0001f373 emoji",
+            "\u0645\u06cc\u200c\u062e",
+            "Two  spaces",
+        ]
+        for text in old:
+            await add(c, brand, text)
+        # More than six: the rest is dropped, not the answer.
+        items: list[tuple[str, list[int], str | None]] = [(t, [], None) for t in [*old, *"123456"]]
+        job, _ = await run(c, brand, answer(*items))
+        assert job["result"] == {"outcome": "learned", "added": 3, "ended": 0}
+        assert await texts(c, brand) == [*old, *"123"]
 
     async def test_fr_i5_an_edit_made_while_it_ran_is_kept(
         self, committed: Committed, monkeypatch: pytest.MonkeyPatch

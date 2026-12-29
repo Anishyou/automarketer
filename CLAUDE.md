@@ -685,7 +685,7 @@ make build       # docker build api + next build
   `app/services/weekly_learnings.py`: `schedule` (the tick's ninth step; `Brand.learnings_due_at`, Mondays 06:00 in the
   brand zone, NULL = the tick computes it) queues the `weekly_learnings` job, `learn` gathers 8 weeks of results
   (`insights.sent_posts`) and rejects in code, asks for `WeeklyLearnings`, and `_store` ends what isn't repeated, never a
-  pinned one or one edited while it ran; `show` is the page. `app/services/learnings.py`: `for_prompt` (in every post,
+  pinned one or one edited while it ran, and never adds one that someone removed (`learnings.removed`); `show` is the page. `app/services/learnings.py`: `for_prompt` (in every post,
   caption-options, video-script and calendar prompt as `learnings`), `edit`, `remove`. Router `app/api/learnings.py`
   (`GET /v1/brands/{brand_id}/learnings`, `PATCH`/`DELETE /v1/learnings/{learning_id}`)
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
