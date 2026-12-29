@@ -407,7 +407,7 @@ class TestFR_H8:
             else []
         )
 
-    async def test_fr_h8_review_7_linkedin_through_export_has_no_platform_flag(
+    async def test_fr_h8_review_7_an_unlinked_linkedin_exports_and_has_no_platform_flag(
         self, env: Env, rig: Rig
     ) -> None:
         await link_brand(env.c.engine, env.c.workspace_id, env.brand_id)

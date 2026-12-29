@@ -2101,7 +2101,7 @@ export interface components {
             /** Needs Review */
             needs_review: number;
             /** Accounts */
-            accounts: ("instagram" | "facebook" | "gbp")[];
+            accounts: ("instagram" | "facebook" | "gbp" | "linkedin")[];
             /** Covers */
             covers: string[];
         };
@@ -3256,7 +3256,7 @@ export interface components {
              * Platform
              * @enum {string}
              */
-            platform: "instagram" | "facebook" | "gbp";
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
             /**
              * Status
              * @enum {string}

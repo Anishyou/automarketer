@@ -14,7 +14,7 @@ from app.db.base import Base, WorkspaceScoped
 from app.domain.posts import _one_of
 from app.domain.strategy import Platform
 
-# The platforms the aggregator connects in V0, in the order they are listed.
+# The platforms the aggregator connects, in the order they are listed.
 SOCIAL_PLATFORMS: tuple[Platform, ...] = get_args(Platform)
 # Also keeps CR and LF out of the Profile-Key header.
 PROFILE_KEY_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
