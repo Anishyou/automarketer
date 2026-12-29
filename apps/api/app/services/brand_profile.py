@@ -25,7 +25,6 @@ Outcome = Literal["version", "draft", "unchanged"]
 PROMPT_MAX_CHARS = 60_000
 PAGE_TEXT_MAX_CHARS = 3_000
 FIELDS_MAX_CHARS = 64_000  # a user-edited profile, as JSON
-VERSIONS_LIMIT = 100
 
 PAGE_FIELDS = {
     "title",
@@ -244,11 +243,17 @@ async def get(
 
 
 async def list_versions(
-    db: AsyncSession, workspace_id: uuid.UUID, brand_id: uuid.UUID
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    *,
+    before: int | None,
+    limit: int,
 ) -> list[BrandProfileVersion]:
-    # shortcut: the 100 newest versions only, no pagination; add a cursor when brands go past it.
     query = _numbered(workspace_id, brand_id).order_by(BrandProfileVersion.version.desc())
-    return list(await db.scalars(query.limit(VERSIONS_LIMIT)))
+    if before is not None:
+        query = query.where(BrandProfileVersion.version < before)
+    return list(await db.scalars(query.limit(limit)))
 
 
 async def edit(

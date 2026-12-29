@@ -98,6 +98,10 @@ make build       # docker build api + next build
 - E2E specs import `test` and `expect` from `e2e/fixtures.ts`, never `@playwright/test`: it fails a test when the
   Content-Security-Policy blocked anything.
 - Name tests after the acceptance criterion: `test_fr_b2_rejects_private_ip`.
+- `make bench` (`python -m tests.bench`, NFR-P1/P3) measures the performance targets in a throwaway database next to
+  `DATABASE_URL`'s (`PROVIDERS=fake`, loopback only) and exits 1 when one is missed; run it alone on the machine.
+  `tests/bench/data.py` `fill` writes its big workspace, which `tests/integration/test_query_plans.py` reads too: a new
+  list or dashboard route gets a line in its `ROUTES`, and a new big table one in `BIG`.
 - `tests/integration/test_tenant_isolation.py` (NFR-S5) reads the routes, tables and id fields from the app and fails on
   one it doesn't cover: a new table with a `workspace_id` needs a row in its `seed()`, and a new uuid query or body field a
   test with another workspace's id plus an `ID_FIELDS` entry.
@@ -158,6 +162,8 @@ make build       # docker build api + next build
 ## Important paths
 - `docs/PRODUCT.md` — requirements, architecture, backlog (read first)
 - `docs/DESIGN.md` — the approved design system and screens (binding for web changes)
+- `docs/API_CHANGELOG.md` — the `/v1` contract's versions (`API_VERSION` in `apps/api/app/main.py`): a changed
+  `openapi.json` adds a line; `docs/DATA_MAP.md` — every table's personal data, period and receivers: a new table gets a row
 - `docs/RUNBOOK.md` — the operator guide (run, deploy, env table, limits and retention, backups, incidents)
 - `apps/web/app/prototype/`, `apps/web/mocks/` — clickable prototype and its fixtures
 - `apps/api/tests/e2e/` — the V0 journey's e2e worker launcher (`worker.py`, `OutboxEmail`) and control CLI (`ctl.py`)

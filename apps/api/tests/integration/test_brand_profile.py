@@ -233,6 +233,23 @@ class TestFR_B5:
         r = await env.req("GET", "/profile/versions")
         assert [v["version"] for v in r.json()] == [2, 1]
 
+    async def test_nfr_p1_the_versions_page_by_the_last_one_seen(self, env: Env) -> None:
+        await seed(env.c, env.brand_id, profile())
+        for n in (1, 2, 3):
+            body = {"base_version": n, "fields": {"tagline": f"Take {n}"}}
+            assert (await env.req("PATCH", "/profile", json=body)).status_code == 200
+        seen: list[int] = []
+        while True:
+            page = {"limit": 3, **({"before": seen[-1]} if seen else {})}
+            r = await env.req("GET", "/profile/versions", params=page)
+            assert r.status_code == 200, r.text
+            if not r.json():
+                break
+            seen += [v["version"] for v in r.json()]
+        assert seen == [4, 3, 2, 1]
+        for bad in ({"limit": 0}, {"limit": 101}, {"before": 0}):
+            assert (await env.req("GET", "/profile/versions", params=bad)).status_code == 422
+
     async def test_fr_b5_10_patch_rejections_add_no_row(self, env: Env) -> None:
         await seed(env.c, env.brand_id, profile())
         bad: list[tuple[dict[str, Any], int]] = [

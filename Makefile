@@ -52,4 +52,4 @@ seed:
 	$(API) uv run python -m app.seed
 
 bench:
-	@echo "make $@: not implemented yet (see docs/PRODUCT.md backlog)" >&2; exit 1
+	$(API) uv run python -m tests.bench

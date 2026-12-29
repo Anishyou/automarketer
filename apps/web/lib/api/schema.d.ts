@@ -695,7 +695,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Profile Versions */
+        /**
+         * List Profile Versions
+         * @description Newest first; `before` is the last version of the page before this one.
+         */
         get: operations["list_profile_versions_v1_brands__brand_id__profile_versions_get"];
         put?: never;
         post?: never;
@@ -6310,7 +6313,10 @@ export interface operations {
     };
     list_profile_versions_v1_brands__brand_id__profile_versions_get: {
         parameters: {
-            query?: never;
+            query?: {
+                before?: number | null;
+                limit?: number;
+            };
             header?: never;
             path: {
                 brand_id: string;

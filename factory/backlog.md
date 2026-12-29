@@ -74,7 +74,7 @@ Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.
 - [x] Web: analytics dashboard, learnings page, settings pages, usage bars — docs/PRODUCT.md FR-M1
 - [x] Security hardening: CSP, per-key rate limiting, pytest-socket guard, route-protection sweep, dependency audit in make lint — docs/PRODUCT.md NFR-S4 NFR-S7 NFR-T2 NFR-S9
 - [x] Tenant-isolation test sweep across every aggregate — docs/PRODUCT.md NFR-S5
-- [ ] Performance: hot-path indexes with EXPLAIN tests, keyset pagination everywhere, make bench; docs/DATA_MAP.md and API changelog — docs/PRODUCT.md NFR-P1 NFR-P3 NFR-D4
+- [x] Performance: hot-path indexes with EXPLAIN tests, keyset pagination everywhere, make bench; docs/DATA_MAP.md and API changelog — docs/PRODUCT.md NFR-P1 NFR-P3 NFR-D4
 
 ## V2 — scale and depth (decide each from V1 data)
 
