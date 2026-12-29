@@ -127,7 +127,7 @@ def published_length(
 ) -> int:
     """The caption's length once every rewritable URL in `text` is a short URL on the current
     origin, with the `link` where it is sent in the text."""
-    if link is not None and platform in LINK_IN_TEXT:
+    if link and platform in LINK_IN_TEXT:
         sent = as_sent("", None, link)[2]
         return published_length(platform, text, hashtags) + len(f"\n\n{sent}")
     urls = [u for u in _matches(text) if rewritable(u)]

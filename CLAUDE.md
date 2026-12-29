@@ -582,7 +582,8 @@ make build       # docker build api + next build
   failure reasons, `UNDO_WINDOW`) in `app/services/publishing.py` (`publish_post`: per-post advisory lock,
   write-ahead attempts, guarded writes; an in-doubt attempt is only ever re-sent with its own key; a post that is or
   may be live (`possibly_live`) never returns to `scheduled`, it stays `publishing` under a new job from `requeue`);
-  `app/workers/scheduler.py` `tick` (schedule approved, publishes_ahead posts at the slot or after `UNDO_WINDOW`;
+  `app/workers/scheduler.py` `tick` (schedule approved, publishes_ahead posts and those of `AHEAD_UNCONNECTED` platforms
+  (LinkedIn) the brand has not connected at the slot or after `UNDO_WINDOW`, whichever is sooner;
   reconcile stopped runs; claim due posts with SKIP LOCKED; then the digests, the post jobs and
   `review.recover`, `calendar.top_up` and `autopilot.run`: eight steps), run by the worker every 30 s (`Worker(tick=…)`); storage
   errors in `ExportPublisher` are retryable `PublishError`s; the `publish` job in

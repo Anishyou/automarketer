@@ -768,6 +768,17 @@ class TestFR_G2:
             assert details(r) == {"limit": 2200, "length": 2201}
         assert await state(env, post) == before
 
+    async def test_fr_h8_a_linkedin_edit_leaves_room_for_the_link_sent_in_its_text(
+        self, env: Env
+    ) -> None:
+        post = await make_post(env, platform="linkedin")  # it links to the home page
+        change: dict[str, Any] = {"platform": "linkedin", "text": "x" * 3000, "hashtags": []}
+        r = await edit(env, post, change)
+        assert code(r) == (422, "caption_too_long"), r.text
+        length = details(r)["length"]
+        change["text"] = "x" * (3000 - (length - 3000))
+        assert (await edit(env, post, change)).status_code == 200
+
     async def test_fr_g2_9_caption_at_the_limit_and_accepted_forms(
         self, env: Env, rig: Rig
     ) -> None:

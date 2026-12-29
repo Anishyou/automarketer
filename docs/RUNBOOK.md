@@ -68,6 +68,9 @@ that Instagram posts can't be removed through it (Remove is offered for every ot
 media limits and the names of its numbers (`MEDIA_RULES` and `METRIC_FIELDS`), and that the publish bucket (5 at once, then one every 72 minutes per profile and platform)
 fits the partner's per-profile limits.
 
+A brand whose profile at the partner already has LinkedIn linked starts publishing there on its own at the
+next account sync after the release that added LinkedIn; before, its LinkedIn posts came as a ZIP.
+
 ## Security headers
 
 The API and the web app send HSTS, `X-Content-Type-Options`, `X-Frame-Options` and a

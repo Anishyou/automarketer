@@ -118,6 +118,7 @@ class TestFR_I7:
         plain = links().published_length(platform, "Soup", ["ramen"])
         got = links().published_length(platform, "Soup", ["ramen"], "https://ex.com/a-long-path")
         assert got - plain == (2 + len(ORIGIN) + 14 if in_text else 0)
+        assert links().published_length(platform, "Soup", ["ramen"], "") == plain
 
     def test_fr_i7_4_published_length_uses_the_current_origin(
         self, monkeypatch: pytest.MonkeyPatch
