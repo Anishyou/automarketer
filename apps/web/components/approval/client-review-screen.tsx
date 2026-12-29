@@ -1,8 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { CircleAlert, CircleCheck, Clock } from "lucide-react";
 import { Loading, Masthead } from "@/components/approval/approval-screen";
+import { focusHeading } from "@/components/post/post-detail";
 import { PostPreview, type ApprovalPost } from "@/components/approval/post-preview";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError } from "@/components/ui/field";
@@ -46,6 +48,19 @@ export function ClientReviewScreen({
   onRetry: () => void;
   children?: React.ReactNode;
 }) {
+  const list = React.useRef<HTMLElement>(null);
+  const left = React.useRef<number | null>(null); // where the post just approved was
+  const count = view.kind === "ready" ? view.posts.filter((p) => !p.approved).length : 0;
+  // Its card is gone: the focus goes to the one that took its place, else to the heading.
+  React.useEffect(() => {
+    if (left.current === null) return;
+    const next = list.current?.querySelectorAll<HTMLElement>("[data-comment]");
+    const at = Math.min(left.current, count - 1);
+    left.current = null;
+    if (next?.[at]) next[at].focus();
+    else focusHeading();
+  }, [count]);
+
   if (view.kind === "loading") return <Loading>{children}</Loading>;
 
   const head = (icon: React.ReactNode, title: string, line: string) => (
@@ -98,9 +113,19 @@ export function ClientReviewScreen({
           </p>
         </div>
         {waiting.length > 0 && (
-          <section aria-label="Waiting for you" className="flex flex-col gap-8">
-            {waiting.map((p) => (
-              <Waiting key={p.id} item={p} onApprove={onApprove} onComment={onComment} />
+          <section ref={list} aria-label="Waiting for you" className="flex flex-col gap-8">
+            {waiting.map((p, i) => (
+              <Waiting
+                key={p.id}
+                item={p}
+                onApprove={async (post) => {
+                  left.current = i;
+                  const done = await onApprove(post);
+                  if (!done) left.current = null;
+                  return done;
+                }}
+                onComment={onComment}
+              />
             ))}
           </section>
         )}
@@ -171,6 +196,11 @@ function Waiting({
   const [empty, setEmpty] = React.useState(false);
   const [busy, setBusy] = React.useState<"approve" | "comment" | null>(null);
   const { goesOut } = item.post;
+  const opener = React.useRef<HTMLButtonElement>(null);
+  const close = () => {
+    flushSync(() => setWriting(false));
+    opener.current?.focus();
+  };
 
   const approve = async () => {
     setBusy("approve");
@@ -185,7 +215,7 @@ function Waiting({
     setBusy(null);
     if (!sent) return; // what was typed stays
     setText("");
-    setWriting(false);
+    close();
   };
 
   return (
@@ -193,7 +223,7 @@ function Waiting({
       <Comments items={item.comments} />
       {!item.canApprove && (
         <p className="text-body text-muted-foreground">
-          The team is still working on this post. You can approve it once it&apos;s ready.
+          The team is still working on this post. Open this link again later to approve it.
         </p>
       )}
       {writing ? (
@@ -221,7 +251,7 @@ function Waiting({
               variant="secondary"
               className="flex-1"
               disabled={busy !== null}
-              onClick={() => setWriting(false)}
+              onClick={close}
             >
               Cancel
             </Button>
@@ -233,6 +263,8 @@ function Waiting({
       ) : (
         <div className="flex gap-2">
           <Button
+            ref={opener}
+            data-comment
             variant="secondary"
             size="lg"
             className="flex-1"

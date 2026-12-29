@@ -1575,7 +1575,7 @@ The page a client opens without an account (FR-G5; real app `/c/[token]`, `Clien
 posts", "Hi `{name}`. Approve what looks right, or leave a comment and the team will take care of it.", then each waiting
 post in `PostPreview`, soonest first, with Comment (secondary) and Approve. Comment opens "What should change?" with
 Cancel and Send comment; what was sent shows above as "You, `{time}`". A post with a blocking flag has no Approve and reads "The
-team is still working on this post. You can approve it once it's ready." Approved posts move under an h2 "Approved". Then
+team is still working on this post. Open this link again later to approve it." Approved posts move under an h2 "Approved". Then
 "This link works until `{time}`. Anyone who has it can approve these posts, so keep it to yourself." Nothing waiting:
 "Nothing is waiting for you right now. New posts will show here." Other states: "This link doesn't work" / "Check you
 opened the whole link, or ask whoever sent it for a new one.", "This link has expired" / "Ask whoever sent it for a new

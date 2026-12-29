@@ -52,20 +52,22 @@ def url(link: ClientLink) -> str:
     return f"{get_settings().public_web_url}/c/{token(link)}"
 
 
+MAY_APPROVE = Membership.role.in_([r.value for r in MATRIX[Permission.edit]])
+
+
 def _maker_may_approve() -> Any:
-    """Whoever made the link must still be able to do what it does."""
+    """Whoever made the link must still be able to do what it does. `end_all` deletes the links of
+    someone who no longer can; this holds even if a row is left."""
     return exists().where(
         Membership.workspace_id == ClientLink.workspace_id,
         Membership.user_id == ClientLink.created_by,
-        Membership.role.in_([r.value for r in MATRIX[Permission.edit]]),
+        MAY_APPROVE,
     )
 
 
 async def list_all(db: AsyncSession, brand_id: uuid.UUID) -> Sequence[ClientLink]:
     found = await db.scalars(
-        select(ClientLink)
-        .where(ClientLink.brand_id == brand_id, _maker_may_approve())
-        .order_by(ClientLink.id.desc())
+        select(ClientLink).where(ClientLink.brand_id == brand_id).order_by(ClientLink.id.desc())
     )
     return found.all()
 
@@ -78,6 +80,14 @@ async def create(
     name: str,
     days: int,
 ) -> ClientLink:
+    # Locked, so a role change or a removal comes before this link or ends it (`end_all`).
+    maker = await db.scalar(
+        select(Membership.id)
+        .where(Membership.workspace_id == workspace_id, Membership.user_id == user_id, MAY_APPROVE)
+        .with_for_update(read=True)
+    )
+    if maker is None:  # changed after authorize
+        raise AppError("forbidden", 403, "Your role can't do this.")
     await db.scalar(select(Brand.id).where(Brand.id == brand_id).with_for_update())
     count = await db.scalar(
         select(func.count()).select_from(ClientLink).where(ClientLink.brand_id == brand_id)
@@ -122,6 +132,26 @@ async def remove(db: AsyncSession, link_id: uuid.UUID, user_id: uuid.UUID) -> No
     await db.commit()
 
 
+async def end_all(db: AsyncSession, member: Membership, actor_id: uuid.UUID) -> None:
+    """Removes every link the locked member made, for good: they leave or may no longer approve.
+    The caller commits."""
+    for link in await db.scalars(
+        delete(ClientLink)
+        .where(
+            ClientLink.workspace_id == member.workspace_id, ClientLink.created_by == member.user_id
+        )
+        .returning(ClientLink)
+    ):
+        audit.record(
+            db,
+            member.workspace_id,
+            "client_link.removed",
+            actor_id,
+            client_link_id=str(link.id),
+            name=link.name,
+        )
+
+
 async def _open(db: AsyncSession, given: str) -> ClientLink:
     """The link of a token. Every refusal but an expiry is the same 404."""
     parts = given.split(".") if len(given) <= links.MAX_TOKEN_LENGTH else []
@@ -138,6 +168,7 @@ async def _open(db: AsyncSession, given: str) -> ClientLink:
         raise AppError("client_link_not_found", 404, "This link doesn't work.")
     if now() >= link.expires_at:
         raise AppError("client_link_expired", 410, "This link has expired.")
+    await rate_limit.limit_requests(db, f"client_link:{link.id}")
     return link
 
 
@@ -192,7 +223,13 @@ async def approve(
     """Approves the version the page showed, as an approval in the app does."""
     link = await _open(db, given)
     post = await _lock_open(db, link, post_id)
-    await review._approve(db, post, None, version, channel="client", client=link.name)
+    try:
+        await review._approve(db, post, None, version, channel="client", client=link.name)
+    except AppError as exc:
+        if exc.code != "post_blocked":
+            raise
+        # Without the flags: what the checks found is for the team.
+        raise AppError("post_blocked", 409, "The team has to fix this post first.") from None
     await db.commit()
     log.info("post_approved", post_id=str(post_id), version=post.version, channel="client")
     said = await comments(db, [post_id])

@@ -103,6 +103,33 @@ describe("FR-G5 client review page", () => {
     expect(said.getByText("You, Wed 21 Oct, 19:24")).toBeInTheDocument();
     expect(sent.at(-1)?.body).toEqual({ base_version: 2, body: "Use the red bowl" });
     expect(screen.queryByLabelText("What should change?")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Comment on/ })).toHaveFocus();
+  });
+
+  test("fr_g5_the_focus_moves_to_the_next_post_then_to_the_heading", async () => {
+    routes[GET] = () => json(200, page([post("p1"), post("p2")]));
+    routes[APPROVE] = () => json(200, post("p1", { version: 3, approved: true }));
+    routes[APPROVE.replace("p1", "p2")] = () =>
+      json(200, post("p2", { version: 3, approved: true }));
+    await mount();
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Approve/ }))[0]);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Comment on/ })).toHaveFocus());
+    fireEvent.click(screen.getByRole("button", { name: /^Approve/ }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
+  });
+
+  test("fr_g5_a_removed_post_says_so_even_when_the_reload_fails", async () => {
+    routes[APPROVE] = () => json(404, err("post_not_found"));
+    await mount();
+    const button = await screen.findByRole("button", { name: /^Approve/ });
+    routes[GET] = () => json(500, err("internal"));
+    fireEvent.click(button);
+    expect(
+      await screen.findByText(
+        "The team removed this post. Reload the page to see the latest posts.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Caption p1")).toBeInTheDocument();
   });
 
   test("fr_g5_a_post_changed_meanwhile_is_loaded_again", async () => {

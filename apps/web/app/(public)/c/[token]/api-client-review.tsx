@@ -37,7 +37,7 @@ export function ApiClientReview({ token }: { token: string }) {
   const [out, setOut] = React.useState<Out | null>(null);
   const [stopped, setStopped] = React.useState<"load-error" | "unknown" | "expired" | null>(null);
 
-  // A failed reload keeps the posts on screen.
+  // A failed reload keeps the posts on screen; `true` when they are the current ones.
   const load = React.useCallback(async () => {
     try {
       const { data, response } = await api.GET("/v1/client-reviews/{token}", {
@@ -45,27 +45,39 @@ export function ApiClientReview({ token }: { token: string }) {
       });
       if (data) {
         setOut(data);
-        return setStopped(null);
+        setStopped(null);
+        return true;
       }
-      if (response.status === 404) return setStopped("unknown");
-      if (response.status === 410) return setStopped("expired");
+      if (response.status === 404 || response.status === 410) {
+        setStopped(response.status === 404 ? "unknown" : "expired");
+        return true;
+      }
     } catch {}
     setStopped("load-error");
+    return false;
   }, [token]);
   React.useEffect(() => void load(), [load]);
 
   // What a refusal means for the client; everything but a lost connection reloads the posts.
-  const refused = (error: unknown, status: number, title: string) => {
-    if (status === 404 || status === 410) return void load();
+  const refused = async (error: unknown, status: number, title: string) => {
     const code = codeOf(error);
+    if (code === "client_link_not_found" || code === "client_link_expired") return void load();
     const why: Record<string, string> = {
       post_version_conflict: "The team changed this post. Check the new version first.",
       post_blocked: "The team has to fix something in it first.",
       post_not_open: "It's no longer waiting for an answer.",
+      post_not_found: "The team removed this post.",
+      validation_error: "It has characters we can't use. Type it again without them.",
       rate_limited: "You've sent a lot of comments today. Try again tomorrow.",
     };
-    if (why[code] && code !== "rate_limited") void load();
-    toast({ variant: "error", title, description: why[code] ?? RETRY });
+    const description = why[code] ?? RETRY;
+    if (code.startsWith("post_") && !(await load()))
+      return toast({
+        variant: "error",
+        title,
+        description: `${description} Reload the page to see the latest posts.`,
+      });
+    toast({ variant: "error", title, description });
   };
 
   const approve = async (post: ClientPost) => {
@@ -80,7 +92,7 @@ export function ApiClientReview({ token }: { token: string }) {
         toast({ title: "Post approved" });
         return true;
       }
-      refused(error, response.status, title);
+      await refused(error, response.status, title);
     } catch {
       toast({ variant: "error", title, description: RETRY });
     }
@@ -110,7 +122,7 @@ export function ApiClientReview({ token }: { token: string }) {
         toast({ title: "Comment sent" });
         return true;
       }
-      refused(error, response.status, title);
+      await refused(error, response.status, title);
     } catch {
       toast({ variant: "error", title, description: RETRY });
     }

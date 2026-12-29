@@ -227,15 +227,56 @@ class TestFR_G5:
             "client_link.removed",
         ]
 
-    async def test_fr_g5_it_works_only_while_its_maker_may_approve(self, env: Env) -> None:
+    async def test_fr_g5_a_maker_who_may_no_longer_approve_loses_their_links_for_good(
+        self, env: Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(client_links, "MAX_LINKS", 1)
         await ready(env)
         token = token_of(await make_link(env))
         user = await user_of(env)
-        set_role = "UPDATE memberships SET role = :r WHERE user_id = :u"
-        await sql(env.c.engine, set_role, r="viewer", u=user)
-        assert code(await opened(env, token)) == (404, "client_link_not_found")
-        await sql(env.c.engine, set_role, r="editor", u=user)
-        assert (await opened(env, token)).status_code == 200
+        (member,) = await rows(
+            env.c.engine, "SELECT id FROM memberships WHERE user_id = :u", u=user
+        )
+        owner = await env.c.sign_in("owner")
+        for role in ("admin", "viewer", "editor"):
+            r = await call(
+                env, "PATCH", f"/v1/memberships/{member['id']}", {"role": role}, token=owner
+            )
+            assert r.status_code == 200, r.text
+            works = role == "admin"  # still may approve; once lost, a promotion revives nothing
+            assert (await opened(env, token)).status_code == (200 if works else 404)
+        query = "SELECT count(*) AS n FROM audit_events WHERE action = 'client_link.removed'"
+        assert (await rows(env.c.engine, query))[0]["n"] == 1
+        r = await env.req("POST", "/client-links", json={"name": "Ben"}, token=owner)
+        assert r.status_code == 201, r.text  # nothing left behind counts
+
+    async def test_fr_g5_a_link_left_behind_stays_shut_and_can_be_removed(self, env: Env) -> None:
+        await ready(env)
+        link = await make_link(env)
+        user = await user_of(env)
+        await sql(env.c.engine, "UPDATE memberships SET role = 'viewer' WHERE user_id = :u", u=user)
+        assert code(await opened(env, token_of(link))) == (404, "client_link_not_found")
+        owner = await env.c.sign_in("owner")
+        (listed,) = (await env.req("GET", "/client-links", token=owner)).json()["items"]
+        assert listed["id"] == link["id"]
+
+    async def test_fr_g5_a_blocked_post_never_says_which_check_it_failed(
+        self, env: Env, rig: Any
+    ) -> None:
+        await ready(env)
+        post = await with_photo(env, rig, flags=[flag("banned_word", "block")])
+        r = await decide(env, token_of(await make_link(env)), post)
+        assert code(r) == (409, "post_blocked")
+        assert "banned_word" not in r.text
+        assert not r.json()["error"]["details"]
+
+    async def test_fr_g5_one_link_can_only_ask_so_often(
+        self, env: Env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("app.services.rate_limit.REQUEST_BUCKET_CAPACITY", 2)
+        await ready(env)
+        token = token_of(await make_link(env))
+        assert [(await opened(env, token)).status_code for _ in range(3)] == [200, 200, 429]
 
     async def test_fr_g5_removing_a_member_ends_their_links(self, env: Env) -> None:
         await ready(env)

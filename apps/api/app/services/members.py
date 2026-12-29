@@ -10,8 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.permissions import Permission, allows
 from app.domain.accounts import ApiKey, Invite, Membership, Role, User
-from app.domain.client_links import ClientLink
-from app.services import audit, whatsapp
+from app.services import audit, client_links, whatsapp
 
 log = structlog.get_logger()
 
@@ -77,6 +76,7 @@ async def update(
         member.role = role
         if not allows(role, Permission.edit):
             await whatsapp.forget(db, member, actor_id)
+            await client_links.end_all(db, member, actor_id)
     await db.commit()
     return member, email
 
@@ -100,21 +100,7 @@ async def remove(db: AsyncSession, membership_id: uuid.UUID, actor_id: uuid.UUID
         .returning(Invite)
     ):
         audit.record(db, member.workspace_id, "invite.cancelled", actor_id, member=invite.email)
-    for link in await db.scalars(
-        delete(ClientLink)
-        .where(
-            ClientLink.workspace_id == member.workspace_id, ClientLink.created_by == member.user_id
-        )
-        .returning(ClientLink)
-    ):
-        audit.record(
-            db,
-            member.workspace_id,
-            "client_link.removed",
-            actor_id,
-            client_link_id=str(link.id),
-            name=link.name,
-        )
+    await client_links.end_all(db, member, actor_id)
     audit.record(db, member.workspace_id, "member.removed", actor_id, member=email)
     await db.delete(member)
     await db.commit()

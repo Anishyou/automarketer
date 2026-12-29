@@ -577,7 +577,8 @@ make build       # docker build api + next build
   Router `app/api/client_links.py`: `GET/POST /v1/brands/{brand_id}/client-links`, `DELETE
   /v1/client-links/{client_link_id}` (edit, no API keys), and the public `/v1/client-reviews/{token}`,
   `…/posts/{post_id}/approve` and `…/comments` (the token is redacted from logged paths). A post with a comment is never
-  taken by autopilot; `PostOut.comments` shows them. `members.remove` deletes the member's links
+  taken by autopilot; `PostOut.comments` shows them. `end_all` deletes a member's
+  links when they leave or may no longer approve
 - Autopilot (FR-G4): `app/services/approval/autopilot.py`: `run`, the tick's eighth step (`"auto_approved"`), queues one
   `autopilot_notice` job per brand with flagless `needs_review` posts whose saved strategy has `autopilot`, and approves
   the announced ones once `posts.auto_approve_at` passes (`review._approve`, no actor, channel `auto`); `send` (the job)
