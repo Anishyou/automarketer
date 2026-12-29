@@ -3,56 +3,117 @@
 import * as React from "react";
 import Link from "next/link";
 import { formatInTimeZone } from "date-fns-tz";
-import { Pencil, Pin, PinOff } from "lucide-react";
+import { Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import type { BrandLearnings, Learning } from "@/components/insights/types";
-import { PrototypeShow, PrototypeStates } from "@/components/prototype/prototype-states";
+import { BrandHeader, BrandTitle, type HeaderBrand } from "@/components/brand/brand-header";
+import { focusHeading, TryAgainBanner } from "@/components/post/post-detail";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { BrandHeader, BrandTitle, type HeaderBrand } from "../brand-header";
 
-type Show = "learnings" | "empty";
-const shows: { value: Show; label: string }[] = [
-  { value: "learnings", label: "With learnings" },
-  { value: "empty", label: "No learnings yet" },
-];
 const LIMIT = 1500; // FR-I5: the block the AI reads is at most 1,500 characters
+const TEXT_MAX = 300; // of one learning
 
+// What a brand's posts taught (FR-I5). `onChange` and `onRemove` answer whether it worked; the
+// caller shows why not and gives the changed data.
 export function LearningsScreen({
+  basePath,
   brand,
   timezone,
   data,
+  canEdit,
+  onChange,
+  onRemove,
+  onReload,
 }: {
+  basePath: string;
   brand: HeaderBrand;
   timezone: string;
-  data: BrandLearnings | null;
+  data: BrandLearnings | null; // null: still loading
+  canEdit: boolean;
+  onChange: (id: string, patch: { text?: string; pinned?: boolean }) => Promise<boolean>;
+  onRemove: (id: string) => Promise<boolean>;
+  onReload?: () => Promise<boolean>; // they couldn't be read
 }) {
   const { show: toast } = useToast();
-  const [show, setShow] = React.useState<Show>("learnings");
-  const [items, setItems] = React.useState<Learning[]>(data?.current ?? []);
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [removing, setRemoving] = React.useState<Learning | null>(null);
   const [editing, setEditing] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState("");
   const date = (iso: string, f = "d MMM") => formatInTimeZone(iso, timezone, f);
+  const items = data?.current ?? [];
   const used = items.reduce((s, l) => s + l.text.length, 0);
-  const update = (id: string, patch: Partial<Learning>) =>
-    setItems((cur) => cur.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  const run = async (id: string, action: () => Promise<boolean>) => {
+    setBusy(id);
+    const ok = await action();
+    setBusy(null);
+    return ok;
+  };
+  const save = async (l: Learning) => {
+    if (!(await run(l.id, () => onChange(l.id, { text: draft.trim() })))) return;
+    setEditing(null);
+    toast({
+      title: "Learning saved",
+      description: "We use your words from the next post we write.",
+    });
+  };
+  const pin = async (l: Learning) => {
+    if (!(await run(l.id, () => onChange(l.id, { pinned: !l.pinned })))) return;
+    toast({
+      title: l.pinned ? "Unpinned" : "Pinned",
+      description: l.pinned
+        ? "The weekly update can change or drop it."
+        : "It stays when the weekly update runs.",
+    });
+  };
+  const remove = async (l: Learning) => {
+    if (!(await run(l.id, () => onRemove(l.id)))) return;
+    toast({ title: "Learning removed", description: "We stop using it from the next post." });
+    focusHeading();
+  };
 
-  const empty = !data || items.length === 0 || show === "empty";
+  // Nothing now and nothing before: the weekly update hasn't found anything yet.
+  const empty = data !== null && items.length === 0 && data.history.length === 0;
 
   return (
     <div className="flex flex-col gap-8">
-      <BrandHeader brand={brand} current="learnings" />
+      <BrandHeader basePath={basePath} brand={brand} current="learnings" />
       <div className="flex max-w-3xl flex-col gap-6">
         <BrandTitle
           title="Learnings"
           caption={
+            data &&
             !empty &&
-            `Updated ${date(data.updatedAt, "EEE d MMM")}. Next update ${date(data.nextUpdate, "EEE d MMM")}.`
+            `${data.updatedAt ? `Updated ${date(data.updatedAt, "EEE d MMM")}. ` : ""}Next update ${date(data.nextUpdate, "EEE d MMM")}.`
           }
         />
-        {empty ? (
+        {onReload ? (
+          <TryAgainBanner
+            title="Couldn't load the learnings"
+            description="Check your connection and try again."
+            onRetry={onReload}
+            onRecovered={() => focusHeading()}
+          />
+        ) : !data ? (
+          <div aria-busy="true" className="flex flex-col gap-4">
+            <span className="sr-only">Loading</span>
+            <Skeleton className="h-48 rounded-2xl" />
+            <Skeleton className="h-48 rounded-2xl" />
+          </div>
+        ) : empty ? (
           <div className="flex flex-col items-start gap-4 rounded-2xl border p-8 lg:p-12">
             <h2 className="text-title">No learnings yet</h2>
             <p className="max-w-prose text-body text-muted-foreground">
@@ -60,7 +121,7 @@ export function LearningsScreen({
               liked and what you turned down.
             </p>
             <Button asChild>
-              <Link href={`/prototype/brands/${brand.id}/calendar`}>Open the calendar</Link>
+              <Link href={`${basePath}/brands/${brand.id}/calendar`}>Open the calendar</Link>
             </Button>
           </div>
         ) : (
@@ -69,6 +130,7 @@ export function LearningsScreen({
               What we&apos;ve learned from your posts. We use these every time we write a post or
               plan your calendar. Pinned ones stay when the weekly update runs.
             </p>
+            {items.length === 0 && <p className="text-body">No learnings at the moment.</p>}
             <ul aria-label="Current learnings" className="flex flex-col gap-4">
               {items.map((l) => (
                 <li key={l.id}>
@@ -90,12 +152,7 @@ export function LearningsScreen({
                         className="flex flex-col gap-3"
                         onSubmit={(e) => {
                           e.preventDefault();
-                          update(l.id, { text: draft.trim() });
-                          setEditing(null);
-                          toast({
-                            title: "Learning saved",
-                            description: "We use your words from the next post we write.",
-                          });
+                          void save(l);
                         }}
                       >
                         <Label htmlFor={`${l.id}-edit`}>Learning</Label>
@@ -103,12 +160,17 @@ export function LearningsScreen({
                           id={`${l.id}-edit`}
                           autoFocus
                           rows={3}
+                          maxLength={TEXT_MAX}
                           value={draft}
                           onChange={(e) => setDraft(e.target.value)}
                           onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
                         />
                         <div className="flex gap-2">
-                          <Button type="submit" disabled={draft.trim() === ""}>
+                          <Button
+                            type="submit"
+                            disabled={draft.trim() === ""}
+                            loading={busy === l.id}
+                          >
                             Save changes
                           </Button>
                           <Button
@@ -130,35 +192,32 @@ export function LearningsScreen({
                       <p className="text-body">{l.evidence.summary}</p>
                       {l.evidence.posts.length > 0 && (
                         <ul aria-label="Posts behind this" className="flex flex-wrap gap-3">
-                          {l.evidence.posts.map((p) => (
-                            <li key={p.src} className="flex w-20 flex-col gap-1">
+                          {l.evidence.posts.map((p, i) => (
+                            <li key={i} className="flex w-20 flex-col gap-1">
                               <span className="aspect-[4/5] overflow-hidden rounded-lg bg-muted">
-                                {/* eslint-disable-next-line @next/next/no-img-element -- a local fixture image */}
-                                <img src={p.src} alt={p.alt} className="size-full object-cover" />
+                                {p.src !== null && (
+                                  // eslint-disable-next-line @next/next/no-img-element -- a signed storage URL
+                                  <img src={p.src} alt={p.alt} className="size-full object-cover" />
+                                )}
                               </span>
-                              <span className="text-caption font-semibold tabular-nums">
-                                {p.metric}
-                              </span>
+                              {p.metric !== null && (
+                                <span className="text-caption font-semibold tabular-nums">
+                                  {p.metric}
+                                </span>
+                              )}
                             </li>
                           ))}
                         </ul>
                       )}
                     </div>
-                    {editing !== l.id && (
-                      <div className="flex gap-2">
+                    {canEdit && editing !== l.id && (
+                      <div className="flex flex-wrap gap-2">
                         <Button
                           variant="secondary"
                           size="sm"
                           aria-describedby={`${l.id}-text`}
-                          onClick={() => {
-                            update(l.id, { pinned: !l.pinned });
-                            toast({
-                              title: l.pinned ? "Unpinned" : "Pinned",
-                              description: l.pinned
-                                ? "The weekly update can change or drop it."
-                                : "It stays when the weekly update runs.",
-                            });
-                          }}
+                          disabled={busy === l.id}
+                          onClick={() => void pin(l)}
                         >
                           {l.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
                           {l.pinned ? "Unpin" : "Pin"}
@@ -174,6 +233,16 @@ export function LearningsScreen({
                         >
                           <Pencil aria-hidden />
                           Edit
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-describedby={`${l.id}-text`}
+                          disabled={busy === l.id}
+                          onClick={() => setRemoving(l)}
+                        >
+                          <Trash2 aria-hidden />
+                          Remove
                         </Button>
                       </div>
                     )}
@@ -210,9 +279,24 @@ export function LearningsScreen({
           </>
         )}
       </div>
-      <PrototypeStates hint="See the learnings, or the page before the first weekly update.">
-        <PrototypeShow value={show} options={shows} onChange={setShow} />
-      </PrototypeStates>
+      <AlertDialog open={removing !== null} onOpenChange={(o) => !o && setRemoving(null)}>
+        {removing && (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Remove this learning?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {`“${removing.text}” moves to Earlier learnings, and we stop using it.`}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep learning</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={() => void remove(removing)}>
+                Remove learning
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
     </div>
   );
 }

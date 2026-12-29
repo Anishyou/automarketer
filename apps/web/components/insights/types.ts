@@ -16,19 +16,24 @@ export type DailyMetric = {
 
 export type TopPost = {
   id: string;
-  photo: Photo;
+  photo: Photo | null; // null: no picture to show any more
   caption: string;
   platform: Platform;
   pillar: string;
   format: "Image" | "Carousel" | "Video";
   publishedAt: string;
-  reach: number;
-  engagementRate: number; // percent
-  saves: number;
+  // null: the platform gave no number
+  reach: number | null;
+  engagementRate: number | null; // percent
+  saves: number | null;
   clicks: number;
+  href?: string; // the post's page
+  prompts?: { idea: string; image: string | null }; // what it was made from (FR-I3)
 };
 
 export type Callout = { value: string; detail: string };
+
+export type Best = { pillar: Callout; format: Callout; time: Callout };
 
 export type Analytics = {
   brandId: string;
@@ -36,22 +41,25 @@ export type Analytics = {
   notConnected: Platform[]; // planned in the strategy but no account connected
   daily: DailyMetric[];
   topPosts: TopPost[];
-  best: { pillar: Callout; format: Callout; time: Callout };
+  best: Best;
 };
+
+// `src` null: no picture to show any more; `metric` null: the evidence names no number.
+export type LearningPost = { src: string | null; alt: string; metric: string | null };
 
 export type Learning = {
   id: string;
   text: string;
   since: string;
   pinned: boolean;
-  evidence: { summary: string; posts: (Photo & { metric: string })[] };
+  evidence: { summary: string; posts: LearningPost[] };
 };
 
 export type PastLearning = { id: string; text: string; from: string; to: string; why: string };
 
 export type BrandLearnings = {
   brandId: string;
-  updatedAt: string;
+  updatedAt: string | null; // null: the weekly update hasn't found anything yet
   nextUpdate: string;
   current: Learning[];
   history: PastLearning[];

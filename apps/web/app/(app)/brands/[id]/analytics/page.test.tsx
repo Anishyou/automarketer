@@ -94,6 +94,55 @@ const hold = () => {
 };
 
 const OVERVIEW = "/v1/brands/b1/analytics/overview";
+const BREAKDOWN = "/v1/brands/b1/analytics/breakdown";
+const TOP = "/v1/brands/b1/analytics/top-posts";
+const CSV = "/v1/brands/b1/analytics/posts.csv";
+const numbers = (extra: Json = {}): Json => ({
+  posts: 0,
+  reach: null,
+  engagements: null,
+  saves: null,
+  engagement_rate: null,
+  ...extra,
+});
+// Two days with numbers in every window; menu posts and 6pm do best, no format stands out.
+const breakdown = (from: string, to: string): Json => ({
+  brand_id: "b1",
+  timezone: "Europe/London",
+  from,
+  to,
+  platform: null,
+  best_pillar: "Menu hero",
+  best_format: null,
+  best_hour: 18,
+  pillars: [{ value: "Menu hero", rated_posts: 4, ...numbers({ engagement_rate: 0.052 }) }],
+  formats: [{ value: "image", rated_posts: 4, ...numbers({ engagement_rate: 0.052 }) }],
+  hours: [{ value: 18, rated_posts: 3, ...numbers({ engagement_rate: 0.06 }) }],
+  days: [
+    { date: from, ...numbers({ posts: 1, reach: from === DEFAULT_FROM ? 600 : 500 }) },
+    { date: "2026-11-03", ...numbers({ posts: 1, reach: from === DEFAULT_FROM ? 400 : 300 }) },
+  ],
+});
+const topPost = (extra: Json = {}): Json => ({
+  post_id: "p1",
+  platform: "gbp",
+  published_at: "2026-11-02T18:00:00Z",
+  url: null,
+  text: "Tonkotsu tonight",
+  image_url: "https://media.test/ramen.jpg",
+  alt_text: "A bowl of ramen",
+  pillar: "Menu hero",
+  format: "carousel",
+  idea: "18 hours in the pot",
+  image_prompt: "Ramen, side light",
+  reach: 1234,
+  engagements: 60,
+  saves: null,
+  engagement_rate: 0.0486,
+  link_clicks: 7,
+  cost_usd: 0.04,
+  ...extra,
+});
 let calls: Call[];
 let routes: Record<string, (c: Call) => Response | Promise<Response>>;
 // What each overview window answers, keyed by "from|to" ("" for no window).
@@ -143,6 +192,11 @@ beforeEach(() => {
         next_cursor: null,
       });
     },
+    [`GET ${BREAKDOWN}`]: (c) => {
+      const q = new URLSearchParams(c.search);
+      return json(200, breakdown(q.get("from")!, q.get("to")!));
+    },
+    [`GET ${TOP}`]: () => json(200, { items: [topPost()] }),
     [`GET ${OVERVIEW}`]: (c) => {
       const q = new URLSearchParams(c.search);
       const key = q.has("from") || q.has("to") ? window_(q.get("from")!, q.get("to")!) : "";
@@ -248,10 +302,6 @@ describe("FR-I2 minimal overview", () => {
     expect(tile("Link clicks")).toHaveTextContent("40");
     expect(tile("Link clicks")).toHaveTextContent("Up 100%");
     expect(main().queryByText("Followers gained")).not.toBeInTheDocument();
-    expect(main().queryByText("Export CSV")).not.toBeInTheDocument();
-    expect(main().queryByText("Top posts")).not.toBeInTheDocument();
-    expect(main().queryByText("What works best")).not.toBeInTheDocument();
-    expect(main().queryByRole("combobox")).not.toBeInTheDocument();
   });
 
   test.each(["7", "90"] as const)("ac23_choosing_%s_days_asks_for_its_windows", async (n) => {
@@ -357,8 +407,7 @@ describe("FR-I2 minimal overview", () => {
     windows[""] = () => json(200, overview(DEFAULT_FROM, DEFAULT_TO));
     await mount();
     expect(await screen.findByText("No numbers yet", {}, SLOW)).toBeInTheDocument();
-    // The weekly summary (V1-22) isn't built, so the real page doesn't promise it.
-    expect(main().queryByText(/weekly summary/)).not.toBeInTheDocument();
+    expect(main().getByText(/first learnings arrive the Monday after/)).toBeInTheDocument();
     expect(main().getByRole("link", { name: "Open the calendar" })).toHaveAttribute(
       "href",
       "/brands/b1/calendar",
@@ -451,5 +500,106 @@ describe("FR-I2 minimal overview", () => {
         ),
       SLOW,
     );
+  });
+});
+
+describe("FR-I2 FR-I3 FR-I6 dashboard", () => {
+  const searches = (path: string) =>
+    calls.filter((c) => c.path === path).map((c) => new URLSearchParams(c.search));
+
+  test("fr_i2_the_trend_and_what_works_best", async () => {
+    await mount();
+    await tiles();
+    expect(
+      main().getByText(
+        "Posts from these 2 days reached 1,000 people so far, up 25% on the 2 days before. The best day was 16 Oct, with 600.",
+      ),
+    ).toBeInTheDocument();
+    expect(main().getByRole("table", { name: "Reach by publish day" })).toBeInTheDocument();
+    const best = within(await screen.findByRole("region", { name: "What works best" }, SLOW));
+    expect(best.getByText("Menu hero").parentElement).toHaveTextContent(
+      "5.2% engagement over 4 posts.",
+    );
+    expect(best.getByText("6pm")).toBeInTheDocument();
+    expect(best.getByText("Best format").parentElement).toHaveTextContent(
+      "Not clear yetNeeds 3 measured posts each for two formats.",
+    );
+    // Always 90 days, on every platform.
+    expect(searches(BREAKDOWN).some((q) => q.get("from") === "2026-08-15")).toBe(true);
+  });
+
+  test("fr_i3_top_posts_link_to_the_post_and_show_what_they_were_made_from", async () => {
+    routes[`GET ${TOP}`] = () =>
+      json(200, { items: [topPost(), topPost({ post_id: "p2", text: "Two", image_url: null })] });
+    await mount();
+    await tiles();
+    const top = within(main().getByRole("region", { name: "Top posts" }));
+    const [first, second] = top.getAllByRole("listitem");
+    expect(within(first).getByRole("link", { name: "Tonkotsu tonight" })).toHaveAttribute(
+      "href",
+      "/posts/p1",
+    );
+    expect(within(first).getByRole("img")).toHaveAttribute("src", "https://media.test/ramen.jpg");
+    expect(within(first).getByText("Reached").parentElement).toHaveTextContent("1,234");
+    expect(within(first).getByText("Engagement").parentElement).toHaveTextContent("4.9%");
+    expect(within(first).getByText("Saves").parentElement).toHaveTextContent("—");
+    expect(within(first).getByText("18 hours in the pot")).toBeInTheDocument();
+    expect(within(first).getByText("Ramen, side light")).toBeInTheDocument();
+    expect(within(second).queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  test("fr_i2_the_platform_filter_reaches_every_number_but_the_best", async () => {
+    await mount();
+    await tiles();
+    fireEvent.click(await main().findByRole("combobox", { name: "Platform" }));
+    fireEvent.click(screen.getByRole("option", { name: "Google Business" }));
+    await waitFor(
+      () => expect(main().getByText("Last 28 days on Google Business")).toBeInTheDocument(),
+      SLOW,
+    );
+    await waitFor(() => {
+      for (const path of [OVERVIEW, BREAKDOWN, TOP])
+        expect(searches(path).some((q) => q.get("platform") === "gbp")).toBe(true);
+    }, SLOW);
+    expect(
+      searches(BREAKDOWN).filter((q) => q.get("from") === "2026-08-15" && q.has("platform")),
+    ).toEqual([]);
+  });
+
+  test("fr_i6_export_csv_downloads_the_shown_window", async () => {
+    let file = "";
+    let ok = false;
+    routes[`GET ${CSV}`] = () => (ok ? new Response("a,b") : json(500, err("internal_error")));
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      file = this.download;
+    });
+    await mount();
+    await tiles();
+    const button = main().getByRole("button", { name: "Export CSV" });
+    fireEvent.click(button);
+    expect(await screen.findByText("Couldn't export the posts", {}, SLOW)).toBeInTheDocument();
+    expect(file).toBe("");
+    ok = true;
+    fireEvent.click(button);
+    expect(await screen.findByText("CSV exported", {}, SLOW)).toBeInTheDocument();
+    expect(file).toBe("posts-2026-10-16-to-2026-11-12.csv");
+    click.mockRestore();
+  });
+
+  test("fr_i2_a_breakdown_that_cant_be_read_offers_try_again", async () => {
+    const works = routes[`GET ${BREAKDOWN}`];
+    routes[`GET ${BREAKDOWN}`] = () => json(404, err("not_found"));
+    await mount();
+    expect(await screen.findByText("Couldn't load the numbers", {}, LONG)).toBeInTheDocument();
+    routes[`GET ${BREAKDOWN}`] = works;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await tiles();
+    expect(main().getByRole("region", { name: "Top posts" })).toBeInTheDocument();
   });
 });

@@ -1397,22 +1397,31 @@ their numbers, period chips (7, 28, 90 days), a platform Select and Export CSV. 
 numbers, no data yet (says when numbers arrive), a platform not connected (warning Banner with
 Reconnect).
 
-Real app (`/brands/[id]/analytics`): only the period chips (28 days by default), the caption "Last n
-days" and six tiles: Posts published, Reach, Engagement rate, Link clicks, Cost per post and Cost per
-click (US dollars; "under $0.01" for less than a cent), each against the n days before. A number the API doesn't have reads "—" (hidden "No data"); "No earlier numbers" when there is
-nothing to compare with. Tiles are Skeletons until both periods arrive; on a period change the old
-tiles stay dimmed under `aria-busy`. No trend, What works best, Top posts, platform Select or Export
-CSV yet. The empty state shows when the brand has no published and no exported post and the 28-day
-overview counts none (a failed post can be live on one platform), without the weekly-summary
-sentence (V1-22 isn't built); the warning
+Real app (`/brands/[id]/analytics`): the period chips (28 days by default), the platform Select (the
+platforms that were ever connected, shown from two up) and Export CSV (the shown window and platform,
+Toast "CSV exported"). The caption reads "Last n days", with "on {platform}" when one is chosen. Six
+tiles: Posts published, Reach, Engagement rate, Link clicks, Cost per post and Cost per click (US
+dollars; "under $0.01" for less than a cent), each against the n days before. A number the API doesn't
+have reads "—" (hidden "No data"); "No earlier numbers" when there is nothing to compare with. The
+trend is "Reach by publish day", because reach is known per post and not per calendar day. What works
+best always looks at 90 days on all platforms and reads "Not clear yet" until two values have 3
+measured posts each. Top posts link to the post and open "What it was made from" (idea, AI image
+prompt); a post without a picture keeps an empty tile. No followers tile: the partner sends no number.
+Tiles are Skeletons until everything arrives; on a change of period or platform the old numbers stay
+dimmed under `aria-busy`. The empty state shows when the brand has no published and no exported post
+and the 28-day overview counts none (a failed post can be live on one platform); the warning
 Banner lists the disconnected accounts with Reconnect to `/settings/social-accounts?brand={id}`; a
 failed read shows "Couldn't load the numbers" with Try again, which focuses the h1 once it works.
 
 ### Learnings (`/prototype/brands/[id]/learnings`)
 
 What the writer uses for this brand as cards, each with its evidence (summary and photo thumbnails
-with their numbers), Pin or Unpin and inline Edit; a count against the 1,500-character limit and
+with their numbers), Pin or Unpin, inline Edit and Remove (asks first); a count against the 1,500-character limit and
 "Earlier learnings" with dates and why each was replaced. Empty: says what creates learnings.
+
+Real app (`/brands/[id]/learnings`): the same screen (`LearningsScreen`). A viewer sees no buttons. A
+refused change is a Toast that says why, and an edit keeps what was typed. A failed read shows
+"Couldn't load the learnings" with Try again.
 
 ### Campaign plan (`/prototype/brands/[id]/campaigns`)
 
