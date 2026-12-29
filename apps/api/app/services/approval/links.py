@@ -212,9 +212,9 @@ async def tap(
     args = (db, link.workspace_id, link.user_id, post.id, current)
     try:
         if action == "approve":
-            await review.approve(*args, channel="email")
+            await review.approve(*args, channel=link.channel)
         else:
-            await review.skip(*args, channel="email")
+            await review.skip(*args, channel=link.channel)
     except AppError as exc:
         await db.rollback()  # the link stays unused
         if exc.code != "post_blocked":
@@ -254,7 +254,7 @@ async def undo(db: AsyncSession, storage: Storage, token: str) -> dict[str, Any]
     ids = {"link_id": str(link.id), "post_id": str(post.id)}
     link.used_at = link.used_action = link.used_version = None
     try:
-        await review.undo(db, link.workspace_id, link.user_id, post.id, channel="email")
+        await review.undo(db, link.workspace_id, link.user_id, post.id, channel=link.channel)
     except AppError:
         await db.rollback()
         raise

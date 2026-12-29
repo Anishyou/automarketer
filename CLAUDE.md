@@ -49,6 +49,8 @@ runtime by the web server; the exact origin of the signed S3 URLs, or the Conten
 Email env (photo requests): `PUBLIC_WEB_URL` (default `http://localhost:5111`, an exact origin; the
 links point there), `EMAIL_FROM` and `SMTP_HOST` (both required with `PROVIDERS=real`), `SMTP_PORT`
 (default 587, STARTTLS), `SMTP_USERNAME`, `SMTP_PASSWORD`; `fake` ignores all but `PUBLIC_WEB_URL`.
+WhatsApp env (photo requests, approvals): `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_ACCESS_TOKEN` (both or neither; unset
+means email only), `WHATSAPP_API_VERSION` (default `v24.0`); Meta must have approved the templates in `docs/RUNBOOK.md`.
 Approval links: `APPROVAL_LINK_KEY` (required with `PROVIDERS=real`, at least 32 characters; the api and the
 worker must share it) signs the approval email's one-tap links; `fake` without it uses a fixed development key.
 Short links: `APP_LINK_DOMAIN` (optional, an exact origin; defaults to `PUBLIC_API_URL` and must reach the API);
@@ -370,6 +372,12 @@ make build       # docker build api + next build
   21 days from now gets a `calendar_generation` job for the whole weeks from the day after its last slot before that to at
   least 28 days ahead, with `replace: false` (no slot is removed; skipped once autopilot is off, and cancelled by a
   calendar someone asks for), dedupe key `calendar_top_up:{brand_id}:{YYYY-MM-DD}`
+- `apps/api/app/providers/messenger/` — `Messenger`, `Message` (a template with its values, button links and image),
+  `MessengerError`, `normalize_phone` (E.164) (base), `FakeMessenger` (fake, keeps `sent`), `WhatsAppMessenger` (Meta's Cloud
+  API over `SafeHttpClient.post`), `build_messenger` (None when not set up); `app.state.messenger`.
+  `app/services/whatsapp.py`: a member's own number (`Membership.whatsapp`, `whatsapp_check` until its code is typed),
+  `charge` (daily limits per caller and per number; commits), `deliver`; router `app/api/whatsapp.py`
+  (`GET/PUT/DELETE /v1/workspaces/{workspace_id}/whatsapp`, `POST …/confirm`; no API keys)
 - `apps/api/app/providers/email/` — `EmailProvider`, `Email`, `EmailError` (base), `FakeEmailProvider` (fake,
   keeps `sent`), `SmtpEmailProvider` (aiosmtplib, STARTTLS), `build_email`; `app.state.email`
 - `apps/api/app/services/quotas.py` — daily caps (`charge`, `Kind`, `QUOTA_EXCEEDED`: 429 `quota_exceeded`) on
@@ -431,7 +439,7 @@ make build       # docker build api + next build
   `ai_images_off`, `improve_running`) and its `asset_improve` job (`max_attempts=1`): pixels outside the area are kept by
   compositing, and the result is a new top-level `generated` asset (`assets.create_version`) whose `version_of` is the
   first photo of the chain. A post on a real photo takes the photo's own alt text (`assets.alt_text_ok`)
-- `apps/api/app/services/photo_requests.py` — photo request links (FR-N1): create and email, public
+- `apps/api/app/services/photo_requests.py` — photo request links (FR-N1): create and send (`email` or `phone`), public
   read, PIN check, owner uploads (`assets.upload_from_owner`), `SHOT_LISTS`; the token is stored only
   as its sha256 and logged as `{token}`. The draft hold (FR-E1): `Brand.drafts_held_until` (NULL = not held) is
   `LIFETIME` (7 days) after creation for a brand made by `services/brands`, moves to a new request's `expires_at`
@@ -547,12 +555,13 @@ make build       # docker build api + next build
   recovery work as for a reject (`SENT_BACK`). The job passes the current copy and the feedback as `changes` and keeps the
   photos, their alt text and the visual's reason (`post_generation.Kept`), except for a video or a cover that is gone
 - Approval email (FR-G6, FR-G7): `ApprovalLink` in `app/domain/approvals.py` (`approval_links`, one row per post per
-  recipient per digest email; `shown` snapshot, `total`/`blocked` counts, `used_*` the standing decision);
+  recipient per digest and `channel` (`email|whatsapp`); `shown` snapshot, `total`/`blocked` counts, `used_*` the standing decision);
   `app/services/approval/links.py` (`token`/`url` HMAC-signed from the row, `tap` walks the decision table under a
-  lock on the link then the post and decides through `review.approve`/`review.skip` with `channel="email"`, `undo`;
+  lock on the link then the post and decides through `review.approve`/`review.skip` with the link's `channel`, `undo`;
   `now()` is the patchable clock), router `app/api/approval_links.py` (public `POST /v1/approval-links/{token}` and
   `/undo`; the token is redacted from logged paths); `app/services/approval/digest.py` (`next_digest_at` 08:00
-  brand-local daily or Mondays, moved past quiet hours (`send_slot`), `schedule` the tick's fourth step, `send` the job, `render` from
+  brand-local daily or Mondays, moved past quiet hours (`send_slot`), `schedule` the tick's fourth step, `send` the job (an email per
+  member with `approval_emails`, and a WhatsApp message per post, `message_of`, for a member with a number), `render` from
   `templates/digest.{html,txt}`; `now()` is patchable); the `digest` job in `app/workers/handlers/digest.py`; brand
   `digest` (`daily|weekly|off`), `quiet_start`/`quiet_end` and `digest_due_at`, set by `PATCH /v1/brands/{brand_id}`
   (`digest`, `quiet_hours`). `uv run python -m app.services.approval.preview` prints a sample digest's HTML;

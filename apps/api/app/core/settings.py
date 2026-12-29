@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
+    # WhatsApp (FR-N1, FR-G7): both or neither; without them everything goes by email.
+    whatsapp_phone_number_id: str | None = Field(None, pattern=r"^[0-9]{0,32}$")
+    whatsapp_access_token: SecretStr | None = Field(None, validate_default=True)
+    whatsapp_api_version: str = Field("v24.0", pattern=r"^v[0-9]{1,3}\.[0-9]$")
     # Signs the approval email's one-tap links (FR-G7); api and worker share it. With
     # PROVIDERS=fake and unset, app/services/approval/links.py uses a fixed development key.
     approval_link_key: SecretStr | None = Field(None, min_length=32, validate_default=True)
@@ -142,7 +146,9 @@ class Settings(BaseSettings):
             raise ValueError("must be 32 bytes, base64-encoded")
         return value
 
-    @field_validator("aggregator_api_key", "anthropic_api_key", "stability_api_key")
+    @field_validator(
+        "aggregator_api_key", "anthropic_api_key", "stability_api_key", "whatsapp_access_token"
+    )
     @classmethod
     def _header_safe(cls, value: SecretStr | None) -> SecretStr | None:
         if (
@@ -295,6 +301,21 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_is_off(cls, value: SecretStr | None) -> SecretStr | None:
         return value if value and value.get_secret_value() else None
+
+    @field_validator("whatsapp_phone_number_id")
+    @classmethod
+    def _empty_id_is_off(cls, value: str | None) -> str | None:
+        return value or None
+
+    @field_validator("whatsapp_access_token")
+    @classmethod
+    def _whatsapp_pair(cls, value: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
+        token = value if value and value.get_secret_value() else None
+        if "whatsapp_phone_number_id" in info.data and (
+            (token is None) != (info.data["whatsapp_phone_number_id"] is None)
+        ):
+            raise ValueError("needs WHATSAPP_PHONE_NUMBER_ID, and the other way round")
+        return token
 
     @field_validator("sentry_dsn")
     @classmethod

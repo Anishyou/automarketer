@@ -3,6 +3,7 @@
 import * as React from "react";
 import { digestToast, EmailSettings } from "@/components/settings/email-settings";
 import type { Member, NotificationPrefs, Webhook } from "@/components/settings/types";
+import { WhatsAppSettings, whatsappToast } from "@/components/settings/whatsapp-settings";
 import { testToast, WebhooksSettings } from "@/components/settings/webhooks-settings";
 import { useToast } from "@/components/ui/toast";
 import { SettingsHeader } from "../settings-frame";
@@ -23,6 +24,10 @@ export function NotificationsSettings({
   const { show: toast } = useToast();
   const [digest, setDigest] = React.useState(prefs.digest);
   const [approvers, setApprovers] = React.useState(prefs.approvalEmails);
+  const [whatsapp, setWhatsapp] = React.useState<{ phone: string | null; waiting: string | null }>({
+    phone: null,
+    waiting: null,
+  });
   const [hooks, setHooks] = React.useState(initial);
 
   const test = async (h: Webhook) => {
@@ -52,6 +57,21 @@ export function NotificationsSettings({
         onApprover={(m, on) =>
           setApprovers((ids) => (on ? [...ids, m.id] : ids.filter((x) => x !== m.id)))
         }
+      />
+
+      {/* Prototype: any 6 digits connect the number. */}
+      <WhatsAppSettings
+        phone={whatsapp.phone}
+        waitingFor={whatsapp.waiting}
+        onSend={async (waiting) => setWhatsapp((w) => ({ ...w, waiting }))}
+        onConfirm={async () => {
+          setWhatsapp((w) => ({ phone: w.waiting, waiting: null }));
+          toast({ title: whatsappToast.connected });
+        }}
+        onRemove={async () => {
+          setWhatsapp({ phone: null, waiting: null });
+          toast({ title: whatsappToast.removed });
+        }}
       />
 
       <WebhooksSettings

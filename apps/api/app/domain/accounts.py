@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from email_validator import validate_email
 from sqlalchemy import (
@@ -112,6 +112,10 @@ class Membership(WorkspaceScoped, Base):
     role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False, length=16))
     # FR-L4: whether they get the approval emails; only for a role that may approve.
     approval_emails: Mapped[bool] = mapped_column(Boolean, server_default=true())
+    # FR-G7: their confirmed WhatsApp number (E.164) gets the approvals too. `whatsapp_check` is a
+    # number that waits for its code: {phone, code_hash, expires_at, tries}.
+    whatsapp: Mapped[str | None] = mapped_column(String(16))
+    whatsapp_check: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class UserSession(Base):

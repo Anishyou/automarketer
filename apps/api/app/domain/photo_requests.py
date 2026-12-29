@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, WorkspaceScoped
@@ -12,6 +12,7 @@ class PhotoRequest(WorkspaceScoped, Base):
     brand name, vertical and sender are snapshots taken when the request is made."""
 
     __tablename__ = "photo_requests"
+    __table_args__ = (CheckConstraint("num_nonnulls(email, phone) = 1", name="one_recipient"),)
 
     brand_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("brands.id", ondelete="CASCADE"), index=True
@@ -19,7 +20,9 @@ class PhotoRequest(WorkspaceScoped, Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
-    email: Mapped[str] = mapped_column(String(320))
+    # Where the link went: an email or a WhatsApp number (E.164).
+    email: Mapped[str | None] = mapped_column(String(320))
+    phone: Mapped[str | None] = mapped_column(String(16))
     brand_name: Mapped[str] = mapped_column(String(120))
     vertical: Mapped[str | None] = mapped_column(String(64))
     sender_name: Mapped[str] = mapped_column(Text)

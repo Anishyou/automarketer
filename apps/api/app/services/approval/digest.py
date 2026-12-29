@@ -1,7 +1,8 @@
 """The approval digest (FR-G6): when a brand's email is due (`next_digest_at`, daily or on
 Mondays at 08:00 brand-local, held past quiet hours), the scheduler tick's step that enqueues the
 `digest` jobs (`schedule`), and the job itself (`send`): one email per member who may approve,
-each post with its one-tap Approve and Skip links (FR-G7)."""
+each post with its one-tap Approve and Skip links (FR-G7), and one WhatsApp message per post for
+who connected a number."""
 
 import uuid
 from collections.abc import Sequence
@@ -13,22 +14,32 @@ from typing import Any
 
 import structlog
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import contains_eager
 
 from app.core.permissions import MATRIX, Permission
 from app.core.settings import get_settings
 from app.domain.accounts import Membership, User, not_deleting
-from app.domain.approvals import ApprovalLink
+from app.domain.approvals import ApprovalLink, LinkChannel
 from app.domain.assets import Asset
 from app.domain.brands import Brand
 from app.domain.calendar import CalendarSlot
 from app.domain.posts import Post, PostVariant
 from app.providers.email.base import Email, EmailError, EmailProvider
+from app.providers.messenger.base import Message, Messenger, MessengerError
+from app.providers.publishers.base import Media
 from app.providers.storage.base import MAX_EXPIRES_IN, Storage
 from app.services import brand_profile, publishing, review
-from app.services.approval.links import LIFETIME, brand_name, shown_of, slide_media, url, video_note
+from app.services.approval.links import (
+    LIFETIME,
+    brand_name,
+    shown_of,
+    slide_media,
+    token,
+    url,
+    video_note,
+)
 from app.services.publishing import CLAIM_LIMIT
 from app.services.strategy.calendar import to_utc, zone
 from app.workers.queue import JobContext, JobQueue
@@ -39,6 +50,8 @@ DIGEST_TIME = "08:00"
 WEEKDAYS = ("Monday", "Tuesday")  # a weekly send, or one quiet hours moved to the next day
 DIGEST_MAX = 10  # posts with links in one email
 SEARCH_DAYS = 9  # the day before `after`, then a week and a day: always holds a send
+MESSAGE_TEXT = 600  # a caption's characters in a WhatsApp message, whose limit is 1,024 in all
+MESSAGE_PHOTO_BYTES = 5 * 1024 * 1024  # WhatsApp takes JPEG and PNG up to this
 SKIPPED = {"outcome": "skipped"}
 PLATFORM_NAMES = {
     "instagram": "Instagram",
@@ -174,6 +187,7 @@ class Card:
     skip_url: str
     more_photos: tuple[tuple[str, str], ...] = ()  # a carousel's other photos: (url, alt)
     video_note: str | None = None  # in place of the image, which an <img> can't show for a video
+    media: Media | None = None  # what `photo_url` serves
 
 
 @dataclass(frozen=True)
@@ -238,6 +252,7 @@ def render(d: Digest) -> Email:
 async def send(
     engine: AsyncEngine,
     email: EmailProvider,
+    messenger: Messenger | None,
     storage: Storage,
     *,
     ctx: JobContext,
@@ -246,7 +261,8 @@ async def send(
 ) -> dict[str, Any]:
     """The digest job. Per recipient: link rows first (committed), then the email rendered only
     from them, then sent_at; a retry skips recipients already sent and resends the others with
-    the same rows, so a link in a sent email always exists (NFR-R1)."""
+    the same rows, so a link in a sent email always exists (NFR-R1). The same goes for each
+    WhatsApp message, which has rows of its own."""
     at = now()
     async with AsyncSession(engine, expire_on_commit=False) as db:
         found_brands = list(
@@ -268,12 +284,12 @@ async def send(
         roles = [r.value for r in MATRIX[Permission.edit]]
         recipients = (
             await db.execute(
-                select(User.id, User.email)
+                select(User.id, User.email, Membership.approval_emails, Membership.whatsapp)
                 .join(Membership, Membership.user_id == User.id)
                 .where(
                     Membership.workspace_id == ctx.workspace_id,
                     Membership.role.in_(roles),
-                    Membership.approval_emails,
+                    or_(Membership.approval_emails, Membership.whatsapp.is_not(None)),
                 )
                 .order_by(User.email)
             )
@@ -299,42 +315,20 @@ async def send(
             return SKIPPED
         tz = zones[brands[0].id]  # a job's brands share their zone and cadence
         offset, send_at = send_slot(_quiet(brands[0]))
-        emails = failed = 0
-        for user_id, address in recipients:
+        emails = messages = failed = 0
+        for user_id, address, by_email, phone in recipients:
             await ctx.raise_if_cancelled()
-            links = list(
-                await db.scalars(
-                    select(ApprovalLink).where(
-                        ApprovalLink.job_id == ctx.job_id, ApprovalLink.user_id == user_id
-                    )
+            if phone is not None and messenger is not None:
+                sent_now, missed = await _message(
+                    db, messenger, storage, ctx, user_id, phone, approvable, blocked, names, zones
                 )
-            )
+                messages, failed = messages + sent_now, failed + missed
+            if not by_email:
+                continue
+            links = await _links(db, ctx, user_id, "email", approvable, blocked)
             if any(link.sent_at is not None for link in links):
                 continue
-            if not links and approvable:
-                expires_at = now() + LIFETIME
-                links = [
-                    ApprovalLink(
-                        workspace_id=ctx.workspace_id,
-                        post_id=p.id,
-                        user_id=user_id,
-                        job_id=ctx.job_id,
-                        post_version=p.version,
-                        shown=shown_of(p),
-                        total=len(approvable),
-                        blocked=len(blocked),
-                        expires_at=expires_at,
-                    )
-                    for p in approvable[:DIGEST_MAX]
-                ]
-                # In post id order, the order approve_many locks posts in: the FK checks lock them.
-                db.add_all(sorted(links, key=attrgetter("post_id")))
-                await db.commit()
-            links.sort(key=_order)
-            found = await db.execute(
-                select(Post.id, Post.brand_id).where(Post.id.in_([link.post_id for link in links]))
-            )
-            brand_of = {post_id: brand_id for post_id, brand_id in found}
+            brand_of = await _brands_of(db, links)
             cards = [await _card(db, storage, link, names, zones, brand_of) for link in links]
             going_out = [names[brand_of[link.post_id]] for link in links] or [
                 names[p.brand_id] for p in blocked
@@ -373,8 +367,134 @@ async def send(
             emails += 1
             log.info("digest_sent", job_id=str(ctx.job_id), user_id=str(user_id), posts=len(links))
     if failed:
-        raise EmailError(f"{failed} digest emails could not be sent")
-    return {"outcome": "sent", "emails": emails, "posts": len(approvable), "blocked": len(blocked)}
+        raise EmailError(f"{failed} digest emails or messages could not be sent")
+    return {
+        "outcome": "sent",
+        "emails": emails,
+        "messages": messages,
+        "posts": len(approvable),
+        "blocked": len(blocked),
+    }
+
+
+async def _links(
+    db: AsyncSession,
+    ctx: JobContext,
+    user_id: uuid.UUID,
+    channel: LinkChannel,
+    approvable: Sequence[Post],
+    blocked: Sequence[Post],
+) -> list[ApprovalLink]:
+    """The recipient's rows on the channel, in the posts' order: an earlier attempt's, else new
+    ones, committed."""
+    links = list(
+        await db.scalars(
+            select(ApprovalLink).where(
+                ApprovalLink.job_id == ctx.job_id,
+                ApprovalLink.user_id == user_id,
+                ApprovalLink.channel == channel,
+            )
+        )
+    )
+    if not links and approvable:
+        expires_at = now() + LIFETIME
+        links = [
+            ApprovalLink(
+                workspace_id=ctx.workspace_id,
+                post_id=p.id,
+                user_id=user_id,
+                job_id=ctx.job_id,
+                channel=channel,
+                post_version=p.version,
+                shown=shown_of(p),
+                total=len(approvable),
+                blocked=len(blocked),
+                expires_at=expires_at,
+            )
+            for p in approvable[:DIGEST_MAX]
+        ]
+        # In post id order, the order approve_many locks posts in: the FK checks lock them.
+        db.add_all(sorted(links, key=attrgetter("post_id")))
+        await db.commit()
+    return sorted(links, key=_order)
+
+
+async def _brands_of(db: AsyncSession, links: Sequence[ApprovalLink]) -> dict[uuid.UUID, uuid.UUID]:
+    found = await db.execute(
+        select(Post.id, Post.brand_id).where(Post.id.in_([link.post_id for link in links]))
+    )
+    return {post_id: brand_id for post_id, brand_id in found}
+
+
+async def _message(
+    db: AsyncSession,
+    messenger: Messenger,
+    storage: Storage,
+    ctx: JobContext,
+    user_id: uuid.UUID,
+    phone: str,
+    approvable: Sequence[Post],
+    blocked: Sequence[Post],
+    names: dict[uuid.UUID, str],
+    zones: dict[uuid.UUID, tzinfo],
+) -> tuple[int, int]:
+    """One WhatsApp message per post that can be approved; returns (sent, failed). Posts that need
+    a fix first are left to the email and the app."""
+    links = await _links(db, ctx, user_id, "whatsapp", approvable, blocked)
+    brand_of = await _brands_of(db, links)
+    sent = failed = 0
+    for link in links:
+        if link.sent_at is not None:
+            continue
+        await ctx.raise_if_cancelled()
+        card = await _card(db, storage, link, names, zones, brand_of)
+        try:
+            await messenger.send(message_of(phone, card, link))
+        except MessengerError as exc:
+            failed += 1
+            log.warning(
+                "digest_message_failed",
+                job_id=str(ctx.job_id),
+                user_id=str(user_id),
+                error=str(exc),
+            )
+            continue
+        link.sent_at = now()
+        await db.commit()
+        sent += 1
+    if sent:
+        log.info("digest_messages_sent", job_id=str(ctx.job_id), user_id=str(user_id), posts=sent)
+    return sent, failed
+
+
+def message_of(phone: str, card: Card, link: ApprovalLink) -> Message:
+    """The post with its Approve and Skip buttons."""
+    said = f"[{card.video_note}] {card.text}" if card.video_note else card.text
+    media = card.media
+    photo = (
+        card.photo_url
+        if media is not None
+        and media.content_type in ("image/jpeg", "image/png")
+        and media.size_bytes is not None
+        and media.size_bytes <= MESSAGE_PHOTO_BYTES
+        else None
+    )
+    return Message(
+        to=phone,
+        template="approval" if photo else "approval_text",
+        params=(card.brand, card.goes_out, card.where, shorten(said, MESSAGE_TEXT)),
+        links=(token(link, "approve"), token(link, "skip")),
+        image_url=photo,
+    )
+
+
+def shorten(said: str, limit: int) -> str:
+    """At most `limit` characters, cut after a whole word."""
+    said = " ".join(said.split())
+    if len(said) <= limit:
+        return said
+    cut = said[: limit - 1]
+    return (cut.rsplit(" ", 1)[0] or cut).rstrip() + "…"
 
 
 async def _card(
@@ -387,7 +507,7 @@ async def _card(
 ) -> Card:
     """A post as the link's row recorded it, with an image URL that works as long as the link."""
     shown, brand_id = link.shown, brand_of[link.post_id]
-    photo_url, alt, note = None, "", None
+    photo_url, alt, note, media = None, "", None, None
     more: list[tuple[str, str]] = []
     if shown["asset_id"] is not None:
         asset = await db.scalar(
@@ -428,6 +548,7 @@ async def _card(
         skip_url=url(link, "skip"),
         more_photos=tuple(more),
         video_note=note,
+        media=media if photo_url else None,
     )
 
 

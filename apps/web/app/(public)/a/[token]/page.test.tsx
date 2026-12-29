@@ -223,14 +223,14 @@ describe("FR-G7 approval landing page", () => {
             }),
           );
     await mount();
-    expect(await h1("This post changed after we emailed you")).toBeInTheDocument();
+    expect(await h1("This post changed after we sent it to you")).toBeInTheDocument();
     expect(
       screen.getByText(
         "maya@example.com edited the caption on Wed 21 Oct, 16:20. Check the new version before it goes out.",
       ),
     ).toBeInTheDocument();
     const changes = within(screen.getByRole("region", { name: "What changed" }));
-    expect(changes.getByText("In the email")).toBeInTheDocument();
+    expect(changes.getByText("In your message")).toBeInTheDocument();
     expect(changes.getByText("Now")).toBeInTheDocument();
     expect(changes.getByText("Book the 7pm sitting.")).toBeInTheDocument();
     expect(changes.getByText("Try the 8:30.")).toBeInTheDocument();
@@ -292,12 +292,12 @@ describe("FR-G7 approval landing page", () => {
     [
       "blocked",
       {},
-      "Something in it has to be fixed before it can go out, so it can't be approved from the email.",
+      "Something in it has to be fixed before it can go out, so it can't be approved from here.",
     ],
     [
       "past",
       { at: "2026-10-23T17:00:00Z" },
-      "Its time (Fri 23 Oct, 18:00) has passed, so it can't be approved from the email.",
+      "Its time (Fri 23 Oct, 18:00) has passed, so it can't be approved from here.",
     ],
     ["failed", {}, "It couldn't be published. Open it in AutoMarketer to see why."],
   ])("fr_g7_20_open_in_app_%s", async (reason, extra, line) => {

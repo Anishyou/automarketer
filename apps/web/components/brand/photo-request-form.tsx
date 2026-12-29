@@ -10,28 +10,45 @@ import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/toast";
+import { isPhone, PHONE_HINT } from "@/lib/phone";
 import { shotIcons, type Shot } from "./types";
 
 // `expires` is a display date, "29 Oct 2026".
-export type SentRequest = { email: string; pin: string | null; token: string; expires: string };
-export type PhotoRequestAsk = { email: string; pin: boolean };
+// `to` is an email or a WhatsApp number.
+export type SentRequest = { to: string; pin: string | null; token: string; expires: string };
+export type PhotoRequestAsk = { to: string; pin: boolean };
 
 export const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
 
-// The email field's error for a failed POST /v1/brands/{brand_id}/photo-requests.
-export const photoRequestError = (status: number, code: string | undefined) =>
+const EMAIL_HINT = "Enter an email like name@example.com.";
+
+// Where the API sends the link: a number gets it on WhatsApp.
+export const recipient = (to: string) => (to.includes("@") ? { email: to } : { phone: to });
+
+// The field's error for a failed POST /v1/brands/{brand_id}/photo-requests.
+export const photoRequestError = (status: number, code: string | undefined, to: string) =>
   status === 422
-    ? "Enter an email like name@example.com."
-    : status === 502 && code === "email_failed"
+    ? to.includes("@")
+      ? EMAIL_HINT
+      : PHONE_HINT
+    : code === "email_failed"
       ? "We couldn't send the email. Try again."
-      : "Couldn't send the link. Check your connection and try again.";
+      : code === "message_failed"
+        ? "We couldn't send the WhatsApp message. Try again."
+        : code === "rate_limited" && !to.includes("@")
+          ? "Too many WhatsApp messages today. Send it by email, or try tomorrow."
+          : code === "whatsapp_unavailable"
+            ? "WhatsApp isn't set up here. Send it by email."
+            : "Couldn't send the link. Check your connection and try again.";
 
 // Ask the owner for real photos (FR-N1): who to send the link to, an optional PIN and the
 // vertical's shot list. Once sent it shows the link. `footer` lets a dialog place the send button.
 // `pin` is the PIN to preview before sending; without it the PIN comes with the sent link.
-// `onSend` may answer an error message, shown on the email field. `disabled` disables "Send link".
+// With `whatsapp` the link can go to a phone number too.
+// `onSend` may answer an error message, shown on the field. `disabled` disables "Send link".
 export function PhotoRequestForm({
   defaultEmail,
+  whatsapp = false,
   shots,
   pin,
   basePath,
@@ -41,6 +58,7 @@ export function PhotoRequestForm({
   footer = (send) => send,
 }: {
   defaultEmail: string;
+  whatsapp?: boolean;
   shots: Shot[];
   pin?: string;
   basePath: string;
@@ -51,18 +69,18 @@ export function PhotoRequestForm({
 }) {
   const id = React.useId();
   const { show } = useToast();
-  const [email, setEmail] = React.useState(defaultEmail);
+  const [to, setTo] = React.useState(defaultEmail);
   const [withPin, setWithPin] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [sending, setSending] = React.useState(false);
-  const emailRef = React.useRef<HTMLInputElement>(null);
+  const toRef = React.useRef<HTMLInputElement>(null);
 
   if (sent) {
     const href = `${basePath}/p/${sent.token}`;
     return (
       <div className="flex flex-col items-start gap-3">
         <CircleCheck className="size-8 text-success" aria-hidden />
-        <h3 className="text-headline">{`Link sent to ${sent.email}`}</h3>
+        <h3 className="text-headline">{`Link sent to ${sent.to}`}</h3>
         <p className="text-caption text-muted-foreground">
           {`Works until ${sent.expires}.${sent.pin ? ` PIN ${sent.pin}` : ""}`}
         </p>
@@ -89,17 +107,20 @@ export function PhotoRequestForm({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    let failed: string | void = isEmail(email)
-      ? undefined
-      : "Enter an email like name@example.com.";
+    let failed: string | void =
+      isEmail(to) || (whatsapp && isPhone(to))
+        ? undefined
+        : whatsapp && !to.includes("@") && /\d/.test(to)
+          ? PHONE_HINT
+          : EMAIL_HINT;
     if (!failed) {
       setSending(true);
-      failed = await onSend({ email: email.trim(), pin: withPin });
+      failed = await onSend({ to: to.trim(), pin: withPin });
       setSending(false);
     }
     if (failed) {
       setError(failed);
-      emailRef.current?.focus();
+      toRef.current?.focus();
     }
   };
 
@@ -108,20 +129,22 @@ export function PhotoRequestForm({
       <div className="flex max-w-sm flex-col gap-2">
         <Label htmlFor={`${id}-email`}>Send to</Label>
         <Input
-          ref={emailRef}
+          ref={toRef}
           id={`${id}-email`}
-          type="email"
+          type={whatsapp ? "text" : "email"}
           autoComplete="email"
-          value={email}
+          value={to}
           aria-invalid={Boolean(error) || undefined}
           aria-describedby={`${id}-email-help`}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => setTo(e.target.value)}
         />
         {error ? (
           <FieldError id={`${id}-email-help`}>{error}</FieldError>
         ) : (
           <FieldDescription id={`${id}-email-help`}>
-            We&apos;ll email them a link that works for 7 days.
+            {whatsapp
+              ? "An email, or a WhatsApp number with its country code whose owner agreed to hear from you. The link works for 7 days."
+              : "We'll email them a link that works for 7 days."}
           </FieldDescription>
         )}
       </div>

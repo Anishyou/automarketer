@@ -97,7 +97,7 @@ describe("FR-G7 approval landing pages", () => {
 
   test("fr_g7_a_stale_link_shows_the_diff_and_approves_the_new_version", async () => {
     await mount("nori-sat-approve");
-    expect(h1()).toHaveTextContent("This post changed after we emailed you");
+    expect(h1()).toHaveTextContent("This post changed after we sent it to you");
     expect(screen.getByText(/Maya Sato edited the caption on Wed 21 Oct, 16:20/)).toBeVisible();
     const changes = within(screen.getByRole("region", { name: "What changed" }));
     expect(changes.getByText(/Book the 7pm sitting/)).toBeInTheDocument();

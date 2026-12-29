@@ -253,6 +253,7 @@ async def run_digest(
     brand_ids: list[uuid.UUID],
     due_at: datetime | None = None,
     job_id: uuid.UUID | None = None,
+    messenger: Any = None,
 ) -> dict[str, Any]:
     """Runs the digest job (the only claimable job, lesson 013) once; returns its row."""
     if job_id is None:
@@ -263,7 +264,10 @@ async def run_digest(
         job_id = await add_job(r.engine, r.c.workspace_id, "digest", payload, max_attempts=3)
     handler = importlib.import_module("app.workers.handlers.digest")
     worker = make_worker(
-        r.engine, handlers={"digest": partial(handler.run, email=outbox, storage=storage)}
+        r.engine,
+        handlers={
+            "digest": partial(handler.run, email=outbox, messenger=messenger, storage=storage)
+        },
     )
     assert await asyncio.wait_for(worker.run_once(), 30) is True
     return await job_row(r.engine, job_id)
@@ -331,7 +335,13 @@ class TestFR_G6_DigestJob:
             outbox = Outbox()
             job = await run_digest(rig, outbox, storage, [nori, b1.brand_id, foreign.brand_id])
         assert job["status"] == "succeeded", job["error"]
-        assert job["result"] == {"outcome": "sent", "emails": 2, "posts": 3, "blocked": 0}
+        assert job["result"] == {
+            "outcome": "sent",
+            "emails": 2,
+            "messages": 0,
+            "posts": 3,
+            "blocked": 0,
+        }
         assert [e.to for e in outbox.sent] == people.emails
         shown = [a1.post_id, a2.post_id, b1.post_id]
         for email, member in zip(outbox.sent, (people.owner, people.editor), strict=True):
@@ -390,7 +400,13 @@ class TestFR_G6_DigestJob:
         ]
         outbox = Outbox()
         job = await run_digest(rig, outbox, storage, [brand])
-        assert job["result"] == {"outcome": "sent", "emails": 2, "posts": 12, "blocked": 0}
+        assert job["result"] == {
+            "outcome": "sent",
+            "emails": 2,
+            "messages": 0,
+            "posts": 12,
+            "blocked": 0,
+        }
         for email, member in zip(outbox.sent, (people.owner, people.editor), strict=True):
             assert email.subject == "12 posts are ready for your OK"
             shown = await links_of(rig, email, member, job["id"])
@@ -408,7 +424,13 @@ class TestFR_G6_DigestJob:
         blocked = [await needs_review(engine, ws, brand, flags=BLOCK) for _ in range(2)]
         outbox = Outbox()
         job = await run_digest(rig, outbox, storage, [brand])
-        assert job["result"] == {"outcome": "sent", "emails": 2, "posts": 1, "blocked": 2}
+        assert job["result"] == {
+            "outcome": "sent",
+            "emails": 2,
+            "messages": 0,
+            "posts": 1,
+            "blocked": 2,
+        }
         for email, member in zip(outbox.sent, (people.owner, people.editor), strict=True):
             assert email.subject == "1 post is ready for your OK"
             assert await links_of(rig, email, member, job["id"]) == [ok.post_id]
@@ -429,7 +451,13 @@ class TestFR_G6_DigestJob:
         blocked = await needs_review(engine, ws, None, flags=BLOCK)
         outbox = Outbox()
         job = await run_digest(rig, outbox, storage, [blocked.brand_id])
-        assert job["result"] == {"outcome": "sent", "emails": 2, "posts": 0, "blocked": 1}
+        assert job["result"] == {
+            "outcome": "sent",
+            "emails": 2,
+            "messages": 0,
+            "posts": 0,
+            "blocked": 1,
+        }
         assert [e.to for e in outbox.sent] == people.emails
         for email in outbox.sent:
             assert email.subject == "1 post needs a fix before it can go out"

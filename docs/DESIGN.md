@@ -1023,7 +1023,7 @@ videos up to 500 MB. Logos and fonts too." (phone: "Images up to 25 MB, videos u
   simulated upload.
 - **Uploads** (while any exist): `UploadQueue` list (thumbnail, name, size, Progress, "Uploaded"
   or the error with "Retry", Remove) and "Clear finished".
-- **Photo requests** (when any exist): a Card of 64 px rows: the email (body 500) with Badge
+- **Photo requests** (when any exist): a Card of 64 px rows: the email or WhatsApp number (body 500) with Badge
   "Sent" / success "12 files received" / "Expired", "Sent 20 Oct, expires 27 Oct" (or "Sent 1 Sep,
   expired 8 Sep"), "PIN 4821", "Open link" (new tab) and "Send again" on expired rows.
 - **Library:** `h2` and "{n} assets"; source chips (ToggleGroup single: All sources, From the
@@ -1469,7 +1469,10 @@ which keeps what was typed.
 Real app (`/settings/notifications`): the prototype's Email section, saved at once: "Review digest for
 `{brand}`" for the shell's current brand (a viewer sees it disabled) and a switch for everyone who can approve,
 by email (only an owner or admin can use them; others read "Only an owner or admin can change this."). A refused
-change goes back with the toast "Couldn't save the change". An owner or admin also gets the prototype's Webhooks
+change goes back with the toast "Couldn't save the change". Where WhatsApp is set up, everyone who can approve then gets a
+WhatsApp section (`WhatsAppSettings`): "Your WhatsApp number" with Send code; then "6-digit code" ("We sent it to
+`{number}` on WhatsApp. It works for 10 minutes.") with Confirm, Send a new code and Use another number; then "Your
+approvals go to `{number}`" with Disconnect. Errors sit under the field. An owner or admin also gets the prototype's Webhooks
 section: adding one ends on "Copy your signing secret", shown this once; Send test says what the address answered;
 Remove asks "Remove this webhook?" and can't be undone; "Failing" marks an address whose last answer was an error or
 none, "Switched off" one that failed 50 times in a row, with how to switch it on again.
@@ -1507,7 +1510,7 @@ The weekly email shown as an email: client header strip (From, To, Date, Subject
 a 600 px column with each post (photo, caption, when and where) and big Approve and Skip buttons,
 "Review them all in AutoMarketer" and a footer with Manage notifications. The landing pages are
 public and phone-first like the photo request page: Post approved (with Undo for 10 minutes),
-Post skipped, This post changed after we emailed you (what changed, Approve this version), You
+Post skipped, This post changed after we sent it to you (what changed, Approve this version), You
 already approved this post, This link has expired, This link has already been used, and This link
 doesn't work.
 
@@ -1520,13 +1523,13 @@ have a logo and colour). It POSTs the tap once the page is visible. States and l
   by reason: being rewritten "`{by}` asked for a new version on `{at}`, so there's nothing to approve
   yet." (without a name: "A new version is being written, so there's nothing to approve yet."); needs
   a fix "Something in it has to be fixed before it can go out, so it can't be approved from the
-  email."; time passed "Its time (`{at}`) has passed, so it can't be approved from the email.";
+  email."; time passed "Its time (`{at}`) has passed, so it can't be approved from here.";
   couldn't publish "It couldn't be published. Open it in AutoMarketer to see why."
 - **This link has already been used:** after an approve "Each link works once. This post was
   approved on `{at}`." + "To change that, open it in AutoMarketer.", bar "Open in AutoMarketer";
   after a skip "Each link works once. This post was skipped on `{at}`, so it won't go out." with no
   second line, bar "Open the calendar".
-- **This post changed after we emailed you:** "In the email" / "Now" per caption or goes-out change;
+- **This post changed after we sent it to you:** "In your message" / "Now" per caption or goes-out change;
   "The photo changed."; "Other parts of this post changed. Check them in AutoMarketer." The line is
   "`{by}` edited the caption on `{at}`. Check the new version before it goes out." for a caption,
   "`{by}` changed this post on `{at}`. Check the new version before it goes out." otherwise, and "We

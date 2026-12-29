@@ -185,6 +185,9 @@ Settings > Export and delete, for the workspace's owner only (FR-L5).
 | `SMTP_PORT` | `587` | no | SMTP port (STARTTLS) |
 | `SMTP_USERNAME` | none | no | SMTP login |
 | `SMTP_PASSWORD` | none | no | SMTP password |
+| `WHATSAPP_PHONE_NUMBER_ID` | unset (no WhatsApp) | with the token | the sending number's id at Meta (digits) |
+| `WHATSAPP_ACCESS_TOKEN` | unset (no WhatsApp) | with the id | a permanent system user token that may send messages |
+| `WHATSAPP_API_VERSION` | `v24.0` | no | Meta's Graph API version |
 | `APPROVAL_LINK_KEY` | fixed development key with `fake` | with `PROVIDERS=real` | signs the approval email's one-tap links, at least 32 characters; api and worker share it |
 | `APP_LINK_DOMAIN` | `PUBLIC_API_URL` | no | origin of published short links (`<origin>/l/<code>`); an exact origin that must reach the API |
 | `TOKEN_ENCRYPTION_KEY` | fixed fake-mode key with `fake` | with `PROVIDERS=real` | 32 bytes in strict standard base64 (`openssl rand -base64 32`); encrypts stored aggregator profile keys |
@@ -196,6 +199,26 @@ Settings > Export and delete, for the workspace's owner only (FR-L5).
 | `CAP_RENDERS_PER_DAY` | `20` | no | daily cap on video renders per workspace (1 to 100000) |
 | `CAP_REQUESTS_PER_DAY` | `1000` | no | daily cap on provider requests per workspace (1 to 100000) |
 | `CAP_BUDGET_USD_PER_MONTH` | `50` | no | the most a workspace may spend on AI providers in a UTC month, in USD (1 to 100000) |
+
+## WhatsApp
+
+With `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_ACCESS_TOKEN` set, photo requests can go to a phone number and members can
+get their approvals as messages (Settings, Notifications). A business may only open a chat with a template that Meta
+approved, so create these in English (`en`) in the WhatsApp Manager first; `{{n}}` are the values we send, in this order.
+A URL button's address ends in `{{1}}`, and its fixed part must be `PUBLIC_WEB_URL` as shown.
+
+| Template | Header | Body values | Buttons |
+|---|---|---|---|
+| `automarketer_photo_request` | none | who asks, the brand, the last day the link works | URL "Send photos": `{PUBLIC_WEB_URL}/p/{{1}}` |
+| `automarketer_approval` | image | brand, when it goes out, where, the caption (up to 600 characters) | URL "Approve": `{PUBLIC_WEB_URL}/a/{{1}}`, then URL "Skip": the same |
+| `automarketer_approval_text` | none | as above | as above |
+| `automarketer_code` (category authentication) | none | the code | copy code |
+
+A missing template or a wrong number of values makes Meta refuse the message: `whatsapp_send_failed` (photo requests,
+codes) or `digest_message_failed` in the logs, with the status. A message Meta accepted can still fail to arrive; we don't
+read its delivery reports. Limits per UTC day: 5 messages to one number and 5 codes per member, 20 photo requests per
+workspace. Digest messages are not limited beyond the 10 posts of a digest. This was only tested against a stand-in, so
+send yourself one of each before you rely on it.
 
 ## Members and the audit log
 

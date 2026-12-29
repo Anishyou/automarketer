@@ -167,7 +167,7 @@ export type WizardVoice = {
   onMore: () => void; // three others; also the failed state's Try again
   save: (caption: string) => Promise<boolean>; // false when it failed (and said so)
 };
-export type WizardPhotos = { email: string; shots: Shot[]; pin?: string };
+export type WizardPhotos = { email: string; whatsapp?: boolean; shots: Shot[]; pin?: string };
 export type WizardAsk = PhotoRequestAsk & { brandName: string; vertical: string };
 
 type Step =
@@ -1201,6 +1201,7 @@ export function OnboardingWizard({
       content = (
         <PhotoRequestForm
           defaultEmail={photos[path].email}
+          whatsapp={photos[path].whatsapp}
           shots={photos[path].shots}
           pin={photos[path].pin}
           basePath={basePath}

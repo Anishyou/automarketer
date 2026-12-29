@@ -48,9 +48,9 @@ const openInAppLine = (reason: OpenInAppReason, at: string | null, by: string | 
         ? `${by} asked for a new version on ${at}, so there's nothing to approve yet.`
         : "A new version is being written, so there's nothing to approve yet.";
     case "blocked":
-      return "Something in it has to be fixed before it can go out, so it can't be approved from the email.";
+      return "Something in it has to be fixed before it can go out, so it can't be approved from here.";
     case "past":
-      return `Its time (${at}) has passed, so it can't be approved from the email.`;
+      return `Its time (${at}) has passed, so it can't be approved from here.`;
     case "failed":
       return "It couldn't be published. Open it in AutoMarketer to see why.";
   }
@@ -73,7 +73,7 @@ function Change({ change }: { change: ApprovalChange }) {
   return (
     <>
       <div className="flex flex-col gap-2">
-        <p className="text-caption text-muted-foreground">In the email</p>
+        <p className="text-caption text-muted-foreground">In your message</p>
         <p className="flex items-start gap-2 rounded-md bg-destructive-subtle p-3 text-body break-words">
           <Minus className="mt-1 size-4 shrink-0" aria-hidden />
           <span className="sr-only">Removed</span>
@@ -122,7 +122,7 @@ function Loading({ children }: { children?: React.ReactNode }) {
   );
 }
 
-// The page an Approve or Skip link from the approval email lands on (FR-G7). Data comes in as
+// The page an Approve or Skip link from the approval email or a WhatsApp message lands on (FR-G7). Data comes in as
 // `view`; decisions go out through onDecide (with the version on screen) and onUndo. `children`
 // (the prototype's states pill) render last in main.
 export function ApprovalScreen({
@@ -193,7 +193,7 @@ export function ApprovalScreen({
     body = head(
       <div aria-hidden className="size-16 rounded-lg border-2 border-dashed border-input" />,
       "This link doesn't work",
-      "Check you opened the whole link from the email, or find your posts in AutoMarketer.",
+      "Check you opened the whole link from the message, or find your posts in AutoMarketer.",
     );
     bar = toApp("Review in AutoMarketer");
   } else if (view.kind === "load-error") {
@@ -314,7 +314,7 @@ export function ApprovalScreen({
           <>
             {head(
               <PencilLine className="size-12 text-warning" aria-hidden />,
-              "This post changed after we emailed you",
+              "This post changed after we sent it to you",
               changedLine(link.changes, link.at, link.by),
             )}
             {link.changes.length > 0 && (
