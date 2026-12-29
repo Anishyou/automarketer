@@ -551,7 +551,8 @@ make build       # docker build api + next build
 - Autopilot (FR-G4): `app/services/approval/autopilot.py`: `run`, the tick's eighth step (`"auto_approved"`), queues one
   `autopilot_notice` job per brand with flagless `needs_review` posts whose saved strategy has `autopilot`, and approves
   the announced ones once `posts.auto_approve_at` passes (`review._approve`, no actor, channel `auto`); `send` (the job)
-  emails first, then sets that time (`WINDOW`, 24 h). Every ReviewEvent clears it, and so does switching autopilot; a post
+  emails first (an approver whose email failed gets it on a retry; `Announcement` in the job's payload), then sets that time
+  (`WINDOW`, 24 h, plus `RETRY_ROOM`). Every ReviewEvent clears it, and so does switching autopilot; a post
   whose latest event is an `undo` is left to people. `strategies.save` audits the switch
 - Publish notices (FR-H4): `app/services/approval/notices.py` (`enqueue(s, post_id, kind)`, called inside the
   terminal write's transaction by `publishing._publish`'s `settle` and `scheduler._reconcile`; a savepoint, never

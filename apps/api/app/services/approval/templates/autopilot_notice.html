@@ -22,12 +22,15 @@ foreground #14161a, card #f6f7f9, muted foreground #5f6571, border #eceef1, prim
 <p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:#14161a;">{{ line }}</p>
 {%- for c in cards %}
 <div style="border-top:1px solid #eceef1;padding:16px 0;">
-<p style="margin:0 0 8px;font-size:13px;line-height:18px;color:#5f6571;">{{ c.where }} · Goes out {{ c.goes_out }}</p>
-<p style="margin:0;font-size:16px;line-height:1.5;color:#14161a;white-space:pre-line;">{{ c.text }}</p>
+<p style="margin:0;font-size:13px;line-height:18px;color:#5f6571;">Goes out {{ c.goes_out }}</p>
+{%- for copy in c.copies %}
+<p style="margin:8px 0 0;font-size:13px;line-height:18px;color:#5f6571;">{{ copy.where }}</p>
+<p style="margin:0;font-size:16px;line-height:1.5;color:#14161a;white-space:pre-line;">{{ copy.text }}</p>
+{%- endfor %}
 </div>
 {%- endfor %}
 
-<a href="{{ url }}" style="display:block;margin:8px 0 32px;padding:14px 16px;background-color:#2448ff;color:#ffffff;border-radius:9999px;text-align:center;font-size:16px;line-height:20px;font-weight:500;text-decoration:none;">See them in Review</a>
+<a href="{{ url }}" style="display:block;margin:8px 0 32px;padding:14px 16px;background-color:#2448ff;color:#ffffff;border-radius:9999px;text-align:center;font-size:16px;line-height:20px;font-weight:500;text-decoration:none;">{{ action }}</a>
 
 <div style="border-top:1px solid #eceef1;padding-top:24px;font-size:13px;line-height:18px;color:#5f6571;">
 <p style="margin:0 0 8px;">You get this email because you approve posts for {{ brand }}. Turn autopilot off on its strategy page.</p>

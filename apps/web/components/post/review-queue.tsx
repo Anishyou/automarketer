@@ -901,7 +901,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
                 })}
               </dd>
             </div>
-            {open && p.autoApproveAt && (
+            {open && p.autoApproveAt && p.variants.every((v) => !v.flags.length) && (
               <div className="rounded-xl bg-card p-3 sm:col-span-2">
                 <dt className="text-caption text-muted-foreground">Autopilot approves it</dt>
                 <dd>

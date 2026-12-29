@@ -2,7 +2,6 @@
 decided first, and off by default."""
 
 import json
-import uuid
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any, cast
@@ -39,6 +38,14 @@ async def on(env: Env) -> None:
     await env.save_strategy(autopilot=True)
 
 
+async def add_editor(env: Env) -> str:
+    """A second approver; their email address."""
+    editor = await user_of(env, await env.c.sign_in("editor"))
+    (user,) = await rows(env.c.engine, "SELECT email FROM users WHERE id = :i", i=editor)
+    email: str = user["email"]
+    return email
+
+
 async def notice(env: Env, outbox: Outbox | None = None) -> tuple[dict[str, Any], Outbox]:
     """Runs the waiting notice job; its row and the emails."""
     outbox = outbox or Outbox()
@@ -60,7 +67,7 @@ def later(monkeypatch: pytest.MonkeyPatch, by: timedelta) -> None:
     monkeypatch.setattr(autopilot, "now", lambda: at)
 
 
-DAY = timedelta(hours=24, minutes=2)
+DAY = timedelta(hours=24, minutes=32)
 
 
 class TestFR_G4:
@@ -78,14 +85,14 @@ class TestFR_G4:
         (email,) = outbox.sent
         assert email.subject == "1 post will be approved tomorrow"
         until = (await post_row(env, post))["auto_approve_at"]
-        assert until - datetime.now(UTC) > timedelta(hours=23, minutes=59)
+        assert until - datetime.now(UTC) > timedelta(hours=24)
         for part in (email.text, email.html):
             assert f"{until:%H:%M}" in part
             assert "/review" in part
         shown = await call(env, "GET", f"/v1/posts/{post}")
         assert datetime.fromisoformat(shown.json()["auto_approve_at"]) == until
 
-        later(monkeypatch, timedelta(hours=23, minutes=50))
+        later(monkeypatch, timedelta(hours=24, minutes=20))
         assert await autopilot.run(env.c.engine) == 0
         later(monkeypatch, DAY)
         assert await autopilot.run(env.c.engine) == 1
@@ -180,6 +187,65 @@ class TestFR_G4:
         later(monkeypatch, DAY)
         assert await autopilot.run(env.c.engine) == 0
 
+    async def test_fr_g4_an_approver_whose_email_failed_is_told_before_the_time_is_set(
+        self, env: Env, rig: Any
+    ) -> None:
+        await on(env)
+        editor = await add_editor(env)
+        post = await with_photo(env, rig)
+        await autopilot.run(env.c.engine)
+        job, outbox = await notice(env, Outbox((editor,)))
+        (first,) = outbox.sent
+        assert first.to != editor and job["status"] == "queued"
+        assert (await post_row(env, post))["auto_approve_at"] is None
+
+        job, outbox = await notice(env)
+        (second,) = outbox.sent  # the other one isn't told twice
+        assert (second.to, second.subject) == (editor, first.subject)
+        until = (await post_row(env, post))["auto_approve_at"]
+        assert f"{until:%H:%M}" in first.text and f"{until:%H:%M}" in second.text
+        assert job["result"] == {"outcome": "sent", "posts": 1, "emails": 2}
+
+    async def test_fr_g4_an_address_that_never_works_does_not_stop_autopilot(
+        self, env: Env, rig: Any
+    ) -> None:
+        await on(env)
+        editor = await add_editor(env)
+        post = await with_photo(env, rig)
+        await autopilot.run(env.c.engine)
+        await notice(env, Outbox((editor,)))
+        await sql(env.c.engine, "UPDATE jobs SET max_attempts = 2")
+        job, _ = await notice(env, Outbox((editor,)))
+        assert job["status"] == "succeeded"
+        assert (await post_row(env, post))["auto_approve_at"] is not None
+
+    async def test_fr_g4_a_late_retry_announces_afresh_and_leaves_changed_posts_out(
+        self, env: Env, rig: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await on(env)
+        editor = await add_editor(env)
+        post, edited = await with_photo(env, rig), await with_photo(env, rig, days=4)
+        await autopilot.run(env.c.engine)
+        _, outbox = await notice(env, Outbox((editor,)))
+        assert outbox.sent[0].subject == "2 posts will be approved tomorrow"
+        assert (await edit(env, edited, ig(text="Other words."))).is_success
+        later(monkeypatch, timedelta(hours=2))
+        job, outbox = await notice(env)
+        assert job["result"] == {"outcome": "sent", "posts": 1, "emails": 2}
+        assert len(outbox.sent) == 2  # everyone gets the new time
+        until = (await post_row(env, post))["auto_approve_at"]
+        assert until - datetime.now(UTC) > timedelta(hours=26)
+        assert (await post_row(env, edited))["auto_approve_at"] is None
+
+    async def test_fr_g4_a_post_whose_photo_is_gone_is_not_announced(
+        self, env: Env, rig: Any
+    ) -> None:
+        await on(env)
+        await with_photo(env, rig)
+        await sql(env.c.engine, "UPDATE assets SET deleted_at = now()")
+        await autopilot.run(env.c.engine)
+        assert await jobs(env) == []
+
     async def test_fr_g4_undo_takes_autopilots_approval_back(
         self, env: Env, rig: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -201,7 +267,14 @@ class TestFR_G4:
         post = await with_photo(env, rig)
         await autopilot.run(env.c.engine)
         await notice(env)
-        await sql(env.c.engine, "UPDATE workspaces SET delete_after = now() + interval '7 days'")
+        other = await with_photo(env, rig, days=4)
+        await sql(
+            env.c.engine,
+            "UPDATE workspaces SET delete_after = now() + interval '7 days' WHERE id = :w",
+            w=env.c.workspace_id,
+        )
         later(monkeypatch, DAY)
         assert await autopilot.run(env.c.engine) == 0
-        assert isinstance(post, uuid.UUID)
+        assert len(await jobs(env)) == 1  # nothing new is announced either
+        for p in (post, other):
+            assert (await post_row(env, p))["status"] == "needs_review"

@@ -714,4 +714,13 @@ describe("autopilot (FR-G4)", () => {
     await waitFor(() => showing("p2"), SLOW);
     expect(inCard().queryByText("Autopilot approves it")).toBeNull();
   });
+
+  test("fr_g4_a_flagged_post_waits_for_a_person", async () => {
+    const flags = [{ level: "warn", code: "too_many_links", message: "Two links.", match: null }];
+    withQueue([post("p1", { auto_approve_at: "2026-10-21T08:12:00Z" }, { review_flags: flags })]);
+    await mount();
+    await ready();
+    showing("p1");
+    expect(inCard().queryByText("Autopilot approves it")).toBeNull();
+  });
 });

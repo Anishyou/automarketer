@@ -6,11 +6,11 @@ Hi,
 
 {{ line }}
 
-{% for c in cards %}{{ c.text }}
-Goes out: {{ c.goes_out }}
-Where: {{ c.where }}
+{% for c in cards %}Goes out: {{ c.goes_out }}
+{% for copy in c.copies %}{{ copy.where }}:
+{{ copy.text }}
 
-{% endfor %}See them in Review: {{ url }}
+{% endfor %}{% endfor %}{{ action }}: {{ url }}
 
 --
 You get this email because you approve posts for {{ brand }}. Turn autopilot off on its strategy page.

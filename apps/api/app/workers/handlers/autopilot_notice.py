@@ -14,6 +14,7 @@ from app.workers.queue import JobContext
 
 class AutopilotNoticePayload(BaseModel):
     brand_id: uuid.UUID
+    earlier: autopilot.Announcement | None = None  # written by an attempt that told only some
 
 
 async def run(
@@ -21,5 +22,9 @@ async def run(
 ) -> dict[str, Any]:
     p = AutopilotNoticePayload.model_validate(payload)
     return await autopilot.send(
-        ctx.queue.engine, email or build_email(get_settings()), ctx=ctx, brand_id=p.brand_id
+        ctx.queue.engine,
+        email or build_email(get_settings()),
+        ctx=ctx,
+        brand_id=p.brand_id,
+        earlier=p.earlier,
     )

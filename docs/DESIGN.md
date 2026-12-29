@@ -1559,8 +1559,8 @@ again": a failed post can be partly live or in doubt.
 
 Autopilot notice (FR-G4; the publish notice's layout and footer): subject "`{n}` posts will be approved tomorrow" ("1
 post will be approved tomorrow"), line "Autopilot is on for `{brand}`. We'll approve these posts on `{when}`, unless
-you change, reject or skip one first.", then each post's platforms, time and text between rules, and the button "See
-them in Review". The footer adds "Turn autopilot off on its strategy page." and "Manage notifications".
+you change or reject a post first." ("it" for one), then each post's time and, per different text, its platforms and that
+text, between rules, and the button "See them in Review" ("See it in Review"). The footer adds "Turn autopilot off on its strategy page." and "Manage notifications".
 
 ### Video posts (job 053)
 

@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
+from pydantic import BaseModel
 from sqlalchemy import ColumnElement, String, exists, func, or_, select, update
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -18,6 +19,7 @@ from app.core.errors import AppError
 from app.core.permissions import MATRIX, Permission
 from app.core.settings import get_settings
 from app.domain.accounts import Membership, User, not_deleting
+from app.domain.assets import Asset
 from app.domain.brands import Brand
 from app.domain.calendar import CalendarSlot
 from app.domain.jobs import Job, JobStatus
@@ -35,6 +37,7 @@ from app.workers.queue import JobContext, JobQueue
 log = structlog.get_logger()
 
 WINDOW = timedelta(hours=24)
+RETRY_ROOM = timedelta(minutes=30)  # more than the job's retries take: all get the whole window
 SETTLE = timedelta(minutes=15)  # so posts written together are in one email
 LIMIT = 100  # brands announced and posts approved per tick
 POSTS_MAX = 25  # in one email; the rest get the next one
@@ -59,6 +62,14 @@ def _flagless() -> ColumnElement[bool]:
     return ~exists().where(PostVariant.post_id == Post.id, flagged)
 
 
+def _photo_gone() -> ColumnElement[bool]:
+    return exists().where(
+        PostVariant.post_id == Post.id,
+        Asset.id == PostVariant.asset_id,
+        Asset.deleted_at.is_not(None),
+    )
+
+
 def _to_announce(at: datetime) -> list[ColumnElement[bool]]:
     """The posts autopilot may take, for a query on Post joined with CalendarSlot."""
     latest = (
@@ -73,7 +84,8 @@ def _to_announce(at: datetime) -> list[ColumnElement[bool]]:
         Post.status == "needs_review",
         Post.auto_approve_at.is_(None),
         Post.pending_job_id.is_(None),
-        CalendarSlot.starts_at > at + WINDOW,
+        CalendarSlot.starts_at > at + WINDOW + RETRY_ROOM,
+        ~_photo_gone(),
         func.coalesce(latest, "") != "undo",
         _flagless(),
         _on(),
@@ -150,18 +162,39 @@ async def _approve_due(s: AsyncSession, at: datetime) -> int:
     return approved
 
 
+class Announcement(BaseModel):
+    """What a notice job's emails promise, kept in its payload so a retry sends the same one to
+    the approvers who don't have it yet."""
+
+    until: datetime
+    posts: dict[uuid.UUID, int]  # id: version
+    told: list[uuid.UUID] = []  # users
+
+
 async def send(
-    engine: AsyncEngine, email: EmailProvider, *, ctx: JobContext, brand_id: uuid.UUID
+    engine: AsyncEngine,
+    email: EmailProvider,
+    *,
+    ctx: JobContext,
+    brand_id: uuid.UUID,
+    earlier: Announcement | None = None,
 ) -> dict[str, Any]:
-    """The `autopilot_notice` job: tells the brand's approvers which posts will be approved and
-    when, and only then sets that time. A retry can send the email again, never skip it."""
+    """The `autopilot_notice` job: tells every approver of the brand which posts will be approved
+    and when, and only then sets that time. A failed email is tried again on the job's next
+    attempt; after the last one, the posts wait for a person unless someone was told."""
     at = now()
-    until = (at + WINDOW).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    if earlier is not None and earlier.until < at + WINDOW:
+        earlier = None  # too late to give everyone the whole window: announced afresh
+    until = (
+        earlier.until
+        if earlier
+        else (at + WINDOW + RETRY_ROOM).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    )
     async with AsyncSession(engine, expire_on_commit=False) as db:
         brand = await db.get(Brand, brand_id)
         if brand is None or brand.workspace_id != ctx.workspace_id:
             return SKIPPED
-        found = await db.scalars(
+        query = (
             select(Post)
             .join(Post.slot)
             .options(contains_eager(Post.slot))
@@ -169,30 +202,42 @@ async def send(
             .order_by(CalendarSlot.starts_at, Post.id)
             .limit(POSTS_MAX)
         )
-        posts = [p for p in found.all() if not await review._blocks(db, p)]
+        if earlier:
+            query = query.where(Post.id.in_(earlier.posts))
+        posts = [
+            p
+            for p in (await db.scalars(query)).all()
+            if not await review._blocks(db, p)
+            and (earlier is None or earlier.posts[p.id] == p.version)
+        ]
         if not posts:
             return SKIPPED
         name = brand_name(await brand_profile._current(db, ctx.workspace_id, brand_id))
         recipients = await _recipients(db, ctx.workspace_id)
+        attempts = await db.scalar(select(Job.max_attempts).where(Job.id == ctx.job_id))
     tz = zone(brand.timezone)
     cards = [
-        {
-            "goes_out": _when(p.slot.starts_at.astimezone(tz)),
-            "where": ", ".join(PLATFORM_NAMES[v.platform] for v in p.variants),
-            "text": p.variants[0].text,
-        }
-        for p in posts
+        {"goes_out": _when(p.slot.starts_at.astimezone(tz)), "copies": _copies(p)} for p in posts
     ]
-    sent = 0
-    for address in recipients:
+    plan = earlier or Announcement(until=until, posts={p.id: p.version for p in posts})
+    sent = failed = 0
+    for user_id, address in recipients:
+        if user_id in plan.told:
+            continue
         await ctx.raise_if_cancelled()
         try:
             await email.send(render(cards, name, _when(until.astimezone(tz)), address))
-            sent += 1
         except EmailError:
+            failed += 1
             log.warning("autopilot_notice_failed", brand_id=str(brand_id))
-    if not sent:
-        raise EmailError("no autopilot notice could be sent")
+            continue
+        sent += 1
+        plan.told.append(user_id)
+        async with engine.begin() as conn:
+            payload = {"brand_id": str(brand_id), "earlier": plan.model_dump(mode="json")}
+            await conn.execute(update(Job).where(Job.id == ctx.job_id).values(payload=payload))
+    if failed and (not plan.told or ctx.attempt < (attempts or 0)):
+        raise EmailError("an autopilot notice could not be sent")
     async with AsyncSession(engine) as db, db.begin():
         for p in sorted(posts, key=lambda p: p.id):
             await db.execute(
@@ -201,15 +246,23 @@ async def send(
                 .where(_on())
                 .values(auto_approve_at=until)
             )
-    log.info("autopilot_announced", brand_id=str(brand_id), posts=len(posts), emails=sent)
-    return {"outcome": "sent", "posts": len(posts), "emails": sent}
+    log.info("autopilot_announced", brand_id=str(brand_id), posts=len(posts), untold=failed)
+    return {"outcome": "sent", "posts": len(posts), "emails": len(plan.told)}
 
 
-async def _recipients(db: AsyncSession, workspace_id: uuid.UUID) -> list[str]:
+def _copies(post: Post) -> list[dict[str, str]]:
+    """Each different text of the post, with the platforms that show it."""
+    where: dict[str, list[str]] = {}
+    for v in post.variants:
+        where.setdefault(v.text, []).append(PLATFORM_NAMES[v.platform])
+    return [{"where": ", ".join(names), "text": text} for text, names in where.items()]
+
+
+async def _recipients(db: AsyncSession, workspace_id: uuid.UUID) -> list[tuple[uuid.UUID, str]]:
     """The members who may approve and want approval emails, else the owner: someone is told."""
     members = (
         await db.execute(
-            select(User.email, Membership.role, Membership.approval_emails)
+            select(User.id, User.email, Membership.role, Membership.approval_emails)
             .join(Membership, Membership.user_id == User.id)
             .where(
                 Membership.workspace_id == workspace_id,
@@ -218,14 +271,14 @@ async def _recipients(db: AsyncSession, workspace_id: uuid.UUID) -> list[str]:
             .order_by(User.email)
         )
     ).all()
-    wanted = [m.email for m in members if m.approval_emails]
-    return wanted or [m.email for m in members if m.role in MATRIX[Permission.own]]
+    wanted = [(m.id, m.email) for m in members if m.approval_emails]
+    return wanted or [(m.id, m.email) for m in members if m.role in MATRIX[Permission.own]]
 
 
-def render(cards: list[dict[str, str]], brand: str, until: str, to: str) -> Email:
+def render(cards: list[dict[str, Any]], brand: str, until: str, to: str) -> Email:
     """The email: an HTML part and a plain-text part with the same copy and link."""
     one = len(cards) == 1
-    these, any_ = ("this post", "it") if one else ("these posts", "one")
+    these, it = ("this post", "it") if one else ("these posts", "a post")
     web = get_settings().public_web_url
     values = {
         "subject": (
@@ -234,8 +287,9 @@ def render(cards: list[dict[str, str]], brand: str, until: str, to: str) -> Emai
             else f"{len(cards)} posts will be approved tomorrow"
         ),
         "line": f"Autopilot is on for {brand}. We'll approve {these} on {until}, unless you "
-        f"change, reject or skip {any_} first.",
+        f"change or reject {it} first.",
         "cards": cards,
+        "action": "See it in Review" if one else "See them in Review",
         "brand": brand,
         "url": f"{web}/review",
         "settings_url": f"{web}/settings/notifications",

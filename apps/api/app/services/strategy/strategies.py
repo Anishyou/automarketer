@@ -129,7 +129,12 @@ async def save(
         action: AuditAction = "autopilot.turned_on" if body.autopilot else "autopilot.turned_off"
         audit.record(db, workspace_id, action, user_id, brand_id=str(brand_id))
         # Autopilot announces its posts again once it is back on (FR-G4).
-        await db.execute(update(Post).where(Post.brand_id == brand_id).values(auto_approve_at=None))
+        announced = (Post.brand_id == brand_id, Post.auto_approve_at.is_not(None))
+        # Locked in the order every writer locks posts in.
+        ids = await db.scalars(
+            select(Post.id).where(*announced).order_by(Post.id).with_for_update()
+        )
+        await db.execute(update(Post).where(Post.id.in_(ids.all())).values(auto_approve_at=None))
     row.autopilot = body.autopilot
     row.saved_at = datetime.now(UTC)
     country = await _country(db, workspace_id, brand_id)

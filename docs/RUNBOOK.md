@@ -298,9 +298,10 @@ The off switch is `Workspace.auto_write`, on by default for every workspace:
 Autopilot (FR-G4) is off for every brand until someone turns on "Post without asking me" on its strategy page (audited as
 `autopilot.turned_on`). The tick then queues an `autopilot_notice` job, at most one per brand and hour and after the
 brand's quiet hours; the job emails the approvers (the owner when nobody wants approval emails) and sets
-`posts.auto_approve_at` 24 hours ahead; the tick approves the post then, logged as `post_approved` with `channel=auto`.
-Without a sent email nothing is approved. A post with any flag, or that goes out within 24 hours, waits for a person
-(`autopilot_held`). To stop it at once, turn autopilot off: posts already approved still go out.
+`posts.auto_approve_at` 24.5 hours ahead; the tick approves the post then, logged as `post_approved` with `channel=auto`.
+An email that fails (`autopilot_notice_failed`) is sent again to that person on the job's retries, over about 21 minutes;
+only then, or once everyone was told, is the time set, and never when nobody was told. A post with any flag, or that goes
+out before that time, waits for a person; one that gets a flag after its email is logged as `autopilot_held`. To stop it at once, turn autopilot off: posts already approved still go out.
 
 A new brand's drafts are held (`Brand.drafts_held_until`) until its photo request is answered (10
 minutes after the last file), expires or is skipped, and at most 7 days from creation when no photo
