@@ -48,7 +48,8 @@ the `apphome` volume, so images the worker makes are visible to the api.
 1. Build: `make build` (the api Docker image and the Next.js build).
 2. Configure from the environment only (see Environment). A bad value stops the process at
    startup with `Invalid configuration:` and one line per variable.
-3. Migrate before rollout: `alembic upgrade head` (migrations are forward-only).
+3. Migrate before rollout: `alembic upgrade head` (migrations are forward-only). A migration that adds an
+   index holds back writes to that table while it builds, so with a lot of data pick a quiet hour.
 4. Run two kinds of process from the api image: the API (`uvicorn app.main:app`) and the worker
    (`python -m app.worker`). Run any number of workers: jobs are claimed with `SKIP LOCKED`, and
    the scheduler tick and the cleanup are safe to run side by side. An API process uses one CPU, so run
@@ -56,7 +57,9 @@ the `apphome` volume, so images the worker makes are visible to the api.
    second only just within NFR-P1. The processes share nothing in memory, so with `STORAGE_BACKEND=local`
    set `STORAGE_SIGNING_KEY` (else one refuses the media links another signed), and a scrape of
    `/metrics` reads the request times of whichever process answers it (the queue's numbers are the same
-   from all). For exact request times, run one process per container and scrape each.
+   from all). For exact request times, run one process per container and scrape each. Each process also
+   counts the per-address limits on short links for itself, so two allow up to twice as many, and opens
+   its own connections to Postgres (up to 15).
 5. Probes: `GET /health` (liveness, no dependencies) and `GET /ready` (database, storage and the
    queue (jobs table); 503 `not_ready` when one fails). `/ready` also reports
    `queue_oldest_age_seconds`: seconds since the oldest due queued job became due, 0 when none is
