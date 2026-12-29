@@ -121,6 +121,7 @@ def counts(
     recovered: int = 0,
     top_ups: int = 0,
     auto_approved: int = 0,
+    learnings: int = 0,
 ) -> dict[str, int]:
     return {
         "scheduled": scheduled,
@@ -131,6 +132,7 @@ def counts(
         "recovered": recovered,
         "top_ups": top_ups,
         "auto_approved": auto_approved,
+        "learnings": learnings,
     }
 
 

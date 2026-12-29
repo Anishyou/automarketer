@@ -27,6 +27,7 @@ from app.workers.handlers import (
     voice_import,
     voice_samples,
     webhook_delivery,
+    weekly_learnings,
     workspace_export,
 )
 from app.workers.queue import JobContext
@@ -55,6 +56,7 @@ HANDLERS: dict[str, Handler] = {
     "voice_samples": voice_samples.run,
     "asset_alt_text": asset_alt_text.run,
     "asset_improve": asset_improve.run,
+    "weekly_learnings": weekly_learnings.run,
     "webhook_delivery": webhook_delivery.run,
     "workspace_export": workspace_export.run,
     "workspace_export_cleanup": workspace_export.cleanup,

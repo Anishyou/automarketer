@@ -28,6 +28,7 @@ from app.domain.brands import Brand, BrandProfileVersion, CrawlPage
 from app.domain.calendar import CalendarSlot
 from app.domain.client_links import ClientLink, PostComment
 from app.domain.jobs import Job
+from app.domain.learnings import Learning
 from app.domain.links import LinkClick, ShortLink
 from app.domain.photo_requests import PhotoRequest
 from app.domain.posts import Post, PostAlternative, PostVariant
@@ -349,6 +350,8 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
             post_version=1,
         )
     )
+    learned = {"evidence": f"{name} evidence", "posts": []}
+    learning = (await add(Learning(**of_brand, text=f"{name} learning", **learned))).id
     return Tenant(
         name,
         token,
@@ -366,6 +369,7 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
             "webhook_id": webhook,
             "voice_post_id": voice_post,
             "client_link_id": client_link,
+            "learning_id": learning,
         },
     )
 

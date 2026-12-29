@@ -4,7 +4,7 @@ of a brand's window. Everything counts a variant's latest snapshot by the time i
 import csv
 import io
 import uuid
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -51,7 +51,7 @@ class Sent:
         return "carousel" if self.variant.slides else "image"
 
 
-async def _sent(
+async def sent_posts(
     db: AsyncSession,
     workspace_id: uuid.UUID,
     brand_id: uuid.UUID,
@@ -111,7 +111,7 @@ def _numbers(items: Collection[Sent]) -> dict[str, Any]:
     }
 
 
-def _groups(items: Iterable[Sent], key: Callable[[Sent], str | int]) -> list[dict[str, Any]]:
+def groups(items: Iterable[Sent], key: Callable[[Sent], str | int]) -> list[dict[str, Any]]:
     """The numbers per value, the best engagement rate first and those without one last."""
     by: dict[str | int, list[Sent]] = {}
     for i in items:
@@ -131,10 +131,10 @@ def _groups(items: Iterable[Sent], key: Callable[[Sent], str | int]) -> list[dic
     return sorted(out, key=lambda g: (-(g["engagement_rate"] or 0), -g["posts"], str(g["value"])))
 
 
-def best(groups: list[dict[str, Any]]) -> Any:
+def best(ranked: list[dict[str, Any]]) -> Any:
     """The value that did best, among those with MIN_POSTS measured posts; None with fewer than two
     of them, because then there is nothing it is better than."""
-    known = [g for g in groups if g["rated_posts"] >= MIN_POSTS]
+    known = [g for g in ranked if g["rated_posts"] >= MIN_POSTS]
     if len(known) < 2 or not known[0]["engagement_rate"]:
         return None
     return known[0]["value"]
@@ -150,13 +150,13 @@ async def breakdown(
 ) -> dict[str, Any]:
     """FR-I2: the numbers per pillar, format and hour of the day, the best of each, and per day."""
     w = await links.window(db, workspace_id, brand_id, from_, to)
-    items = await _sent(db, workspace_id, brand_id, w, platform)
+    items = await sent_posts(db, workspace_id, brand_id, w, platform)
     by_day: dict[date, list[Sent]] = {}
     for i in items:
         by_day.setdefault(i.at.date(), []).append(i)
-    pillars = _groups(items, lambda i: i.slot.pillar)
-    formats = _groups(items, lambda i: i.format)
-    hours = _groups(items, lambda i: i.at.hour)
+    pillars = groups(items, lambda i: i.slot.pillar)
+    formats = groups(items, lambda i: i.format)
+    hours = groups(items, lambda i: i.at.hour)
     days = [w.from_ + timedelta(days=n) for n in range((w.to - w.from_).days)]
     return {
         **_head(brand_id, w, platform),
@@ -183,14 +183,14 @@ async def top_posts(
     w = await links.window(db, workspace_id, brand_id, from_, to)
     ranked = [
         (n, i.snapshot.reach or 0, i)
-        for i in await _sent(db, workspace_id, brand_id, w, platform)
+        for i in await sent_posts(db, workspace_id, brand_id, w, platform)
         if i.snapshot is not None and (n := analytics.engagements(i.snapshot)) is not None
     ]
     ranked.sort(key=lambda r: (-r[0], -r[1], str(r[2].variant.id)))
     top = [i for _, _, i in ranked[:TOP]]
-    clicks = await _clicks(db, top)
+    clicks = await link_clicks(db, top)
     costs = await _costs(db, workspace_id, top)
-    pictures = await _pictures(db, storage, top)
+    images = await pictures(db, storage, {i.variant.id: i.asset for i in top if i.asset})
     return {
         **_head(brand_id, w, platform),
         "items": [
@@ -200,7 +200,7 @@ async def top_posts(
                 "published_at": i.attempt.finished_at,
                 "url": i.attempt.url if i.attempt.unpublished_at is None else None,
                 "text": i.variant.text,
-                "image_url": pictures.get(i.variant.id),
+                "image_url": images.get(i.variant.id),
                 "alt_text": i.variant.alt_text,
                 "pillar": i.slot.pillar,
                 "format": i.format,
@@ -220,7 +220,7 @@ def _image_prompt(asset: Asset | None) -> str | None:
     return None if asset is None or assets.is_rendered(asset) else asset.prompt_used
 
 
-async def _clicks(db: AsyncSession, items: Iterable[Sent]) -> dict[uuid.UUID, int]:
+async def link_clicks(db: AsyncSession, items: Iterable[Sent]) -> dict[uuid.UUID, int]:
     """Short-link clicks per variant, whenever they were made."""
     ids = [i.variant.id for i in items]
     return await links._counts(db, LinkClick.post_variant_id, LinkClick.post_variant_id.in_(ids))
@@ -241,16 +241,14 @@ async def _costs(
     return {slot_id: cost for slot_id, cost in found if slot_id is not None}
 
 
-async def _pictures(
-    db: AsyncSession, storage: Storage, items: Iterable[Sent]
+async def pictures(
+    db: AsyncSession, storage: Storage, visuals: Mapping[uuid.UUID, Asset]
 ) -> dict[uuid.UUID, str]:
     """A signed thumbnail per variant whose photo (a video's first scene) still exists."""
     shown: dict[uuid.UUID, uuid.UUID] = {}
-    for i in items:
-        if i.asset is None:
-            continue
-        scenes = assets.scene_ids(i.asset) if assets.is_rendered(i.asset) else []
-        shown[i.variant.id] = scenes[0] if scenes else i.asset.id
+    for variant_id, visual in visuals.items():
+        scenes = assets.scene_ids(visual) if assets.is_rendered(visual) else []
+        shown[variant_id] = scenes[0] if scenes else visual.id
     thumb = aliased(Asset)
     found = await db.execute(
         select(Asset, thumb)
@@ -300,8 +298,8 @@ async def posts_csv(
 ) -> tuple[links.Window, str]:
     """FR-I6: one row per post and platform that went out in the window, exports too."""
     w = await links.window(db, workspace_id, brand_id, from_, to)
-    items = await _sent(db, workspace_id, brand_id, w, platform, exports=True)
-    clicks = await _clicks(db, items)
+    items = await sent_posts(db, workspace_id, brand_id, w, platform, exports=True)
+    clicks = await link_clicks(db, items)
     costs = await _costs(db, workspace_id, items)
     out = io.StringIO()
     out.write("\ufeff")  # so Excel reads it as UTF-8

@@ -193,6 +193,23 @@ _VOICE_SAMPLES = {
 
 # Output class name -> JSON text (or a function of the output class giving it) returned once the
 # script is empty. Later jobs add entries.
+_WEEKLY_LEARNINGS = {
+    "learnings": [
+        {
+            "text": "Show the food close up and open with the dish.",
+            "evidence": "The post with the most engagements opened with the dish.",
+            "posts": [1],
+            "metric": "engagements",
+        },
+        {
+            "text": "Post hand rolls before lunch.",
+            "evidence": "Based on only a few posts so far.",
+            "posts": [],
+            "metric": None,
+        },
+    ]
+}
+
 CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
     "BrandProfile": json.dumps(_BRAND_PROFILE),
     "CalendarIdeas": _calendar_ideas,
@@ -201,6 +218,7 @@ CANNED: dict[str, str | Callable[[type[BaseModel]], str]] = {
     "PostAlternatives": _post_alternatives,
     "PostCopy": _post_copy,
     "VideoScript": _video_script,
+    "WeeklyLearnings": json.dumps(_WEEKLY_LEARNINGS),
     "VoiceSamples": json.dumps(_VOICE_SAMPLES),
     "AltText": json.dumps({"alt_text": "A bowl of ramen on a wooden counter"}),
     "VoiceAnalysis": json.dumps(_VOICE_ANALYSIS),

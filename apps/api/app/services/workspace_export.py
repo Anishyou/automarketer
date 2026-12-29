@@ -27,6 +27,7 @@ from app.domain.brands import Brand, BrandProfileVersion, CrawlPage
 from app.domain.calendar import CalendarSlot
 from app.domain.client_links import ClientLink, PostComment
 from app.domain.jobs import FINISHED, Job, JobStatus
+from app.domain.learnings import Learning
 from app.domain.links import LinkClick, ShortLink
 from app.domain.photo_requests import PhotoRequest
 from app.domain.posts import Post, PostAlternative, PostVariant
@@ -74,6 +75,7 @@ EXPORTED: tuple[type[Base], ...] = (
     ShortLink,
     LinkClick,
     MetricSnapshot,
+    Learning,
     UsageRecord,
     AuditEvent,
 )

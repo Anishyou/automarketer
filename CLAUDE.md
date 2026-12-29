@@ -608,7 +608,7 @@ make build       # docker build api + next build
   (LinkedIn) the brand has not connected at the slot or after `UNDO_WINDOW`, whichever is sooner; the latter are
   marked `posts.export_ahead`, and a run that finds the platform connected by then defers to the slot;
   reconcile stopped runs; claim due posts with SKIP LOCKED; then the digests, the post jobs and
-  `review.recover`, `calendar.top_up` and `autopilot.run`: eight steps), run by the worker every 30 s (`Worker(tick=…)`); storage
+  `review.recover`, `calendar.top_up`, `autopilot.run` and `weekly_learnings.schedule`: nine steps), run by the worker every 30 s (`Worker(tick=…)`); storage
   errors in `ExportPublisher` are retryable `PublishError`s; the `publish` job in
   `app/workers/handlers/publish.py`; `PublishAttempt` (`publish_attempts`, key `"{post_variant_id}:{attempt_no}"`)
   in `app/domain/publishing.py`; `GET /v1/posts/{post_id}/attempts` in `app/api/publishing.py`;
@@ -680,6 +680,14 @@ make build       # docker build api + next build
   image prompt) and `…/analytics/posts.csv` (exports and removed posts too; `_cell` disarms formulas). Queued pulls sit up to 84 days out, so retention cleanup (NFR-S8) must purge only finished jobs (`succeeded`,
   `dead`, `cancelled`), by finish time. The pull skips an attempt with `unpublished_at` (outcome `skipped`, and its
   insert requires it unset), and `GET …/metrics` gives such a variant `next_pull_at` null (its numbers stay)
+- Learnings (FR-I5): `Learning` in `app/domain/learnings.py` (`learnings`; the current ones, `ended_at` NULL, are the
+  brand's BrandLearnings block, at most `LIMIT` (1500) characters together; the rest are its history).
+  `app/services/weekly_learnings.py`: `schedule` (the tick's ninth step; `Brand.learnings_due_at`, Mondays 06:00 in the
+  brand zone, NULL = the tick computes it) queues the `weekly_learnings` job, `learn` gathers 8 weeks of results
+  (`insights.sent_posts`) and rejects in code, asks for `WeeklyLearnings`, and `_store` ends what isn't repeated, never a
+  pinned one or one edited while it ran; `show` is the page. `app/services/learnings.py`: `for_prompt` (in every post,
+  caption-options, video-script and calendar prompt as `learnings`), `edit`, `remove`. Router `app/api/learnings.py`
+  (`GET /v1/brands/{brand_id}/learnings`, `PATCH`/`DELETE /v1/learnings/{learning_id}`)
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns
   `ReviewFlag`s (`level` block/warn, `code`, `message`, `match`) and never raises for content; compliance rules (FR-E9)
   in `rules.yaml` (rule id = flag code, validated by `load_rules`); built-in codes `banned_word`, `moderation_text`,

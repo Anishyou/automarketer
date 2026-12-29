@@ -1353,6 +1353,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/brands/{brand_id}/learnings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Learnings */
+        get: operations["list_learnings_v1_brands__brand_id__learnings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/learnings/{learning_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Learning */
+        delete: operations["remove_learning_v1_learnings__learning_id__delete"];
+        options?: never;
+        head?: never;
+        /** Edit Learning */
+        patch: operations["edit_learning_v1_learnings__learning_id__patch"];
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/client-links": {
         parameters: {
             query?: never;
@@ -2674,6 +2709,37 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
+        /** EarlierLearningOut */
+        EarlierLearningOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /**
+             * From
+             * Format: date-time
+             */
+            from: string;
+            /**
+             * To
+             * Format: date-time
+             */
+            to: string;
+            /**
+             * Reason
+             * @description Replaced by the weekly update, or removed by someone.
+             * @enum {string}
+             */
+            reason: "replaced" | "removed";
+            /**
+             * Removed By
+             * @description Their email; null once their account is gone.
+             */
+            removed_by: string | null;
+        };
         /** Evidence */
         Evidence: {
             /** Url */
@@ -2924,6 +2990,111 @@ export interface components {
          * @enum {string}
          */
         JobStatus: "queued" | "running" | "succeeded" | "dead" | "cancelled";
+        /** LearningEditedOut */
+        LearningEditedOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /** Pinned */
+            pinned: boolean;
+        };
+        /** LearningIn */
+        LearningIn: {
+            /** Text */
+            text?: string | null;
+            /** Pinned */
+            pinned?: boolean | null;
+        };
+        /** LearningOut */
+        LearningOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /**
+             * Evidence
+             * @description What it is based on.
+             */
+            evidence: string;
+            /**
+             * Pinned
+             * @description Pinned ones stay when the weekly update runs.
+             */
+            pinned: boolean;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /** Posts */
+            posts: components["schemas"]["LearningPostOut"][];
+        };
+        /** LearningPostOut */
+        LearningPostOut: {
+            /**
+             * Post Id
+             * Format: uuid
+             */
+            post_id: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /** Metric */
+            metric: ("reach" | "engagements" | "saves" | "link_clicks") | null;
+            /**
+             * Value
+             * @description The metric when the learning was written, a count.
+             */
+            value: number | null;
+            /**
+             * Image Url
+             * @description A signed thumbnail that works for 15 minutes.
+             */
+            image_url: string | null;
+            /** Alt Text */
+            alt_text: string;
+        };
+        /** LearningsOut */
+        LearningsOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             */
+            brand_id: string;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Updated At
+             * @description The last weekly update; null before one.
+             */
+            updated_at: string | null;
+            /**
+             * Next Update At
+             * Format: date-time
+             */
+            next_update_at: string;
+            /**
+             * Limit
+             * @description How many characters the current learnings may have together.
+             */
+            limit: number;
+            /** Items */
+            items: components["schemas"]["LearningOut"][];
+            /**
+             * History
+             * @description The latest ended ones first.
+             */
+            history: components["schemas"]["EarlierLearningOut"][];
+        };
         /** MeOut */
         MeOut: {
             /**
@@ -7567,6 +7738,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_learnings_v1_brands__brand_id__learnings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_learning_v1_learnings__learning_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                learning_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_learning_v1_learnings__learning_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                learning_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningEditedOut"];
                 };
             };
             /** @description Validation Error */

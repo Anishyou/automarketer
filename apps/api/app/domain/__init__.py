@@ -9,6 +9,7 @@ from app.domain import (  # noqa: F401
     calendar,
     client_links,
     jobs,
+    learnings,
     links,
     photo_requests,
     posts,

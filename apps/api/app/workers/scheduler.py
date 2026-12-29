@@ -1,11 +1,12 @@
-"""The scheduler tick (FR-H3): the worker runs it every 30 s. Eight steps, each in its own
+"""The scheduler tick (FR-H3): the worker runs it every 30 s. Nine steps, each in its own
 transaction: schedule approved posts, reconcile publishing posts whose run stopped, claim due
 posts with a "publish" job (these three on the database clock), enqueue the approval digests
 that are due (FR-G6, on digest.now()), queue post_generation jobs for the slots of the next
 WRITE_AHEAD days (FR-E1, post_generation.schedule, one transaction per workspace), recover the
 posts whose rewrite or render died (FR-G3, FR-F8, review.recover), and plan further ahead for the
-autopilot brands whose calendar runs out (FR-D5, calendar.top_up), and approve what
-autopilot announced a day ago (FR-G4, autopilot.run). Rows are taken
+autopilot brands whose calendar runs out (FR-D5, calendar.top_up), approve what
+autopilot announced a day ago (FR-G4, autopilot.run), and queue the weekly learnings that are due
+(FR-I5, weekly_learnings.schedule). Rows are taken
 FOR UPDATE SKIP LOCKED, so a second tick or worker never waits for or repeats the first. A workspace
 being deleted is left alone in every step (FR-L5)."""
 
@@ -23,7 +24,7 @@ from app.domain.posts import Post, PostVariant
 from app.domain.social_accounts import SocialAccount
 from app.domain.strategy import Platform
 from app.providers.publishers.base import Publisher
-from app.services import post_generation, review, webhooks
+from app.services import post_generation, review, webhooks, weekly_learnings
 from app.services.approval import autopilot, digest, notices
 from app.services.publishing import (
     CANCELLED,
@@ -54,6 +55,7 @@ async def tick(engine: AsyncEngine, *, publishers: Mapping[Platform, Publisher])
         "recovered": await review.recover(engine),
         "top_ups": await calendar.top_up(engine),
         "auto_approved": await autopilot.run(engine),
+        "learnings": await weekly_learnings.schedule(engine),
     }
 
 
