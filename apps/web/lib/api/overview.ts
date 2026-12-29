@@ -1,7 +1,9 @@
 import { addDays, format, parseISO } from "date-fns";
 import { change, type Change, type KpiTile } from "@/components/insights/types";
+import type { Platform } from "@/components/brand/types";
 import { api, ApiError } from "./client";
 import type { components } from "./schema";
+import { toApi } from "./strategy";
 
 export type OverviewOut = components["schemas"]["OverviewOut"];
 export type Window = { from: string; to: string };
@@ -18,9 +20,16 @@ export function windows(serverTo: string, n: number): { current: Window; previou
 }
 
 // GET …/analytics/overview; without a window the server's 28-day default.
-export async function getOverview(brandId: string, window?: Window) {
+export async function getOverview(
+  brandId: string,
+  window?: Window,
+  only: Platform | "all" = "all",
+) {
   const { data, error, response } = await api.GET("/v1/brands/{brand_id}/analytics/overview", {
-    params: { path: { brand_id: brandId }, query: window },
+    params: {
+      path: { brand_id: brandId },
+      query: { ...window, platform: only === "all" ? undefined : toApi(only) },
+    },
   });
   if (!data) throw new ApiError(response.status, error);
   return data;

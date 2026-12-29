@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { brands } from "@/mocks/brands";
 import { learnings } from "@/mocks/insights";
+import { NOW } from "@/mocks/now";
 import NotDesignedYet from "../../../[...slug]/page";
-import { LearningsScreen } from "./learnings-screen";
+import { PrototypeLearnings } from "./prototype-learnings";
 
 export const metadata: Metadata = { title: "Learnings · AutoMarketer" };
 
@@ -10,5 +11,12 @@ export default async function LearningsPage({ params }: { params: Promise<{ id: 
   const { id } = await params;
   const brand = brands.find((b) => b.id === id);
   if (!brand) return <NotDesignedYet />;
-  return <LearningsScreen brand={brand} timezone={brand.timezone} data={learnings[id] ?? null} />;
+  return (
+    <PrototypeLearnings
+      brand={brand}
+      timezone={brand.timezone}
+      data={learnings[id] ?? null}
+      now={NOW}
+    />
+  );
 }

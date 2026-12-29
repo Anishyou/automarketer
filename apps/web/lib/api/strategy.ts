@@ -77,7 +77,7 @@ export function toStrategyIn(view: Strategy, out: Out): In {
   };
 }
 
-const FORMATS = { image: "Image", carousel: "Carousel", video: "Video" } as const;
+export const FORMATS = { image: "Image", carousel: "Carousel", video: "Video" } as const;
 
 export const toSlot = (s: SlotOut, brandId: string): CalendarSlot => ({
   id: s.id,

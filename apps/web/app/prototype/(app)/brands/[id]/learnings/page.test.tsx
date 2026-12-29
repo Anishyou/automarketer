@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as PageModule from "./page";
@@ -85,10 +85,10 @@ describe("FR-I5 learnings", () => {
     const c = () => card(/Friday at 6pm/);
     expect(c().queryByText("Pinned")).not.toBeInTheDocument();
     fireEvent.click(c().getByRole("button", { name: /^Pin/ }));
+    expect(await screen.findByText("It stays when the weekly update runs.")).toBeInTheDocument();
     expect(c().getByText("Pinned")).toBeInTheDocument();
-    expect(screen.getByText("It stays when the weekly update runs.")).toBeInTheDocument();
     fireEvent.click(c().getByRole("button", { name: /^Unpin/ }));
-    expect(c().queryByText("Pinned")).not.toBeInTheDocument();
+    await waitFor(() => expect(c().queryByText("Pinned")).not.toBeInTheDocument());
   });
 
   test("fr_i5_edit_a_learning_inline", async () => {
@@ -98,9 +98,19 @@ describe("FR-I5 learnings", () => {
     fireEvent.change(box, { target: { value: "Always show the £14 price on lunch posts." } });
     fireEvent.click(main().getByRole("button", { name: "Save changes" }));
     expect(
-      main().getByRole("heading", { name: "Always show the £14 price on lunch posts." }),
+      await main().findByRole("heading", { name: "Always show the £14 price on lunch posts." }),
     ).toBeInTheDocument();
     expect(screen.getByText("Learning saved")).toBeInTheDocument();
+  });
+
+  test("fr_i5_remove_a_learning_after_a_question", async () => {
+    await mount("nori-kitchen");
+    fireEvent.click(card(/Put the price in lunch posts/).getByRole("button", { name: /^Remove/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove learning" }));
+    await waitFor(() => expect(main().getAllByRole("article")).toHaveLength(3));
+    const history = within(main().getByRole("region", { name: "Earlier learnings" }));
+    expect(history.getByText(/Put the price in lunch posts/)).toBeInTheDocument();
+    expect(history.getByText("Removed by you.")).toBeInTheDocument();
   });
 
   test("fr_i5_history_lists_earlier_learnings_with_dates", async () => {

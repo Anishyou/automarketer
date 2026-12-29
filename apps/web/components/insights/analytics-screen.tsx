@@ -8,7 +8,7 @@ import { BrandHeader, BrandTitle, type HeaderBrand } from "@/components/brand/br
 import { platform, type Platform } from "@/components/brand/types";
 import {
   periods,
-  type Analytics,
+  type Best,
   type KpiTile,
   type Period,
   type TopPost,
@@ -31,6 +31,7 @@ import { usd } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 const num = new Intl.NumberFormat("en-GB");
+const count = (v: number | null) => (v === null ? "—" : num.format(v));
 const names = (ps: Platform[]) => ps.map((p) => platform(p).short).join(" and ");
 const changeIcon = { up: ArrowUpRight, down: ArrowDownRight, same: Minus, none: Minus };
 
@@ -48,7 +49,6 @@ export function AnalyticsScreen({
   missing = [],
   reconnect,
   empty = false,
-  weeklySummary = false,
   onReload,
   filter,
   trend,
@@ -67,19 +67,24 @@ export function AnalyticsScreen({
   missing?: Platform[]; // not connected: the numbers leave them out
   reconnect: string;
   empty?: boolean; // nothing went out yet
-  weeklySummary?: boolean; // the empty state promises the weekly summary (V1-22)
   onReload?: () => Promise<boolean>; // the numbers couldn't be read
   filter?: {
     value: Platform | "all";
     options: Platform[];
     onChange: (v: Platform | "all") => void;
   };
-  trend?: { summary: string; current: TrendPoint[]; previous: number[] };
-  best?: Analytics["best"];
+  trend?: { title: string; summary: string; current: TrendPoint[]; previous: number[] };
+  best?: Best;
   topPosts?: { posts: TopPost[]; none: string };
-  onExport?: () => void;
+  onExport?: () => void | Promise<void>;
 }) {
   const n = Number(period);
+  const [exporting, setExporting] = React.useState(false);
+  const download = async () => {
+    setExporting(true);
+    await onExport?.();
+    setExporting(false);
+  };
   let body: React.ReactNode;
   if (onReload)
     body = (
@@ -101,7 +106,7 @@ export function AnalyticsScreen({
           <h2 className="text-title">No numbers yet</h2>
           <p className="max-w-prose text-body text-muted-foreground">
             Numbers arrive a day after your first post goes out and fill in over its first week.
-            {weeklySummary && " Your first weekly summary lands the Monday after."}
+            Your first learnings arrive the Monday after.
           </p>
           <Button asChild>
             <Link href={`${basePath}/brands/${brand.id}/calendar`}>Open the calendar</Link>
@@ -117,7 +122,7 @@ export function AnalyticsScreen({
           caption={caption}
           actions={
             onExport && (
-              <Button variant="secondary" onClick={onExport}>
+              <Button variant="secondary" loading={exporting} onClick={() => void download()}>
                 <Download aria-hidden />
                 Export CSV
               </Button>
@@ -232,9 +237,15 @@ export function AnalyticsScreen({
         </section>
 
         {trend && (
-          <section className="rounded-2xl border p-4 lg:p-6">
+          <section
+            aria-busy={pending || undefined}
+            className={cn(
+              "rounded-2xl border p-4 transition-opacity lg:p-6",
+              pending && "opacity-60",
+            )}
+          >
             <TrendChart
-              title="People reached per day"
+              title={trend.title}
               column="People reached"
               summary={trend.summary}
               current={trend.current}
@@ -271,7 +282,11 @@ export function AnalyticsScreen({
         )}
 
         {topPosts && (
-          <section aria-labelledby="top-posts" className="flex flex-col gap-3">
+          <section
+            aria-labelledby="top-posts"
+            aria-busy={pending || undefined}
+            className={cn("flex flex-col gap-3 transition-opacity", pending && "opacity-60")}
+          >
             <h2 id="top-posts" className="text-headline">
               Top posts
             </h2>
@@ -284,14 +299,24 @@ export function AnalyticsScreen({
                   return (
                     <li key={p.id} className="flex min-w-0 flex-col gap-2">
                       <div className="aspect-[4/5] overflow-hidden rounded-lg bg-muted">
-                        {/* eslint-disable-next-line @next/next/no-img-element -- a local fixture image */}
-                        <img
-                          src={p.photo.src}
-                          alt={p.photo.alt}
-                          className="size-full object-cover"
-                        />
+                        {p.photo && (
+                          // eslint-disable-next-line @next/next/no-img-element -- a signed storage URL
+                          <img
+                            src={p.photo.src}
+                            alt={p.photo.alt}
+                            className="size-full object-cover"
+                          />
+                        )}
                       </div>
-                      <p className="line-clamp-2 text-body font-medium">{p.caption}</p>
+                      <p className="line-clamp-2 text-body font-medium">
+                        {p.href ? (
+                          <Link href={p.href} className="rounded-sm hover:underline">
+                            {p.caption}
+                          </Link>
+                        ) : (
+                          p.caption
+                        )}
+                      </p>
                       <p className="flex items-center gap-1 text-caption text-muted-foreground">
                         <P.Icon className="size-3.5 shrink-0" aria-hidden />
                         {`${P.short}, ${formatInTimeZone(p.publishedAt, timezone, "EEE d MMM")}`}
@@ -299,10 +324,13 @@ export function AnalyticsScreen({
                       <dl className="grid grid-cols-2 gap-1 text-caption">
                         {(
                           [
-                            ["Reached", num.format(p.reach)],
-                            ["Engagement", `${p.engagementRate}%`],
-                            ["Saves", num.format(p.saves)],
-                            ["Clicks", num.format(p.clicks)],
+                            ["Reached", count(p.reach)],
+                            [
+                              "Engagement",
+                              p.engagementRate === null ? "—" : `${p.engagementRate.toFixed(1)}%`,
+                            ],
+                            ["Saves", count(p.saves)],
+                            ["Clicks", count(p.clicks)],
                           ] as const
                         ).map(([label, value]) => (
                           <div key={label} className="rounded-md bg-card px-2 py-1.5">
@@ -311,6 +339,25 @@ export function AnalyticsScreen({
                           </div>
                         ))}
                       </dl>
+                      {p.prompts && (
+                        <details>
+                          <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-sm text-caption font-medium text-link lg:min-h-0">
+                            What it was made from
+                          </summary>
+                          <dl className="mt-1 flex flex-col gap-2 text-caption">
+                            <div>
+                              <dt className="text-muted-foreground">Idea</dt>
+                              <dd>{p.prompts.idea}</dd>
+                            </div>
+                            {p.prompts.image && (
+                              <div>
+                                <dt className="text-muted-foreground">AI image</dt>
+                                <dd className="break-words">{p.prompts.image}</dd>
+                              </div>
+                            )}
+                          </dl>
+                        </details>
+                      )}
                     </li>
                   );
                 })}

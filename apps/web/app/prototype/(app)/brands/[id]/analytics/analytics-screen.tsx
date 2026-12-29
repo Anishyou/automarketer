@@ -72,7 +72,7 @@ export function PrototypeAnalytics({
   if (!data || show === "empty")
     return (
       <>
-        <AnalyticsScreen {...common} caption="" tiles={[]} empty weeklySummary />
+        <AnalyticsScreen {...common} caption="" tiles={[]} empty />
         {pill}
       </>
     );
@@ -112,7 +112,7 @@ export function PrototypeAnalytics({
   const since = curDates[0];
   const posts = data.topPosts
     .filter((p) => shown(p.platform) && p.publishedAt.slice(0, 10) >= since)
-    .sort((a, b) => b.reach - a.reach);
+    .sort((a, b) => (b.reach ?? 0) - (a.reach ?? 0));
   const scope = filter === "all" ? names(connected) : platform(filter).short;
   const reachChange = kpis[0].change!;
   const summary = `${num.format(kpis[0].value!)} people reached over ${curDates.length} days, ${
@@ -130,6 +130,7 @@ export function PrototypeAnalytics({
         missing={missing}
         filter={{ value: filter, options: connected, onChange: setOnly }}
         trend={{
+          title: "People reached per day",
           summary,
           current: curDates.map((d, i) => ({ label: day(d), value: curReach[i] })),
           previous: prevReach.length === curReach.length ? prevReach : [],
