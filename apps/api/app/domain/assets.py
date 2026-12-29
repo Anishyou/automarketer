@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     String,
     Text,
     false,
@@ -24,6 +25,13 @@ class Asset(WorkspaceScoped, Base):
 
     __tablename__ = "assets"
     __table_args__ = (
+        # The library and the brand cards: the live originals, newest first.
+        Index(
+            "ix_assets_brand_id_id_live",
+            "brand_id",
+            "id",
+            postgresql_where=text("parent_id IS NULL AND deleted_at IS NULL"),
+        ),
         # FR-C2: a crawled image becomes an asset only once someone confirmed the rights.
         CheckConstraint(
             "source <> 'crawled' OR rights_confirmed_at IS NOT NULL", name="crawled_rights"

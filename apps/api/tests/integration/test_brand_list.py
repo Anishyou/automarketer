@@ -177,8 +177,10 @@ async def add_asset(
         created_at=NOW - timedelta(minutes=age),
         **extra,
     )
-    if asset_id is not None:
-        asset.id = asset_id
+    # Ids are time-ordered, as the app makes them, and the covers go by id.
+    asset.id = asset_id or uuid7(
+        nanoseconds=int((NOW - timedelta(minutes=age)).timestamp()) * 10**9
+    )
     db.add(asset)
     await db.flush()
     return uuid.UUID(str(asset.id))

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, true
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -208,18 +208,26 @@ async def list_for_workspace(
         summary = by_id[brand_id]
         summary.name, summary.vertical, summary.colour = name, vertical, colour
 
-    # A skipped post won't go out, so its slot is not the next post.
-    slots = await db.execute(
-        select(CalendarSlot.brand_id, CalendarSlot.starts_at, CalendarSlot.platform)
+    # A skipped post won't go out, so its slot is not the next post. Lateral, here and for the
+    # photos: each brand reads its own first rows from an index, whatever its history.
+    upcoming = (
+        select(CalendarSlot.starts_at, CalendarSlot.platform)
         .outerjoin(Post, and_(Post.slot_id == CalendarSlot.id, Post.workspace_id == workspace_id))
         .where(
             CalendarSlot.workspace_id == workspace_id,
-            CalendarSlot.brand_id.in_(ids),
+            CalendarSlot.brand_id == Brand.id,
             CalendarSlot.starts_at >= now(),
             Post.status.is_distinct_from("skipped"),
         )
-        .ext(distinct_on(CalendarSlot.brand_id))
-        .order_by(CalendarSlot.brand_id, CalendarSlot.starts_at, CalendarSlot.id)
+        .order_by(CalendarSlot.starts_at, CalendarSlot.id)
+        .limit(1)
+        .lateral()
+    )
+    slots = await db.execute(
+        select(Brand.id, upcoming.c.starts_at, upcoming.c.platform)
+        .select_from(Brand)
+        .join(upcoming, true())
+        .where(Brand.id.in_(ids))
     )
     for brand_id, starts_at, platform in slots:
         by_id[brand_id].next_post = NextPost(starts_at, platform)
@@ -250,28 +258,29 @@ async def list_for_workspace(
         summary.accounts = [p for p in SOCIAL_PLATFORMS if (summary.id, p) in connected]
 
     # The brand's own photos, newest first, each as its live thumbnail when it has one.
-    rank = func.row_number().over(
-        partition_by=Asset.brand_id, order_by=(Asset.created_at.desc(), Asset.id.desc())
-    )
     originals = (
-        select(Asset.id, Asset.brand_id, Asset.ext, rank.label("rank"))
+        select(Asset.id, Asset.ext)
         .where(
             Asset.workspace_id == workspace_id,
-            Asset.brand_id.in_(ids),
+            Asset.brand_id == Brand.id,
             Asset.parent_id.is_(None),
             Asset.deleted_at.is_(None),
             Asset.type == "image",
             Asset.source != "generated",
         )
-        .subquery()
+        .order_by(Asset.id.desc())  # ids are time-ordered
+        .limit(COVERS)
+        .lateral()
     )
     thumb = aliased(Asset)
     covers = await db.execute(
         select(
-            originals.c.brand_id,
+            Brand.id,
             func.coalesce(thumb.id, originals.c.id),
             func.coalesce(thumb.ext, originals.c.ext),
         )
+        .select_from(Brand)
+        .join(originals, true())
         .outerjoin(
             thumb,
             and_(
@@ -281,8 +290,8 @@ async def list_for_workspace(
                 thumb.deleted_at.is_(None),
             ),
         )
-        .where(originals.c.rank <= COVERS)
-        .order_by(originals.c.brand_id, originals.c.rank)
+        .where(Brand.id.in_(ids))
+        .order_by(Brand.id, originals.c.id.desc())
     )
     for brand_id, asset_id, ext in covers:
         key = asset_key(workspace_id, brand_id, asset_id, ext)

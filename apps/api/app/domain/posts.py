@@ -105,6 +105,7 @@ class Post(WorkspaceScoped, Base):
         CheckConstraint(_one_of("status", get_args(PostStatus)), name="status_valid"),
         Index("ix_posts_brand_id_id", "brand_id", "id"),
         Index("ix_posts_status_publish_at", "status", "publish_at"),
+        Index("ix_posts_workspace_id_status", "workspace_id", "status"),  # the review queue
         Index(
             "ix_posts_auto_approve_at",
             "auto_approve_at",
