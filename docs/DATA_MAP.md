@@ -18,7 +18,7 @@ owner asks for it (`docs/RUNBOOK.md`, "Exporting and deleting a workspace"). "Ex
 | `users` | email, password (Argon2 hash) | until the last workspace they are in is deleted | email |
 | `sessions` | none (hash of the session token) | with the user | no |
 | `memberships` | role, WhatsApp number | until they leave, or workspace | yes |
-| `invites` | email, who invited | until accepted, declined, cancelled or replaced | yes |
+| `invites` | email, who invited | until accepted, declined, cancelled or replaced; an expired one stays till then | yes |
 | `api_keys` | name, who made it (hash of the key) | workspace | without the hash |
 | `audit_events` | who did what; names and emails in the details | 1 year | yes |
 | `workspaces` | a name | workspace | yes |
@@ -51,13 +51,13 @@ Only the services the operator configured. With `PROVIDERS=fake` none of the fir
 
 | Service | When | What it receives |
 |---|---|---|
-| OpenAI | always with `PROVIDERS=real` | website text, brand profile, captions, reviewers' reasons, post results; photos for alt text, improving and safety checks |
+| OpenAI | always with `PROVIDERS=real` | website text, brand profile, captions, reviewers' reasons, post results, image descriptions; photos for alt text, improving and safety checks |
 | Anthropic | when set as a text provider | the same texts, and photos for alt text |
 | Stability AI | when set as an image provider | image descriptions, never a photo |
 | Publishing partner (`AGGREGATOR_API_URL`) | on connecting an account and publishing | the brand's id, posts with their media; it returns handles, results and past Instagram posts |
 | Meta (WhatsApp) | when `WHATSAPP_*` is set | a member's or an owner's phone number, sender and brand name, the post to approve |
 | Email server (`SMTP_HOST`) | on invites, photo requests, approvals and notices | email addresses, post texts and pictures |
-| Open-Meteo | when the weather is configured | the brand's first address and its country |
+| Open-Meteo | when the weather is configured | the town of the brand's first address and its country |
 | Object storage (`S3_*`) | with `STORAGE_BACKEND=s3` | photos, videos, exports |
 | Sentry, OpenTelemetry | when `SENTRY_DSN` or `OTEL_EXPORTER_OTLP_ENDPOINT` is set | errors and timings with ids; emails, request bodies and addresses are removed |
 | Customers' own webhooks | when they add one | the events of their posts |
@@ -68,8 +68,9 @@ The websites we read and the links we check see our address and `AutoMarketerBot
 
 - **Access and portability:** the owner's export (Settings, Export and delete) covers a workspace. A member or a contact
   asks the workspace's owner.
-- **Deletion:** deleting the workspace removes all of the above, its files and the partner's profiles; posts already
-  published stay on the networks. Removing a member ends their access; their account stays while they have another
+- **Deletion:** deleting the workspace removes all of the above and its files (`rate_limits` within 7 days), and the
+  partner's profiles, unless the partner can't be reached for a day: then the log names the one to delete there by hand.
+  Posts already published stay on the networks. Removing a member ends their access; their account stays while they have another
   workspace, and what they did stays in the record.
 - **Correction:** the owner edits it in the app. An account's email can't be changed there yet.
 

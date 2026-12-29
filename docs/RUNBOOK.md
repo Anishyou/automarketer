@@ -51,16 +51,22 @@ the `apphome` volume, so images the worker makes are visible to the api.
 3. Migrate before rollout: `alembic upgrade head` (migrations are forward-only).
 4. Run two kinds of process from the api image: the API (`uvicorn app.main:app`) and the worker
    (`python -m app.worker`). Run any number of workers: jobs are claimed with `SKIP LOCKED`, and
-   the scheduler tick and the cleanup are safe to run side by side.
+   the scheduler tick and the cleanup are safe to run side by side. An API process uses one CPU, so run
+   one per CPU: `WEB_CONCURRENCY=2` (read by uvicorn) on two. One process alone answers 50 requests a
+   second only just within NFR-P1. The processes share nothing in memory, so with `STORAGE_BACKEND=local`
+   set `STORAGE_SIGNING_KEY` (else one refuses the media links another signed), and a scrape of
+   `/metrics` reads the request times of whichever process answers it (the queue's numbers are the same
+   from all). For exact request times, run one process per container and scrape each.
 5. Probes: `GET /health` (liveness, no dependencies) and `GET /ready` (database, storage and the
    queue (jobs table); 503 `not_ready` when one fails). `/ready` also reports
    `queue_oldest_age_seconds`: seconds since the oldest due queued job became due, 0 when none is
    due. It never fails the probe; alert on it from `/metrics` instead.
 6. Stop with SIGTERM: a worker finishes its in-flight job, claims nothing new and exits 0.
 
-Before a release, `make bench` (with Postgres up, on a machine that does nothing else) measures the performance targets
-(NFR-P1, NFR-P3) in a throwaway database and exits 1 when one is missed. It runs on the fake providers, so an image's or a
-website's own time comes on top.
+Before a release, `make bench` (with Postgres up, on a machine that does nothing else; best with 4 CPUs
+or more) measures the performance targets (NFR-P1 with two API processes, NFR-P3) in a throwaway
+database and exits 1 when one is missed. It runs on the fake providers, so an image's or a website's own
+time comes on top.
 
 Never seed a reachable stack. If a stack seeded with fake providers is about to be exposed, delete
 the demo user and its `Demo workspace` first.

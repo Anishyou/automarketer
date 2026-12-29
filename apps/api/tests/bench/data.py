@@ -112,7 +112,7 @@ FILL = [
     FROM plan, unnest(ARRAY['1h', '24h', '72h', '7d']) h WHERE at <= now()""",
     """INSERT INTO audit_events (id, workspace_id, action, created_at)
     SELECT pg_temp.bid(at, 'u' || n), workspace_id, 'member.role_changed', at FROM plan
-    WHERE workspace_id <> :ws OR i % 10 = 0""",
+    WHERE workspace_id <> :ws OR i % 40 = 0""",
 ]
 
 

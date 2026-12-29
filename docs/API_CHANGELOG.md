@@ -12,6 +12,10 @@ The API under `/v1` follows [semantic versioning](https://semver.org). `GET /ope
 A pull request that changes `apps/web/lib/api/openapi.json` raises `API_VERSION` (`apps/api/app/main.py`) and adds its
 line here, unless the version on top isn't released yet.
 
+Lists that grow by themselves (brands, posts, the review queue, assets, the audit log, profile versions) come in pages. The
+others answer whole, because a person or a constant keeps them short: members and invites, API keys, webhooks, client
+links, connected accounts, learnings, voice posts and one post's publish attempts.
+
 ## 1.1.0
 
 Added:
@@ -32,7 +36,7 @@ Added:
   `auto_approve_at` for autopilot, `comments` from clients.
 - **Photos:** `POST /v1/assets/{asset_id}/improve`, `version_of` on an asset.
 - **Client review links:** `GET/POST /v1/brands/{brand_id}/client-links`, `DELETE /v1/client-links/{client_link_id}`, the
-  public `/v1/client-reviews/{token}` with `/posts/{post_id}/approve` and `/comments`.
+  public `/v1/client-reviews/{token}` with `/posts/{post_id}/approve` and `/posts/{post_id}/comments`.
 - **WhatsApp:** `GET/PUT/DELETE …/whatsapp`, `POST …/whatsapp/confirm`, and `phone` instead of `email` in a photo request.
 - **Analytics:** `…/analytics/breakdown`, `…/analytics/top-posts`, `…/analytics/posts.csv`, and `platform` in the overview.
 - **Learnings:** `GET /v1/brands/{brand_id}/learnings`, `PATCH/DELETE /v1/learnings/{learning_id}`.
