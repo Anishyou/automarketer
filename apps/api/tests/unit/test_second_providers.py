@@ -97,6 +97,7 @@ async def test_nfr_r4_a_refusal_can_go_to_the_fallback() -> None:
     with pytest.raises(ProviderError) as exc:
         await ask(text_provider(lambda _: httpx2.Response(200, json=body)))
     assert (exc.value.code, exc.value.retryable) == ("refused", True)
+    assert (exc.value.input_tokens, exc.value.output_tokens) == (11, 7)  # billed all the same
 
 
 @pytest.mark.parametrize(
@@ -183,6 +184,16 @@ async def test_nfr_r4_stability_errors_carry_only_their_code(
         await draw(image_provider(lambda _: answer))
     assert (str(exc.value), exc.value.retryable) == (code, retryable)
     assert exc.value.__cause__ is None
+
+
+async def test_fr_l2_a_batch_that_fails_halfway_says_what_was_drawn() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429) if form(request)["seed"] == "6" else httpx.Response(200, json=ok)
+
+    ok = drawn()
+    with pytest.raises(ProviderError) as exc:
+        await draw(image_provider(handler), n=3)
+    assert (exc.value.code, exc.value.output_tokens) == ("http_429", 2)
 
 
 async def test_nfr_r4_a_lost_connection_to_stability_is_retryable() -> None:

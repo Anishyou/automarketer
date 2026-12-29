@@ -55,9 +55,16 @@ class AnthropicTextProvider(TextProvider):
             raise ProviderError(
                 f"http_{status}", retryable=status == 429 or status >= 500
             ) from None
+        except anthropic.APIError:  # an answer the SDK can't read
+            raise ProviderError("invalid_response", retryable=True) from None
         if response.stop_reason == "refusal":
             # Not an outage, but another model may well write it.
-            raise ProviderError("refused", retryable=True)
+            raise ProviderError(
+                "refused",
+                retryable=True,
+                input_tokens=response.usage.input_tokens,
+                output_tokens=response.usage.output_tokens,
+            )
         # Any other early stop (max_tokens, schema_enforcement_failed) is billed and leaves no
         # usable text: the registry sees invalid output, records the cost and asks once more.
         texts = [b.text for b in response.content if b.type == "text"]

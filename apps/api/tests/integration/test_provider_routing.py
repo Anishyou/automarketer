@@ -146,7 +146,7 @@ async def test_nfr_r4_without_an_image_fallback_a_failure_stays_one(committed: C
     assert rig.openai_image.calls == []
 
 
-async def test_nfr_r4_a_refused_image_prompt_never_fails_over(committed: Committed) -> None:
+async def test_nfr_r4_an_image_request_that_is_wrong_never_fails_over(committed: Committed) -> None:
     rig = Rig(committed.engine, committed.workspace_id, image_fallback=CORE)
     rig.openai_image.script.append(ProviderError("http_400", retryable=False))
     with pytest.raises(AppError):
@@ -169,11 +169,24 @@ async def test_fr_e7_a_photo_is_edited_by_a_provider_that_can(committed: Committ
     assert Route(batch.provider, batch.model) == OPENAI_IMAGE
 
 
-async def test_fr_l2_an_image_from_stability_has_its_price(committed: Committed) -> None:
-    from app.providers.pricing import IMAGE_PRICES, cost_usd
+async def test_fr_l2_images_a_failed_batch_drew_are_recorded_with_their_price(
+    committed: Committed,
+) -> None:
+    rig = Rig(committed.engine, committed.workspace_id, image_fallback=OPENAI_IMAGE)
+    await rig.choose("image", CORE)
+    rig.stability.script.append(ProviderError("http_429", retryable=True, output_tokens=2))
+    assert await rig.draw() == OPENAI_IMAGE
+    assert (await rig.usage())[0] == (CORE, "http_429", 0.06)
 
-    assert float(cost_usd(*CORE, 0, 1, prices=IMAGE_PRICES)) == 0.03
-    assert float(cost_usd("stability", "stable-image-ultra", 0, 2, prices=IMAGE_PRICES)) == 0.16
+
+async def test_nfr_r4_a_refused_text_goes_to_the_fallback_and_is_recorded(
+    committed: Committed,
+) -> None:
+    rig = Rig(committed.engine, committed.workspace_id, fallback=SONNET)
+    rig.openai.script.append(ProviderError("refused", retryable=True, input_tokens=1_000_000))
+    rig.anthropic.script.append(OK)
+    assert await rig.write()
+    assert [(u[1], u[2] > 0) for u in await rig.usage()][0] == ("refused", True)
 
 
 async def test_fr_e7_the_registry_has_the_providers_whose_key_is_set() -> None:

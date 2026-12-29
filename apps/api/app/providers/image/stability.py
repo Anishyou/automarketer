@@ -57,11 +57,15 @@ class StabilityImageProvider(ImageProvider):
             ),
             return_exceptions=True,
         )
-        images = []
+        images = [r for r in found if isinstance(r, GeneratedImage)]
         for result in found:
+            if isinstance(result, ProviderError):
+                # The images that were drawn are billed, though the batch is not used.
+                raise ProviderError(
+                    result.code, retryable=result.retryable, output_tokens=len(images)
+                ) from None
             if isinstance(result, BaseException):
                 raise result
-            images.append(result)
         return ImageResult(images, 0, n)  # priced per image: one output token each
 
     async def _one(

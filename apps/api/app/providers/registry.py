@@ -465,13 +465,10 @@ class ProviderRegistry:
         except ProviderError as exc:
             error = exc
         duration_ms = int((time.monotonic() - started) * 1000)
-        input_tokens = result.input_tokens if result else 0
-        output_tokens = result.output_tokens if result else 0
-        cost = (
-            Decimal(0)
-            if error
-            else cost_usd(route.provider, route.model, input_tokens, output_tokens, prices=prices)
-        )
+        billed = result or error
+        assert billed is not None
+        input_tokens, output_tokens = billed.input_tokens, billed.output_tokens
+        cost = cost_usd(route.provider, route.model, input_tokens, output_tokens, prices=prices)
         async with AsyncSession(self.engine) as session:
             # NULL when the slot is gone by now: the calendar can be planned again meanwhile.
             slot_id = await session.scalar(
