@@ -4,6 +4,7 @@ runs; the "publish" job runs publish_post. Every write repeats the expected stat
 that moved meanwhile (an undo, a settled run) is never overwritten, and an attempt is written as
 `publishing` before the call, so a crash leaves it in doubt instead of sending it twice."""
 
+import asyncio
 import math
 import uuid
 from collections.abc import Mapping, Sequence
@@ -20,12 +21,15 @@ from app.domain.posts import Post, PostVariant
 from app.domain.publishing import PublishAttempt
 from app.domain.strategy import PLATFORM_NAMES as PLATFORM_NAMES  # moved; still importable here
 from app.domain.strategy import Platform
-from app.providers.publishers.aggregator import route_key
+from app.providers.publishers.aggregator import MEDIA_RULES, broken_rule, route_key
 from app.providers.publishers.base import Media, PostSpec, Publisher, PublishError
 from app.providers.registry import _release_slots
+from app.providers.storage.base import Storage
 from app.providers.storage.keys import CONTENT_TYPES, asset_key
 from app.services import (
     analytics,
+    asset_media,
+    assets,
     audit,
     links,
     post_generation,
@@ -142,6 +146,7 @@ async def publish_post(
     *,
     ctx: JobContext,
     post_id: uuid.UUID,
+    storage: Storage | None = None,
 ) -> dict[str, Any]:
     """One run of the "publish" job. A session advisory lock on a connection of its own keeps a
     second run off the post (409 publish_busy, so the queue retries it)."""
@@ -156,7 +161,7 @@ async def publish_post(
                 raise AppError(
                     "publish_busy", 409, "This post is being published by another worker."
                 )
-            return await _publish(engine, publishers, ctx, post_id)
+            return await _publish(engine, publishers, ctx, post_id, storage)
         finally:
             await _release_slots(conn)
 
@@ -178,6 +183,7 @@ async def _publish(
     publishers: Mapping[Platform, Publisher],
     ctx: JobContext,
     post_id: uuid.UUID,
+    storage: Storage | None,
 ) -> dict[str, Any]:
     def outcome(name: str) -> dict[str, Any]:
         return {"outcome": name, "post_id": str(post_id)}
@@ -249,6 +255,8 @@ async def _publish(
         platform = cast(Platform, v.platform)
         publisher, name = publishers[platform], PLATFORM_NAMES[platform]
         fields: dict[str, Any] = {"post_id": str(post_id), "platform": platform}
+        if storage is not None:  # the review check made it already, unless that failed
+            await fit_media(engine, storage, _asset_ids(v), platform)
         async with AsyncSession(engine, expire_on_commit=False) as s:
             # Re-checked under the row lock before every call: an undo stops the next variant.
             post = await _locked_post(s, post_id, ctx.job_id)
@@ -463,6 +471,42 @@ async def media_for_all(
     return found if len(found) == len(asset_ids) else []
 
 
+async def fit_media(
+    engine: AsyncEngine, storage: Storage, asset_ids: Sequence[uuid.UUID], platform: Platform
+) -> None:
+    """FR-H5: makes the rendition a platform takes of each photo whose own ones break MEDIA_RULES
+    (a WebP, an odd aspect, too many bytes), once. A photo that can't be made to fit, or not now,
+    stays as it is, so the post is exported as before. Only a photo has renditions: a video is
+    rendered to the platforms' specs, and a composite is drawn to its platform's canvas."""
+    rule = MEDIA_RULES[platform]
+    for asset_id in asset_ids:
+        async with AsyncSession(engine, expire_on_commit=False) as s:
+            found = await _sent_asset(s, asset_id, platform)
+        if found is None or found[0].type != "image" or found[0].parent_id is not None:
+            continue
+        original, sent = found
+        if (broken := broken_rule(platform, _media_of(sent))) is None:
+            continue
+        fields = {"asset_id": str(asset_id), "platform": platform, "rule": broken}
+        try:
+            out = await asyncio.to_thread(
+                asset_media.fit_image,
+                await storage.get(_media_of(sent).key),
+                sent.ext,
+                ratio=rule.ratio,
+                max_bytes=rule.max_bytes,
+            )
+            made = Media("", "image/jpeg", out.ext, out.width, out.height, len(out.data))
+            if broken_rule(platform, made) is not None:
+                continue  # too small: making it bigger would only blur it
+            async with AsyncSession(engine) as s:
+                await assets.create_fit(s, storage, original, platform, out)
+        except Exception as exc:
+            log.warning("media_fit_failed", **fields, error=type(exc).__name__)
+        else:
+            log.info("media_fitted", **fields)
+
+
 async def _media(s: AsyncSession, v: PostVariant) -> Media | None:
     return await media_for(s, v.asset_id, cast(Platform, v.platform))
 
@@ -470,18 +514,36 @@ async def _media(s: AsyncSession, v: PostVariant) -> Media | None:
 async def media_for(
     s: AsyncSession, asset_id: uuid.UUID | None, platform: Platform
 ) -> Media | None:
-    """The platform's rendition of the image, else the original; None without an image or once
-    the original was deleted."""
+    """What the platform gets: the rendition made to fit it (`fit_media`), else the one with its
+    aspect, else the original; None without an image or once the original was deleted."""
+    found = await _sent_asset(s, asset_id, platform)
+    if found is None:
+        return None
+    return _media_of(found[1])
+
+
+async def _sent_asset(
+    s: AsyncSession, asset_id: uuid.UUID | None, platform: Platform
+) -> tuple[Asset, Asset] | None:
+    """The live original and the asset of it that `media_for` sends."""
     original = await s.scalar(select(Asset).where(Asset.id == asset_id, Asset.deleted_at.is_(None)))
     if original is None:
         return None
-    aspect = PLATFORM_RULES[platform].aspect
+    fit, aspect = assets.fit_variant(platform), PLATFORM_RULES[platform].aspect
     rendition = await s.scalar(
-        select(Asset).where(
-            Asset.parent_id == original.id, Asset.variant == aspect, Asset.deleted_at.is_(None)
+        select(Asset)
+        .where(
+            Asset.parent_id == original.id,
+            Asset.variant.in_([fit, aspect]),
+            Asset.deleted_at.is_(None),
         )
+        .order_by((Asset.variant == fit).desc(), Asset.id)
+        .limit(1)
     )
-    asset = rendition or original
+    return original, rendition or original
+
+
+def _media_of(asset: Asset) -> Media:
     key = asset_key(asset.workspace_id, asset.brand_id, asset.id, asset.ext)
     return Media(
         key, CONTENT_TYPES[asset.ext], asset.ext, asset.width, asset.height, asset.size_bytes

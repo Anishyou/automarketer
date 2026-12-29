@@ -28,7 +28,10 @@ async def run(
     storage: Storage | None = None,
 ) -> dict[str, Any]:
     p = PublishPayload.model_validate(payload)
+    settings = get_settings()
+    storage = storage or build_storage(settings)
     if publishers is None:
-        settings = get_settings()
-        publishers = build_publishers(settings, storage or build_storage(settings))
-    return await publishing.publish_post(ctx.queue.engine, publishers, ctx=ctx, post_id=p.post_id)
+        publishers = build_publishers(settings, storage)
+    return await publishing.publish_post(
+        ctx.queue.engine, publishers, ctx=ctx, post_id=p.post_id, storage=storage
+    )

@@ -701,12 +701,11 @@ async def check_variant(
     from app.services import publishing
 
     sent_text, sent_comment, sent_link = links.as_sent(text, first_comment, link)
+    asset_ids = [a.id for a in (asset, *slides) if a is not None]
+    await publishing.fit_media(engine, storage, asset_ids, platform)  # FR-H5: part of the route
     async with AsyncSession(engine) as db:
         media, profile_key = await publishing.route_for(
-            db,
-            brand_id=brand_id,
-            platform=platform,
-            asset_ids=[a.id for a in (asset, *slides) if a is not None],
+            db, brand_id=brand_id, platform=platform, asset_ids=asset_ids
         )
         banned = await _banned_words(db, workspace_id)
     problems = await publishers[

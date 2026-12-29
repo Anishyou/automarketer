@@ -46,6 +46,7 @@ class Asset(WorkspaceScoped, Base):
         ForeignKey("assets.id", ondelete="SET NULL"), index=True
     )
     # original | thumbnail | 1:1 | 4:5 | 9:16 | 16:9 | overlay (a post's composite, FR-E4)
+    # | fit:<platform> (made on demand for a platform that refuses the others, FR-H5)
     variant: Mapped[str] = mapped_column(String(16))
     type: Mapped[str] = mapped_column(String(16))  # image | logo | video | font
     source: Mapped[str] = mapped_column(String(16))  # uploaded | crawled | generated

@@ -68,7 +68,7 @@ Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.
 - [x] LinkedIn Page via the aggregator with LinkedIn variant rules — docs/PRODUCT.md FR-H8
 - [x] Messenger interface (Fake + WhatsApp provider) for photo requests and one-tap approvals — docs/PRODUCT.md FR-N1 FR-G7
 - [x] Client review links: signed, expiring, approve and comment only — docs/PRODUCT.md FR-G5
-- [ ] On-demand transcode to platform media specs — docs/PRODUCT.md FR-H5
+- [x] On-demand transcode to platform media specs — docs/PRODUCT.md FR-H5
 - [ ] Analytics dashboard endpoints (aggregates, best pillar/format/time, filters) and CSV export — docs/PRODUCT.md FR-I2 FR-I6
 - [ ] Weekly learnings job, BrandLearnings editing, injection into generation prompts — docs/PRODUCT.md FR-I5
 - [ ] Web: analytics dashboard, learnings page, settings pages, usage bars — docs/PRODUCT.md FR-M1

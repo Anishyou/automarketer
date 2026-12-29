@@ -626,6 +626,11 @@ make build       # docker build api + next build
   the post's publish lock (409 `publish_busy`, `not_unpublishable`, `account_disconnected`; a partner error is a 502
   with its code) and stamps `publish_attempts.unpublished_at` (the attempt stays `succeeded`; the post's status, links
   and counts are left alone); `…/attempts` items carry `unpublished_at` and `unpublishable`
+- Media fit (FR-H5): `publishing.fit_media` makes the rendition a platform takes (`assets.fit_variant` = `fit:<platform>`,
+  a JPEG from `asset_media.fit_image`: cropped to the platform's aspect, made smaller for its byte limit) of each photo
+  whose own ones break `MEDIA_RULES`, once, in `check_variant` and at the start of each publish run; `media_for` prefers
+  it. It never raises: a photo that can't fit (too small) or whose transcode fails is exported as before. Rendered
+  videos and overlay composites are already made to the platforms' specs, so they are never fitted
 - Short links (FR-I7): models `ShortLink` (`short_links`, one per (variant, original URL): `code`, `url_hash`, the
   `short_url` as sent, the UTM'd `target_url`) and `LinkClick` (`link_clicks`) in `app/domain/links.py`; service
   `app/services/links.py`: `rewrite` runs in `publishing._spec` (text, first comment and link; rows commit with the
