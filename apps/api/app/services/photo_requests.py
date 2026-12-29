@@ -22,8 +22,9 @@ from app.domain.brands import Brand
 from app.domain.jobs import Job, JobStatus
 from app.domain.photo_requests import PhotoRequest
 from app.providers.email.base import Email, EmailError, EmailProvider
+from app.providers.messenger.base import Message, Messenger
 from app.providers.storage.base import Storage
-from app.services import assets
+from app.services import assets, whatsapp
 from app.services.assets import AssetView
 from app.workers.queue import JobQueue
 
@@ -71,17 +72,24 @@ def shots_for(vertical: str | None) -> list[dict[str, str]]:
 async def create(
     db: AsyncSession,
     email_provider: EmailProvider,
+    messenger: Messenger | None,
     workspace_id: uuid.UUID,
     brand_id: uuid.UUID,
     user_id: uuid.UUID,
     *,
-    email: str,
+    email: str | None,
+    phone: str | None,
     brand_name: str,
     vertical: str | None,
     pin: bool,
 ) -> tuple[PhotoRequest, str]:
-    """The request and its URL. The email goes out before the commit: a failed send leaves
-    nothing behind, and the token never has to be stored to send it later."""
+    """The request and its URL, sent to the email or, on WhatsApp, to the phone. It goes out
+    before the commit: a failed send leaves nothing behind, and the token never has to be stored
+    to send it later."""
+    if phone is not None:
+        messenger = whatsapp.available(messenger)
+        key = f"photo_requests:{workspace_id}"
+        await whatsapp.charge(db, phone, key, whatsapp.REQUESTS_PER_DAY)
     workspace = await db.get(Workspace, workspace_id)
     user = await db.get(User, user_id)
     assert workspace is not None and user is not None  # authorize() found both
@@ -91,6 +99,7 @@ async def create(
         brand_id=brand_id,
         created_by=user_id,
         email=email,
+        phone=phone,
         brand_name=brand_name,
         vertical=vertical,
         sender_name=workspace.name,
@@ -101,17 +110,25 @@ async def create(
     )
     url = f"{get_settings().public_web_url}/p/{token}"
     until = request.expires_at
+    if phone is not None:
+        assert messenger is not None
+        params = (request.sender_name, brand_name, f"{until.day} {until:%b}")
+        await whatsapp.deliver(
+            messenger,
+            Message(to=phone, template="photo_request", params=params, links=(token,)),
+        )
     text = (
         f"{request.sender_name} is setting up {brand_name}'s posts and would love a few real"
         f" photos.\n\nPick them from your phone here: {url}\n\n"
         f"This link works until {until.day} {until:%b}.\n"
     )
-    try:
-        await email_provider.send(
-            Email(to=email, subject=f"Send photos to {brand_name}", text=text)
-        )
-    except EmailError:
-        raise AppError("email_failed", 502, "We couldn't send the email. Try again.") from None
+    if email is not None:
+        try:
+            await email_provider.send(
+                Email(to=email, subject=f"Send photos to {brand_name}", text=text)
+            )
+        except EmailError:
+            raise AppError("email_failed", 502, "We couldn't send the email. Try again.") from None
     # A held brand now waits for this request, unless the owner has already answered one.
     answered = exists().where(PhotoRequest.brand_id == brand_id, PhotoRequest.files_received > 0)
     await db.execute(

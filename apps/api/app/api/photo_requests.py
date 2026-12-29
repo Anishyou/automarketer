@@ -4,13 +4,14 @@ public read, PIN check and upload under /v1/photo-requests/{token}, where the to
 import re
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from app.api.assets import BrandAccess, Store, brand_access
 from app.api.deps import Db
+from app.api.whatsapp import Messenger, Phone
 from app.domain.accounts import normalize_email
 from app.providers.email.base import EmailProvider
 from app.services import asset_media, photo_requests
@@ -45,10 +46,19 @@ Pin = Annotated[str, Field(max_length=16)]
 
 
 class PhotoRequestIn(BaseModel):
-    email: Annotated[str, AfterValidator(normalize_email)]
+    """`email` or `phone` (on WhatsApp), not both."""
+
+    email: Annotated[str, AfterValidator(normalize_email)] | None = None
+    phone: Phone | None = None
     brand_name: BrandName
     vertical: Annotated[str, Field(max_length=64)] | None = None
     pin: bool = False
+
+    @model_validator(mode="after")
+    def _one_recipient(self) -> Self:
+        if (self.email is None) == (self.phone is None):
+            raise ValueError("send email or phone")
+        return self
 
 
 class PhotoRequestCreatedOut(BaseModel):
@@ -89,15 +99,22 @@ class ReceivedFileOut(BaseModel):
 
 @brand_router.post("/{brand_id}/photo-requests", status_code=201)
 async def create_photo_request(
-    brand_id: uuid.UUID, body: PhotoRequestIn, db: Db, member: BrandAccess, mailer: Mailer
+    brand_id: uuid.UUID,
+    body: PhotoRequestIn,
+    db: Db,
+    member: BrandAccess,
+    mailer: Mailer,
+    messenger: Messenger,
 ) -> PhotoRequestCreatedOut:
     request, url = await photo_requests.create(
         db,
         mailer,
+        messenger,
         member.workspace_id,
         brand_id,
         member.user_id,
         email=body.email,
+        phone=body.phone,
         brand_name=body.brand_name,
         vertical=body.vertical,
         pin=body.pin,

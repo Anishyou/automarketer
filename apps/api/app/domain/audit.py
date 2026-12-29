@@ -25,6 +25,8 @@ AuditAction = Literal[
     "post.unpublished",
     "autopilot.turned_on",
     "autopilot.turned_off",
+    "whatsapp.connected",
+    "whatsapp.disconnected",
     "webhook.created",
     "webhook.removed",
     "workspace.export_requested",

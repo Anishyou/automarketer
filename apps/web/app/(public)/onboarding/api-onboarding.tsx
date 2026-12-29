@@ -19,7 +19,11 @@ import {
   type WizardStrategy,
   type WizardVoice,
 } from "@/components/brand/onboarding-wizard";
-import { photoRequestError, type SentRequest } from "@/components/brand/photo-request-form";
+import {
+  photoRequestError,
+  recipient,
+  type SentRequest,
+} from "@/components/brand/photo-request-form";
 import { platform, type Platform, type ProfileFields } from "@/components/brand/types";
 import { focusHeading } from "@/components/post/post-detail";
 import { Banner } from "@/components/ui/banner";
@@ -36,6 +40,7 @@ import {
 } from "@/lib/api/social-accounts";
 import { toSlot, toView, useStrategy } from "@/lib/api/strategy";
 import { upload } from "@/lib/api/upload";
+import { whatsappQuery } from "@/lib/api/whatsapp";
 import { workspaceQuery } from "@/lib/api/workspace";
 import { browserCountry } from "@/lib/countries";
 
@@ -412,6 +417,7 @@ export function ApiOnboarding() {
   const memberships = me.data?.memberships ?? [];
   const workspaceId = memberships.find((m) => m.role !== "viewer")?.workspace_id;
   const settings = useQuery(workspaceQuery(workspaceId)).data;
+  const whatsapp = useQuery(whatsappQuery(workspaceId)).data?.available;
   const autoWrite = settings?.auto_write ?? false;
   const website = usePlan(
     run?.brandId ?? null,
@@ -631,7 +637,7 @@ export function ApiOnboarding() {
       const { data, error, response } = await api.POST("/v1/brands/{brand_id}/photo-requests", {
         params: { path: { brand_id: brandId } },
         body: {
-          email: ask.email,
+          ...recipient(ask.to),
           brand_name: ask.brandName,
           vertical: ask.vertical || null,
           pin: ask.pin,
@@ -640,15 +646,15 @@ export function ApiOnboarding() {
       if (data) {
         await rereadHold(brandId);
         return {
-          email: ask.email,
+          to: ask.to,
           pin: data.pin,
           token: data.url.split("/").pop()!,
           expires: format(new Date(data.expires_at), "d MMM yyyy"),
         };
       }
-      return photoRequestError(response.status, new ApiError(response.status, error).code);
+      return photoRequestError(response.status, new ApiError(response.status, error).code, ask.to);
     } catch {
-      return photoRequestError(0, undefined);
+      return photoRequestError(0, undefined, ask.to);
     }
   };
 
@@ -681,7 +687,7 @@ export function ApiOnboarding() {
       retry={retry}
       saveProfile={saveProfile}
       saveBusiness={saveBusiness}
-      photos={{ website: NO_PHOTOS, none: NO_PHOTOS }}
+      photos={{ website: { ...NO_PHOTOS, whatsapp }, none: { ...NO_PHOTOS, whatsapp } }}
       sendPhotos={sendPhotos}
       skipPhotos={skipPhotos}
       strategySteps={{ website: website.step, none: none.step }}

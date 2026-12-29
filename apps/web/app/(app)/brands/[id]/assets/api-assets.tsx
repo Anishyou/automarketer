@@ -15,12 +15,14 @@ import {
   type PhotoRequestRow,
 } from "@/components/assets/asset-library";
 import type { Asset, UploadItem } from "@/components/assets/types";
-import { photoRequestError } from "@/components/brand/photo-request-form";
+import { photoRequestError, recipient } from "@/components/brand/photo-request-form";
 import { toAsset } from "@/lib/api/assets";
 import { api, ApiError } from "@/lib/api/client";
 import { waitForJob } from "@/lib/api/jobs";
+import { useMembership } from "@/lib/api/me";
 import type { components } from "@/lib/api/schema";
 import { upload } from "@/lib/api/upload";
+import { whatsappQuery } from "@/lib/api/whatsapp";
 
 type AssetOut = components["schemas"]["AssetOut"];
 type Me = components["schemas"]["MeOut"];
@@ -124,6 +126,11 @@ export function ApiAssets({ brandId }: { brandId: string }) {
   const key = ["assets", brandId];
   const [requests, setRequests] = React.useState<PhotoRequestRow[]>([]);
 
+  const member = useMembership(brandId);
+  const whatsapp = useQuery(
+    whatsappQuery(member?.role === "viewer" ? undefined : member?.workspace_id),
+  );
+
   const profile = useQuery({
     queryKey: ["profile", brandId],
     queryFn: async () => {
@@ -214,16 +221,16 @@ export function ApiAssets({ brandId }: { brandId: string }) {
             }
           : r;
       })}
-      photos={{ email: "", shots: [] }}
-      sendPhotos={async ({ email, pin }) => {
+      photos={{ email: "", shots: [], whatsapp: whatsapp.data?.available }}
+      sendPhotos={async ({ to, pin }) => {
         try {
           // The request needs the brand's name: wait for the profile when it is not in yet.
           const brand = (profile.data ?? (await profile.refetch()).data)?.fields;
-          if (!brand) return photoRequestError(0, undefined);
+          if (!brand) return photoRequestError(0, undefined, to);
           const { data, error, response } = await api.POST("/v1/brands/{brand_id}/photo-requests", {
             params: { path: { brand_id: brandId } },
             body: {
-              email,
+              ...recipient(to),
               brand_name: brand.name.value.slice(0, 120), // the API's limit
               vertical: brand.industry.value.vertical || null,
               pin,
@@ -231,13 +238,17 @@ export function ApiAssets({ brandId }: { brandId: string }) {
           });
 
           if (!data)
-            return photoRequestError(response.status, new ApiError(response.status, error).code);
+            return photoRequestError(
+              response.status,
+              new ApiError(response.status, error).code,
+              to,
+            );
           const token = data.url.split("/").pop()!;
           setRequests((list) => [
             {
               id: data.id,
               token,
-              sentTo: email,
+              sentTo: to,
               sentAt: new Date().toISOString(),
               expiresAt: data.expires_at,
               pin: data.pin,
@@ -247,13 +258,13 @@ export function ApiAssets({ brandId }: { brandId: string }) {
             ...list,
           ]);
           return {
-            email,
+            to,
             pin: data.pin,
             token,
             expires: format(new Date(data.expires_at), "d MMM yyyy"),
           };
         } catch {
-          return photoRequestError(0, undefined);
+          return photoRequestError(0, undefined, to);
         }
       }}
       saveAlt={async (id, alt) => {

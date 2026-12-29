@@ -120,8 +120,8 @@ export function AssetLibrary({
       assets={assets}
       uploads={uploads}
       requests={requests}
-      photos={{ email: brand.ownerEmail, shots, pin }}
-      sendPhotos={async ({ email, pin: withPin }) => {
+      photos={{ email: brand.ownerEmail, whatsapp: true, shots, pin }}
+      sendPhotos={async ({ to, pin: withPin }) => {
         const token = `${brand.id}-${withPin ? "pin" : "photos"}`;
         setRequests((list) => [
           {
@@ -129,7 +129,7 @@ export function AssetLibrary({
             token,
             brandId: brand.id,
             sentBy: userName,
-            sentTo: email,
+            sentTo: to,
             sentAt: now,
             expiresAt: expires,
             pin: withPin ? pin : null,
@@ -139,7 +139,7 @@ export function AssetLibrary({
           ...list,
         ]);
         return {
-          email,
+          to,
           pin: withPin ? pin : null,
           token,
           expires: formatInTimeZone(expires, brand.timezone, "d MMM yyyy"),

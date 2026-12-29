@@ -332,6 +332,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/whatsapp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Whatsapp */
+        get: operations["read_whatsapp_v1_workspaces__workspace_id__whatsapp_get"];
+        /**
+         * Set Whatsapp
+         * @description Sends a code to the number; `confirm` connects it.
+         */
+        put: operations["set_whatsapp_v1_workspaces__workspace_id__whatsapp_put"];
+        post?: never;
+        /** Remove Whatsapp */
+        delete: operations["remove_whatsapp_v1_workspaces__workspace_id__whatsapp_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/whatsapp/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Whatsapp */
+        post: operations["confirm_whatsapp_v1_workspaces__workspace_id__whatsapp_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/audit": {
         parameters: {
             query?: never;
@@ -1910,7 +1949,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "login" | "api_key.created" | "api_key.revoked" | "member.invited" | "invite.role_changed" | "invite.cancelled" | "invite.declined" | "member.joined" | "member.role_changed" | "member.removed" | "social_account.connected" | "social_account.disconnected" | "post.publish_requested" | "post.published" | "post.unpublished" | "autopilot.turned_on" | "autopilot.turned_off" | "webhook.created" | "webhook.removed" | "workspace.export_requested" | "workspace.deletion_planned" | "workspace.deletion_cancelled";
+            action: "login" | "api_key.created" | "api_key.revoked" | "member.invited" | "invite.role_changed" | "invite.cancelled" | "invite.declined" | "member.joined" | "member.role_changed" | "member.removed" | "social_account.connected" | "social_account.disconnected" | "post.publish_requested" | "post.published" | "post.unpublished" | "autopilot.turned_on" | "autopilot.turned_off" | "whatsapp.connected" | "whatsapp.disconnected" | "webhook.created" | "webhook.removed" | "workspace.export_requested" | "workspace.deletion_planned" | "workspace.deletion_cancelled";
             /** Actor */
             actor: string | null;
             /** Api Key */
@@ -2205,6 +2244,11 @@ export interface components {
             kind: "holiday" | "offer" | "weather" | "season";
             /** Label */
             label: string;
+        };
+        /** CodeIn */
+        CodeIn: {
+            /** Code */
+            code: string;
         };
         Colours: components["schemas"]["Hex"][];
         /** ConnectIn */
@@ -2604,6 +2648,11 @@ export interface components {
              */
             cost_usd: number;
         };
+        /** PhoneIn */
+        PhoneIn: {
+            /** Phone */
+            phone: string;
+        };
         /**
          * PhotoRequestCreatedOut
          * @description The only response that carries the link.
@@ -2624,10 +2673,15 @@ export interface components {
              */
             expires_at: string;
         };
-        /** PhotoRequestIn */
+        /**
+         * PhotoRequestIn
+         * @description `email` or `phone` (on WhatsApp), not both.
+         */
         PhotoRequestIn: {
             /** Email */
-            email: string;
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
             /** Brand Name */
             brand_name: string;
             /** Vertical */
@@ -3732,6 +3786,15 @@ export interface components {
             /** Items */
             items: components["schemas"]["WebhookOut"][];
         };
+        /** WhatsAppOut */
+        WhatsAppOut: {
+            /** Available */
+            available: boolean;
+            /** Phone */
+            phone: string | null;
+            /** Waiting For */
+            waiting_for: string | null;
+        };
         /** WorkspaceIn */
         WorkspaceIn: {
             /** Name */
@@ -4492,6 +4555,136 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_whatsapp_v1_workspaces__workspace_id__whatsapp_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatsAppOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_whatsapp_v1_workspaces__workspace_id__whatsapp_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhoneIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatsAppOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_whatsapp_v1_workspaces__workspace_id__whatsapp_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_whatsapp_v1_workspaces__workspace_id__whatsapp_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatsAppOut"];
+                };
             };
             /** @description Validation Error */
             422: {

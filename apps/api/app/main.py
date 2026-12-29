@@ -33,6 +33,7 @@ from app.api import (
     video,
     voice,
     webhooks,
+    whatsapp,
     workspace_data,
     workspaces,
 )
@@ -52,6 +53,7 @@ from app.core.settings import Settings, get_settings
 from app.core.tracing import flush, init_tracing
 from app.providers.aggregator import build_aggregator
 from app.providers.email import build_email
+from app.providers.messenger import build_messenger
 from app.providers.storage import build_storage
 
 
@@ -86,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.storage = build_storage(settings)  # no network: the S3 client connects on first use
     app.state.metrics_token = settings.metrics_token
     app.state.email = build_email(settings)  # no network: SMTP connects per email
+    app.state.messenger = build_messenger(settings)  # no network: one client per message
     app.state.aggregator = build_aggregator(settings)  # no network: one client per call
     app.state.secret_box = secret_box(settings)
     app.add_middleware(
@@ -108,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(members.member_router)
     app.include_router(members.invite_router)
     app.include_router(members.link_router)
+    app.include_router(whatsapp.router)
     app.include_router(audit.router)
     app.include_router(api_keys.workspace_router)
     app.include_router(api_keys.router)

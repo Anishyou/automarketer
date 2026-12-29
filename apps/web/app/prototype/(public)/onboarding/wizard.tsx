@@ -152,9 +152,9 @@ export function Wizard({
       }}
       cancel={() => setRun(null)}
       retry={() => run && start(run.url)}
-      photos={each((b) => ({ email: b.ownerEmail, shots: b.shots, pin }))}
+      photos={each((b) => ({ email: b.ownerEmail, whatsapp: true, shots: b.shots, pin }))}
       sendPhotos={async (path: WizardPath, ask) => ({
-        email: ask.email,
+        to: ask.to,
         pin: ask.pin ? pin : null,
         token: `${brands[path].id}-${ask.pin ? "pin" : "photos"}`,
         expires,

@@ -13,6 +13,7 @@ import { api, ApiError, retryUnlessFinal } from "@/lib/api/client";
 import { useMembership } from "@/lib/api/me";
 import { membersQuery } from "@/lib/api/members";
 import { ApiWebhooks } from "./api-webhooks";
+import { ApiWhatsApp } from "./api-whatsapp";
 
 const RETRY = "Check your connection and try again.";
 
@@ -131,6 +132,9 @@ export function ApiNotifications() {
             .map((m) => m.id)}
           onApprover={manages ? setApprover : undefined}
         />
+        {member.role !== "viewer" && (
+          <ApiWhatsApp key={member.workspace_id} workspaceId={member.workspace_id} />
+        )}
         {manages && <ApiWebhooks key={member.workspace_id} workspaceId={member.workspace_id} />}
       </>
     );

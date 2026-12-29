@@ -148,7 +148,7 @@ export function AssetLibrary({
   more?: { loading: boolean; load: () => void };
   uploads: LibraryUploads;
   requests: PhotoRequestRow[];
-  photos: { email: string; shots: Shot[]; pin?: string };
+  photos: { email: string; whatsapp?: boolean; shots: Shot[]; pin?: string };
   sendPhotos: (ask: PhotoRequestAsk) => Promise<SentRequest | string>;
   // Each answers false when it failed.
   saveAlt: (id: string, alt: string) => Promise<boolean>;
@@ -392,7 +392,7 @@ export function AssetLibrary({
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => void send({ email: r.sentTo, pin: false })}
+                        onClick={() => void send({ to: r.sentTo, pin: false })}
                       >
                         Send again
                       </Button>
@@ -546,6 +546,7 @@ export function AssetLibrary({
           </DialogHeader>
           <PhotoRequestForm
             defaultEmail={photos.email}
+            whatsapp={photos.whatsapp}
             shots={photos.shots}
             pin={photos.pin}
             basePath={basePath}
