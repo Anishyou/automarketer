@@ -2,14 +2,14 @@
 live, MetricSnapshot rows, the per-post metrics and the minimal brand overview."""
 
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast, get_args
 
 import structlog
-from sqlalchemy import Integer, String, Uuid, func, literal, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import Integer, String, Uuid, case, func, literal, select
+from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from uuid_utils.compat import uuid7
 
@@ -258,6 +258,34 @@ def _total(values: Iterable[int | None]) -> int | None:
     return sum(kept) if kept else None
 
 
+def pooled_rate(snapshots: Iterable[MetricSnapshot]) -> float | None:
+    """Engagements over reach across the snapshots that have both numbers, so it is generally not
+    the total engagements over the total reach."""
+    rated = [
+        (e, s.reach) for s in snapshots if (e := engagements(s)) is not None and (s.reach or 0) > 0
+    ]
+    return round(sum(e for e, _ in rated) / sum(r or 0 for _, r in rated), 4) if rated else None
+
+
+async def latest_of(
+    db: AsyncSession, workspace_id: uuid.UUID, variant_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, MetricSnapshot]:
+    """Each variant's snapshot of the latest horizon pulled; a variant without one is missing."""
+    if not variant_ids:
+        return {}
+    order = case(dict(ORDER), value=MetricSnapshot.horizon)
+    found = await db.scalars(
+        select(MetricSnapshot)
+        .where(
+            MetricSnapshot.workspace_id == workspace_id,
+            MetricSnapshot.post_variant_id.in_(variant_ids),
+        )
+        .ext(distinct_on(MetricSnapshot.post_variant_id))
+        .order_by(MetricSnapshot.post_variant_id, order.desc())
+    )
+    return {s.post_variant_id: s for s in found}
+
+
 async def post_cost(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -> Decimal:
     """FR-L6: every provider call made for the post: writing, checking and rewriting it."""
     total: Decimal = (
@@ -280,10 +308,11 @@ async def overview(
     brand_id: uuid.UUID,
     from_: date | None,
     to: date | None,
+    platform: Platform | None = None,
 ) -> dict[str, Any]:
     """Posts that went live in the window (by publish time) and their latest snapshots; link
     clicks by click time, from links.brand_clicks, whose checks and window this reuses."""
-    clicks = await links.brand_clicks(db, workspace_id, brand_id, from_, to)
+    clicks = await links.brand_clicks(db, workspace_id, brand_id, from_, to, platform)
     tz = calendar.zone(clicks["timezone"])
     start = calendar.to_utc(clicks["from"], "00:00", tz)
     end = calendar.to_utc(clicks["to"], "00:00", tz)
@@ -298,24 +327,11 @@ async def overview(
                 PublishAttempt.finished_at >= start,
                 PublishAttempt.finished_at < end,
                 *_live(),
+                *([] if platform is None else [PublishAttempt.platform == platform]),
             )
         )
     ).all()
-    variant_ids = {v for _, v in live}
-    by_variant: dict[uuid.UUID, list[MetricSnapshot]] = {}
-    if variant_ids:
-        for snap in await db.scalars(
-            select(MetricSnapshot).where(
-                MetricSnapshot.workspace_id == workspace_id,
-                MetricSnapshot.post_variant_id.in_(variant_ids),
-            )
-        ):
-            by_variant.setdefault(snap.post_variant_id, []).append(snap)
-    lasts = [s for s in (latest(snaps) for snaps in by_variant.values()) if s is not None]
-    # Only snapshots with both numbers: so the rate is generally not engagements / reach.
-    rated = [
-        (e, s.reach) for s in lasts if (e := engagements(s)) is not None and (s.reach or 0) > 0
-    ]
+    lasts = list((await latest_of(db, workspace_id, {v for _, v in live})).values())
     cost = await db.scalar(
         select(func.coalesce(func.sum(UsageRecord.cost_usd), 0)).where(
             UsageRecord.workspace_id == workspace_id,
@@ -331,9 +347,7 @@ async def overview(
         "impressions": _total(s.impressions for s in lasts),
         "reach": _total(s.reach for s in lasts),
         "engagements": _total(engagements(s) for s in lasts),
-        "engagement_rate": (
-            round(sum(e for e, _ in rated) / sum(r or 0 for _, r in rated), 4) if rated else None
-        ),
+        "engagement_rate": pooled_rate(lasts),
         "link_clicks": clicks["total"],
         "cost_usd": cost,
     }

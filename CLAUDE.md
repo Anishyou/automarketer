@@ -502,7 +502,7 @@ make build       # docker build api + next build
   `generating` and waits for its `video_render` job; the gate's flags plus `no_visual` are stored, then `platform_validation`:
   `check_variant` runs `Publisher.validate` on the spec a new attempt would send, its media and route from
   `publishing.route_for` and its text, first comment and link from `links.as_sent`, reading and validating before
-  the gate and writing nothing); the `post_generation` job
+  the gate; it writes only the fitted photo of `publishing.fit_media`); the `post_generation` job
   (`app/workers/handlers/post_generation.py`, payload `{slot_id}`) writes the post in `needs_review` under the brand
   lock the calendar write takes; router `app/api/posts.py` (`POST /v1/calendar-slots/{calendar_slot_id}/generate`,
   409 `post_exists`; `POST /v1/brands/{brand_id}/posts/generate` ("Write posts", 202 `{brand_id, queued, over_limit}`:
@@ -674,7 +674,10 @@ make build       # docker build api + next build
   `METRIC_FIELDS`, an int in int4 range or null) and the fake's `analytics` script (`DEFAULT_ANALYTICS` otherwise).
   Router `app/api/analytics.py`: `GET /v1/posts/{post_id}/metrics` and `GET /v1/brands/{brand_id}/analytics/overview`
   (reuses `links.brand_clicks` for its window, defaults, errors and `link_clicks`; posts and metrics count by publish
-  time). Queued pulls sit up to 84 days out, so retention cleanup (NFR-S8) must purge only finished jobs (`succeeded`,
+  time). `app/services/insights.py` (same router and window, `links.window`, every read takes `platform`):
+  `…/analytics/breakdown` (`best_pillar`/`best_format`/`best_hour`, null until two values have `MIN_POSTS` (3) measured
+  posts; the groups, and the numbers per publish day), `…/analytics/top-posts` (10 by engagements, with the idea and the
+  image prompt) and `…/analytics/posts.csv` (exports and removed posts too; `_cell` disarms formulas). Queued pulls sit up to 84 days out, so retention cleanup (NFR-S8) must purge only finished jobs (`succeeded`,
   `dead`, `cancelled`), by finish time. The pull skips an attempt with `unpublished_at` (outcome `skipped`, and its
   insert requires it unset), and `GET …/metrics` gives such a variant `next_pull_at` null (its numbers stay)
 - `apps/api/app/services/compliance/` — the brand-safety gate (FR-E5): `gate.check(registry, http, …)` returns

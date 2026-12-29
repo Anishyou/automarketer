@@ -1541,6 +1541,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/brands/{brand_id}/analytics/breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Breakdown */
+        get: operations["breakdown_v1_brands__brand_id__analytics_breakdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/analytics/top-posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Top Posts */
+        get: operations["top_posts_v1_brands__brand_id__analytics_top_posts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brands/{brand_id}/analytics/posts.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Posts Csv */
+        get: operations["posts_csv_v1_brands__brand_id__analytics_posts_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brands/{brand_id}/social-accounts": {
         parameters: {
             query?: never;
@@ -2230,6 +2281,72 @@ export interface components {
             /** Covers */
             covers: string[];
         };
+        /** BreakdownOut */
+        BreakdownOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             * @description The brand's id.
+             */
+            brand_id: string;
+            /**
+             * Timezone
+             * @description The brand's IANA time zone, in which from and to are.
+             */
+            timezone: string;
+            /**
+             * From
+             * Format: date
+             * @description The first local date of the window.
+             */
+            from: string;
+            /**
+             * To
+             * Format: date
+             * @description The local date the window ends before (exclusive).
+             */
+            to: string;
+            /**
+             * Platform
+             * @description The platform asked for; null for all of them.
+             */
+            platform: ("instagram" | "facebook" | "gbp" | "linkedin") | null;
+            /**
+             * Best Pillar
+             * @description The pillar with the best engagement rate; null while fewer than two pillars have 3 measured posts.
+             */
+            best_pillar: string | null;
+            /**
+             * Best Format
+             * @description The best format, by the same rule.
+             */
+            best_format: ("image" | "carousel" | "video") | null;
+            /**
+             * Best Hour
+             * @description The best local hour, by the same rule.
+             */
+            best_hour: number | null;
+            /**
+             * Pillars
+             * @description The best engagement rate first.
+             */
+            pillars: components["schemas"]["TextGroupOut"][];
+            /**
+             * Formats
+             * @description The best engagement rate first.
+             */
+            formats: components["schemas"]["FormatGroupOut"][];
+            /**
+             * Hours
+             * @description The best engagement rate first.
+             */
+            hours: components["schemas"]["HourGroupOut"][];
+            /**
+             * Days
+             * @description Every local date of the window: the numbers so far of the posts that went live on it, not what happened on that day.
+             */
+            days: components["schemas"]["DayOut"][];
+        };
         /** BudgetOut */
         BudgetOut: {
             /** Used Usd */
@@ -2493,6 +2610,39 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** DayOut */
+        DayOut: {
+            /**
+             * Reach
+             * @description Reach summed over the latest snapshots, a count; null when none has a value.
+             */
+            reach: number | null;
+            /**
+             * Engagements
+             * @description Likes, comments, shares and saves summed over the latest snapshots, a count; null when none has a value.
+             */
+            engagements: number | null;
+            /**
+             * Saves
+             * @description Saves summed over the latest snapshots, a count; null when none has a value.
+             */
+            saves: number | null;
+            /**
+             * Engagement Rate
+             * @description Σ engagements / Σ reach over the snapshots with both, a fraction rounded to 4 decimals; null when none has both.
+             */
+            engagement_rate: number | null;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Posts
+             * @description Posts that went live on this local date, a count.
+             */
+            posts: number;
+        };
         /** DeletionIn */
         DeletionIn: {
             /** Name */
@@ -2559,6 +2709,45 @@ export interface components {
             /** Y */
             y: number;
         };
+        /** FormatGroupOut */
+        FormatGroupOut: {
+            /**
+             * Reach
+             * @description Reach summed over the latest snapshots, a count; null when none has a value.
+             */
+            reach: number | null;
+            /**
+             * Engagements
+             * @description Likes, comments, shares and saves summed over the latest snapshots, a count; null when none has a value.
+             */
+            engagements: number | null;
+            /**
+             * Saves
+             * @description Saves summed over the latest snapshots, a count; null when none has a value.
+             */
+            saves: number | null;
+            /**
+             * Engagement Rate
+             * @description Σ engagements / Σ reach over the snapshots with both, a fraction rounded to 4 decimals; null when none has both.
+             */
+            engagement_rate: number | null;
+            /**
+             * Posts
+             * @description Posts that went live in the window, a count.
+             */
+            posts: number;
+            /**
+             * Rated Posts
+             * @description Those with an engagement rate, a count; a value needs 3 of them to be called the best.
+             */
+            rated_posts: number;
+            /**
+             * Value
+             * @description What was published: image, carousel or video.
+             * @enum {string}
+             */
+            value: "image" | "carousel" | "video";
+        };
         /** GenerateIn */
         GenerateIn: {
             /** Weeks */
@@ -2572,6 +2761,44 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         Hex: string;
+        /** HourGroupOut */
+        HourGroupOut: {
+            /**
+             * Reach
+             * @description Reach summed over the latest snapshots, a count; null when none has a value.
+             */
+            reach: number | null;
+            /**
+             * Engagements
+             * @description Likes, comments, shares and saves summed over the latest snapshots, a count; null when none has a value.
+             */
+            engagements: number | null;
+            /**
+             * Saves
+             * @description Saves summed over the latest snapshots, a count; null when none has a value.
+             */
+            saves: number | null;
+            /**
+             * Engagement Rate
+             * @description Σ engagements / Σ reach over the snapshots with both, a fraction rounded to 4 decimals; null when none has both.
+             */
+            engagement_rate: number | null;
+            /**
+             * Posts
+             * @description Posts that went live in the window, a count.
+             */
+            posts: number;
+            /**
+             * Rated Posts
+             * @description Those with an engagement rate, a count; a value needs 3 of them to be called the best.
+             */
+            rated_posts: number;
+            /**
+             * Value
+             * @description The local hour the posts went live in, 0 to 23.
+             */
+            value: number;
+        };
         /** ImproveIn */
         ImproveIn: {
             /** Instruction */
@@ -3600,6 +3827,44 @@ export interface components {
             /** Description */
             description: string;
         };
+        /** TextGroupOut */
+        TextGroupOut: {
+            /**
+             * Reach
+             * @description Reach summed over the latest snapshots, a count; null when none has a value.
+             */
+            reach: number | null;
+            /**
+             * Engagements
+             * @description Likes, comments, shares and saves summed over the latest snapshots, a count; null when none has a value.
+             */
+            engagements: number | null;
+            /**
+             * Saves
+             * @description Saves summed over the latest snapshots, a count; null when none has a value.
+             */
+            saves: number | null;
+            /**
+             * Engagement Rate
+             * @description Σ engagements / Σ reach over the snapshots with both, a fraction rounded to 4 decimals; null when none has both.
+             */
+            engagement_rate: number | null;
+            /**
+             * Posts
+             * @description Posts that went live in the window, a count.
+             */
+            posts: number;
+            /**
+             * Rated Posts
+             * @description Those with an engagement rate, a count; a value needs 3 of them to be called the best.
+             */
+            rated_posts: number;
+            /**
+             * Value
+             * @description The pillar.
+             */
+            value: string;
+        };
         /** TodayOut */
         TodayOut: {
             posts: components["schemas"]["CapOut"];
@@ -3616,6 +3881,125 @@ export interface components {
             words: components["schemas"]["Strs"];
             dos: components["schemas"]["Strs"];
             donts: components["schemas"]["Strs"];
+        };
+        /** TopPostOut */
+        TopPostOut: {
+            /**
+             * Reach
+             * @description Reach summed over the latest snapshots, a count; null when none has a value.
+             */
+            reach: number | null;
+            /**
+             * Engagements
+             * @description Likes, comments, shares and saves summed over the latest snapshots, a count; null when none has a value.
+             */
+            engagements: number | null;
+            /**
+             * Saves
+             * @description Saves summed over the latest snapshots, a count; null when none has a value.
+             */
+            saves: number | null;
+            /**
+             * Engagement Rate
+             * @description Σ engagements / Σ reach over the snapshots with both, a fraction rounded to 4 decimals; null when none has both.
+             */
+            engagement_rate: number | null;
+            /**
+             * Post Id
+             * Format: uuid
+             */
+            post_id: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /**
+             * Published At
+             * Format: date-time
+             * @description When it went live (UTC timestamp).
+             */
+            published_at: string;
+            /**
+             * Url
+             * @description The live post; null when unknown or since removed.
+             */
+            url: string | null;
+            /**
+             * Text
+             * @description The caption, without its hashtags.
+             */
+            text: string;
+            /**
+             * Image Url
+             * @description A signed thumbnail that works for 15 minutes; null without a photo.
+             */
+            image_url: string | null;
+            /** Alt Text */
+            alt_text: string;
+            /** Pillar */
+            pillar: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "image" | "carousel" | "video";
+            /**
+             * Idea
+             * @description The calendar idea the post was written from.
+             */
+            idea: string;
+            /**
+             * Image Prompt
+             * @description The prompt its AI image was made with; null for a real photo.
+             */
+            image_prompt: string | null;
+            /**
+             * Link Clicks
+             * @description Short-link clicks so far, a count.
+             */
+            link_clicks: number;
+            /**
+             * Cost Usd
+             * @description What the AI providers charged for the post, in USD.
+             */
+            cost_usd: number;
+        };
+        /** TopPostsOut */
+        TopPostsOut: {
+            /**
+             * Brand Id
+             * Format: uuid
+             * @description The brand's id.
+             */
+            brand_id: string;
+            /**
+             * Timezone
+             * @description The brand's IANA time zone, in which from and to are.
+             */
+            timezone: string;
+            /**
+             * From
+             * Format: date
+             * @description The first local date of the window.
+             */
+            from: string;
+            /**
+             * To
+             * Format: date
+             * @description The local date the window ends before (exclusive).
+             */
+            to: string;
+            /**
+             * Platform
+             * @description The platform asked for; null for all of them.
+             */
+            platform: ("instagram" | "facebook" | "gbp" | "linkedin") | null;
+            /**
+             * Items
+             * @description Up to 10 posts that went live in the window, the most engagements first; posts without a value yet are left out.
+             */
+            items: components["schemas"]["TopPostOut"][];
         };
         /** UnpublishIn */
         UnpublishIn: {
@@ -7553,8 +7937,12 @@ export interface operations {
     overview_v1_brands__brand_id__analytics_overview_get: {
         parameters: {
             query?: {
+                /** @description The first local date; by default 27 days ago. */
                 from?: string | null;
+                /** @description The local date the window ends before; by default tomorrow. */
                 to?: string | null;
+                /** @description Only this platform; by default all of them. */
+                platform?: ("instagram" | "facebook" | "gbp" | "linkedin") | null;
             };
             header?: never;
             path: {
@@ -7571,6 +7959,120 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OverviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    breakdown_v1_brands__brand_id__analytics_breakdown_get: {
+        parameters: {
+            query?: {
+                /** @description The first local date; by default 27 days ago. */
+                from?: string | null;
+                /** @description The local date the window ends before; by default tomorrow. */
+                to?: string | null;
+                /** @description Only this platform; by default all of them. */
+                platform?: ("instagram" | "facebook" | "gbp" | "linkedin") | null;
+            };
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BreakdownOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    top_posts_v1_brands__brand_id__analytics_top_posts_get: {
+        parameters: {
+            query?: {
+                /** @description The first local date; by default 27 days ago. */
+                from?: string | null;
+                /** @description The local date the window ends before; by default tomorrow. */
+                to?: string | null;
+                /** @description Only this platform; by default all of them. */
+                platform?: ("instagram" | "facebook" | "gbp" | "linkedin") | null;
+            };
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopPostsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    posts_csv_v1_brands__brand_id__analytics_posts_csv_get: {
+        parameters: {
+            query?: {
+                /** @description The first local date; by default 27 days ago. */
+                from?: string | null;
+                /** @description The local date the window ends before; by default tomorrow. */
+                to?: string | null;
+                /** @description Only this platform; by default all of them. */
+                platform?: ("instagram" | "facebook" | "gbp" | "linkedin") | null;
+            };
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per post and platform that went out in the window, with its latest metrics, link clicks and cost. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
             /** @description Validation Error */

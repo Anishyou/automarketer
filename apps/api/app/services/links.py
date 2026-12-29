@@ -9,6 +9,7 @@ import secrets
 import unicodedata
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, get_args
 from urllib.parse import quote, unquote, urlsplit
@@ -362,15 +363,25 @@ async def _counts(db: AsyncSession, column: Any, *where: Any) -> dict[Any, int]:
     return dict(rows.all())
 
 
-async def brand_clicks(
+@dataclass(frozen=True)
+class Window:
+    """Local midnight `from_` to local midnight `to` in the brand's zone, and both in UTC."""
+
+    timezone: str
+    from_: date
+    to: date
+    start: datetime
+    end: datetime
+
+
+async def window(
     db: AsyncSession,
     workspace_id: uuid.UUID,
     brand_id: uuid.UUID,
     from_: date | None,
     to: date | None,
-) -> dict[str, Any]:
-    """Clicks from local midnight `from_` to local midnight `to` in the brand's zone: per
-    platform with clicks, and the top 10 posts."""
+) -> Window:
+    """The brand's window, by default the last 28 days; 422 invalid_range past 92 days."""
     timezone = await db.scalar(
         select(Brand.timezone).where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
     )
@@ -387,26 +398,47 @@ async def brand_clicks(
             422,
             "to must be after from and at most 92 days after it, from 2000 to tomorrow.",
         )
-    window = (
+    return Window(
+        timezone,
+        start,
+        end,
+        calendar.to_utc(start, "00:00", tz),
+        calendar.to_utc(end, "00:00", tz),
+    )
+
+
+async def brand_clicks(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    from_: date | None,
+    to: date | None,
+    platform: Platform | None = None,
+) -> dict[str, Any]:
+    """Clicks in the window: per platform with clicks, and the top 10 posts."""
+    w = await window(db, workspace_id, brand_id, from_, to)
+    where = [
         LinkClick.workspace_id == workspace_id,
         LinkClick.brand_id == brand_id,
-        LinkClick.created_at >= calendar.to_utc(start, "00:00", tz),
-        LinkClick.created_at < calendar.to_utc(end, "00:00", tz),
-    )
-    per_platform = await _counts(db, LinkClick.platform, *window)
+        LinkClick.created_at >= w.start,
+        LinkClick.created_at < w.end,
+    ]
+    if platform is not None:
+        where.append(LinkClick.platform == platform)
+    per_platform = await _counts(db, LinkClick.platform, *where)
     count = func.count().label("clicks")
     top = await db.execute(
         select(LinkClick.post_id, count)
-        .where(*window)
+        .where(*where)
         .group_by(LinkClick.post_id)
         .order_by(count.desc(), LinkClick.post_id)
         .limit(10)
     )
     return {
         "brand_id": brand_id,
-        "timezone": timezone,
-        "from": start,
-        "to": end,
+        "timezone": w.timezone,
+        "from": w.from_,
+        "to": w.to,
         "total": sum(per_platform.values()),
         "platforms": [
             {"platform": p, "clicks": per_platform[p]} for p in PLATFORMS if p in per_platform

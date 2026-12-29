@@ -5571,8 +5571,10 @@
                   "type": "null"
                 }
               ],
+              "description": "The first local date; by default 27 days ago.",
               "title": "From"
-            }
+            },
+            "description": "The first local date; by default 27 days ago."
           },
           {
             "name": "to",
@@ -5588,8 +5590,34 @@
                   "type": "null"
                 }
               ],
+              "description": "The local date the window ends before; by default tomorrow.",
               "title": "To"
-            }
+            },
+            "description": "The local date the window ends before; by default tomorrow."
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "instagram",
+                    "facebook",
+                    "gbp",
+                    "linkedin"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this platform; by default all of them.",
+              "title": "Platform"
+            },
+            "description": "Only this platform; by default all of them."
           }
         ],
         "responses": {
@@ -5599,6 +5627,336 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OverviewOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brands/{brand_id}/analytics/breakdown": {
+      "get": {
+        "summary": "Breakdown",
+        "operationId": "breakdown_v1_brands__brand_id__analytics_breakdown_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first local date; by default 27 days ago.",
+              "title": "From"
+            },
+            "description": "The first local date; by default 27 days ago."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The local date the window ends before; by default tomorrow.",
+              "title": "To"
+            },
+            "description": "The local date the window ends before; by default tomorrow."
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "instagram",
+                    "facebook",
+                    "gbp",
+                    "linkedin"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this platform; by default all of them.",
+              "title": "Platform"
+            },
+            "description": "Only this platform; by default all of them."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreakdownOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brands/{brand_id}/analytics/top-posts": {
+      "get": {
+        "summary": "Top Posts",
+        "operationId": "top_posts_v1_brands__brand_id__analytics_top_posts_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first local date; by default 27 days ago.",
+              "title": "From"
+            },
+            "description": "The first local date; by default 27 days ago."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The local date the window ends before; by default tomorrow.",
+              "title": "To"
+            },
+            "description": "The local date the window ends before; by default tomorrow."
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "instagram",
+                    "facebook",
+                    "gbp",
+                    "linkedin"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this platform; by default all of them.",
+              "title": "Platform"
+            },
+            "description": "Only this platform; by default all of them."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopPostsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brands/{brand_id}/analytics/posts.csv": {
+      "get": {
+        "summary": "Posts Csv",
+        "operationId": "posts_csv_v1_brands__brand_id__analytics_posts_csv_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first local date; by default 27 days ago.",
+              "title": "From"
+            },
+            "description": "The first local date; by default 27 days ago."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The local date the window ends before; by default tomorrow.",
+              "title": "To"
+            },
+            "description": "The local date the window ends before; by default tomorrow."
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "instagram",
+                    "facebook",
+                    "gbp",
+                    "linkedin"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this platform; by default all of them.",
+              "title": "Platform"
+            },
+            "description": "Only this platform; by default all of them."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One row per post and platform that went out in the window, with its latest metrics, link clicks and cost.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -7733,6 +8091,140 @@
         "title": "BrandSummaryOut",
         "description": "Profile fields are null until the brand has a saved profile; covers are signed URLs."
       },
+      "BreakdownOut": {
+        "properties": {
+          "brand_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Brand Id",
+            "description": "The brand's id."
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "description": "The brand's IANA time zone, in which from and to are."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "title": "From",
+            "description": "The first local date of the window."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "title": "To",
+            "description": "The local date the window ends before (exclusive)."
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "instagram",
+                  "facebook",
+                  "gbp",
+                  "linkedin"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform",
+            "description": "The platform asked for; null for all of them."
+          },
+          "best_pillar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Pillar",
+            "description": "The pillar with the best engagement rate; null while fewer than two pillars have 3 measured posts."
+          },
+          "best_format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "image",
+                  "carousel",
+                  "video"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Format",
+            "description": "The best format, by the same rule."
+          },
+          "best_hour": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Hour",
+            "description": "The best local hour, by the same rule."
+          },
+          "pillars": {
+            "items": {
+              "$ref": "#/components/schemas/TextGroupOut"
+            },
+            "type": "array",
+            "title": "Pillars",
+            "description": "The best engagement rate first."
+          },
+          "formats": {
+            "items": {
+              "$ref": "#/components/schemas/FormatGroupOut"
+            },
+            "type": "array",
+            "title": "Formats",
+            "description": "The best engagement rate first."
+          },
+          "hours": {
+            "items": {
+              "$ref": "#/components/schemas/HourGroupOut"
+            },
+            "type": "array",
+            "title": "Hours",
+            "description": "The best engagement rate first."
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayOut"
+            },
+            "type": "array",
+            "title": "Days",
+            "description": "Every local date of the window: the numbers so far of the posts that went live on it, not what happened on that day."
+          }
+        },
+        "type": "object",
+        "required": [
+          "brand_id",
+          "timezone",
+          "from",
+          "to",
+          "platform",
+          "best_pillar",
+          "best_format",
+          "best_hour",
+          "pillars",
+          "formats",
+          "hours",
+          "days"
+        ],
+        "title": "BreakdownOut"
+      },
       "BudgetOut": {
         "properties": {
           "used_usd": {
@@ -8400,6 +8892,78 @@
         ],
         "title": "Credentials"
       },
+      "DayOut": {
+        "properties": {
+          "reach": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reach",
+            "description": "Reach summed over the latest snapshots, a count; null when none has a value."
+          },
+          "engagements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagements",
+            "description": "Likes, comments, shares and saves summed over the latest snapshots, a count; null when none has a value."
+          },
+          "saves": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saves",
+            "description": "Saves summed over the latest snapshots, a count; null when none has a value."
+          },
+          "engagement_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Rate",
+            "description": "\u03a3 engagements / \u03a3 reach over the snapshots with both, a fraction rounded to 4 decimals; null when none has both."
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "posts": {
+            "type": "integer",
+            "title": "Posts",
+            "description": "Posts that went live on this local date, a count."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reach",
+          "engagements",
+          "saves",
+          "engagement_rate",
+          "date",
+          "posts"
+        ],
+        "title": "DayOut"
+      },
       "DeletionIn": {
         "properties": {
           "name": {
@@ -8586,6 +9150,89 @@
         ],
         "title": "Focal"
       },
+      "FormatGroupOut": {
+        "properties": {
+          "reach": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reach",
+            "description": "Reach summed over the latest snapshots, a count; null when none has a value."
+          },
+          "engagements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagements",
+            "description": "Likes, comments, shares and saves summed over the latest snapshots, a count; null when none has a value."
+          },
+          "saves": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saves",
+            "description": "Saves summed over the latest snapshots, a count; null when none has a value."
+          },
+          "engagement_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Rate",
+            "description": "\u03a3 engagements / \u03a3 reach over the snapshots with both, a fraction rounded to 4 decimals; null when none has both."
+          },
+          "posts": {
+            "type": "integer",
+            "title": "Posts",
+            "description": "Posts that went live in the window, a count."
+          },
+          "rated_posts": {
+            "type": "integer",
+            "title": "Rated Posts",
+            "description": "Those with an engagement rate, a count; a value needs 3 of them to be called the best."
+          },
+          "value": {
+            "type": "string",
+            "enum": [
+              "image",
+              "carousel",
+              "video"
+            ],
+            "title": "Value",
+            "description": "What was published: image, carousel or video."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reach",
+          "engagements",
+          "saves",
+          "engagement_rate",
+          "posts",
+          "rated_posts",
+          "value"
+        ],
+        "title": "FormatGroupOut"
+      },
       "GenerateIn": {
         "properties": {
           "weeks": {
@@ -8634,6 +9281,84 @@
       "Hex": {
         "type": "string",
         "pattern": "^#[0-9A-Fa-f]{6}$"
+      },
+      "HourGroupOut": {
+        "properties": {
+          "reach": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reach",
+            "description": "Reach summed over the latest snapshots, a count; null when none has a value."
+          },
+          "engagements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagements",
+            "description": "Likes, comments, shares and saves summed over the latest snapshots, a count; null when none has a value."
+          },
+          "saves": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saves",
+            "description": "Saves summed over the latest snapshots, a count; null when none has a value."
+          },
+          "engagement_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Rate",
+            "description": "\u03a3 engagements / \u03a3 reach over the snapshots with both, a fraction rounded to 4 decimals; null when none has both."
+          },
+          "posts": {
+            "type": "integer",
+            "title": "Posts",
+            "description": "Posts that went live in the window, a count."
+          },
+          "rated_posts": {
+            "type": "integer",
+            "title": "Rated Posts",
+            "description": "Those with an engagement rate, a count; a value needs 3 of them to be called the best."
+          },
+          "value": {
+            "type": "integer",
+            "title": "Value",
+            "description": "The local hour the posts went live in, 0 to 23."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reach",
+          "engagements",
+          "saves",
+          "engagement_rate",
+          "posts",
+          "rated_posts",
+          "value"
+        ],
+        "title": "HourGroupOut"
       },
       "ImproveIn": {
         "properties": {
@@ -11404,6 +12129,84 @@
         ],
         "title": "TemplateOut"
       },
+      "TextGroupOut": {
+        "properties": {
+          "reach": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reach",
+            "description": "Reach summed over the latest snapshots, a count; null when none has a value."
+          },
+          "engagements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagements",
+            "description": "Likes, comments, shares and saves summed over the latest snapshots, a count; null when none has a value."
+          },
+          "saves": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saves",
+            "description": "Saves summed over the latest snapshots, a count; null when none has a value."
+          },
+          "engagement_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Rate",
+            "description": "\u03a3 engagements / \u03a3 reach over the snapshots with both, a fraction rounded to 4 decimals; null when none has both."
+          },
+          "posts": {
+            "type": "integer",
+            "title": "Posts",
+            "description": "Posts that went live in the window, a count."
+          },
+          "rated_posts": {
+            "type": "integer",
+            "title": "Rated Posts",
+            "description": "Those with an engagement rate, a count; a value needs 3 of them to be called the best."
+          },
+          "value": {
+            "type": "string",
+            "title": "Value",
+            "description": "The pillar."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reach",
+          "engagements",
+          "saves",
+          "engagement_rate",
+          "posts",
+          "rated_posts",
+          "value"
+        ],
+        "title": "TextGroupOut"
+      },
       "TodayOut": {
         "properties": {
           "posts": {
@@ -11449,6 +12252,236 @@
           "donts"
         ],
         "title": "Tone"
+      },
+      "TopPostOut": {
+        "properties": {
+          "reach": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reach",
+            "description": "Reach summed over the latest snapshots, a count; null when none has a value."
+          },
+          "engagements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagements",
+            "description": "Likes, comments, shares and saves summed over the latest snapshots, a count; null when none has a value."
+          },
+          "saves": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saves",
+            "description": "Saves summed over the latest snapshots, a count; null when none has a value."
+          },
+          "engagement_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Rate",
+            "description": "\u03a3 engagements / \u03a3 reach over the snapshots with both, a fraction rounded to 4 decimals; null when none has both."
+          },
+          "post_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Post Id"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "facebook",
+              "gbp",
+              "linkedin"
+            ],
+            "title": "Platform"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Published At",
+            "description": "When it went live (UTC timestamp)."
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "The live post; null when unknown or since removed."
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The caption, without its hashtags."
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url",
+            "description": "A signed thumbnail that works for 15 minutes; null without a photo."
+          },
+          "alt_text": {
+            "type": "string",
+            "title": "Alt Text"
+          },
+          "pillar": {
+            "type": "string",
+            "title": "Pillar"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "image",
+              "carousel",
+              "video"
+            ],
+            "title": "Format"
+          },
+          "idea": {
+            "type": "string",
+            "title": "Idea",
+            "description": "The calendar idea the post was written from."
+          },
+          "image_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Prompt",
+            "description": "The prompt its AI image was made with; null for a real photo."
+          },
+          "link_clicks": {
+            "type": "integer",
+            "title": "Link Clicks",
+            "description": "Short-link clicks so far, a count."
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd",
+            "description": "What the AI providers charged for the post, in USD."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reach",
+          "engagements",
+          "saves",
+          "engagement_rate",
+          "post_id",
+          "platform",
+          "published_at",
+          "url",
+          "text",
+          "image_url",
+          "alt_text",
+          "pillar",
+          "format",
+          "idea",
+          "image_prompt",
+          "link_clicks",
+          "cost_usd"
+        ],
+        "title": "TopPostOut"
+      },
+      "TopPostsOut": {
+        "properties": {
+          "brand_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Brand Id",
+            "description": "The brand's id."
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "description": "The brand's IANA time zone, in which from and to are."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "title": "From",
+            "description": "The first local date of the window."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "title": "To",
+            "description": "The local date the window ends before (exclusive)."
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "instagram",
+                  "facebook",
+                  "gbp",
+                  "linkedin"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform",
+            "description": "The platform asked for; null for all of them."
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TopPostOut"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Up to 10 posts that went live in the window, the most engagements first; posts without a value yet are left out."
+          }
+        },
+        "type": "object",
+        "required": [
+          "brand_id",
+          "timezone",
+          "from",
+          "to",
+          "platform",
+          "items"
+        ],
+        "title": "TopPostsOut"
       },
       "UnpublishIn": {
         "properties": {
