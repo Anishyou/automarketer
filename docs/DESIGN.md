@@ -1460,7 +1460,9 @@ The post page's facts end with "Cost to make".
 
 Real app (`/settings/workspace`): the prototype's form for the workspace of the shell's current brand, without a
 logo: name, Default time zone ("The time zone of whoever adds the brand" until one is chosen), AI images and
-Banned words (one per line). An editor or viewer sees it disabled with "Only an owner or admin can change
+Banned words (one per line). When there is more than one AI model to choose from, AI for writing and AI for
+images come before Banned words: "Standard: {model} ({provider})" first, then each model; a chosen one that is gone
+reads "{model} ({provider}), not available: Standard is used". An editor or viewer sees it disabled with "Only an owner or admin can change
 these." Failures: "Couldn't load the workspace" with Try again, and the toast "Couldn't save the changes",
 which keeps what was typed.
 

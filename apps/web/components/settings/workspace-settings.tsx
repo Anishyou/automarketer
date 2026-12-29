@@ -21,7 +21,10 @@ export type WorkspaceValues = {
   timezone: string; // an option's value
   aiImages?: AiImages; // left out: not shown
   bannedWords?: string[]; // left out: not shown
+  textModel?: string; // an option's value, as is imageModel
+  imageModel?: string;
 };
+type Option = { value: string; label: string };
 
 const aiOptions: { value: AiImages; label: string }[] = [
   { value: "fallback_only", label: "Only when there is no real photo" },
@@ -36,12 +39,16 @@ const MAX_LENGTH = 60;
 export function WorkspaceSettings({
   workspace,
   timezones,
+  textModels = [],
+  imageModels = [],
   logo,
   canEdit = true,
   onSave,
 }: {
   workspace: WorkspaceValues;
-  timezones: { value: string; label: string }[];
+  timezones: Option[];
+  textModels?: Option[]; // fewer than two: nothing to choose, so not shown; as are imageModels
+  imageModels?: Option[];
   logo?: (name: string) => React.ReactNode;
   canEdit?: boolean;
   onSave: (values: WorkspaceValues) => Promise<boolean>;
@@ -49,6 +56,8 @@ export function WorkspaceSettings({
   const [name, setName] = React.useState(workspace.name);
   const [timezone, setTimezone] = React.useState(workspace.timezone);
   const [aiImages, setAiImages] = React.useState(workspace.aiImages);
+  const [textModel, setTextModel] = React.useState(workspace.textModel);
+  const [imageModel, setImageModel] = React.useState(workspace.imageModel);
   const [words, setWords] = React.useState(workspace.bannedWords?.join("\n") ?? "");
   const [errors, setErrors] = React.useState<{ name?: string; words?: string }>({});
   const [saving, setSaving] = React.useState(false);
@@ -78,6 +87,8 @@ export function WorkspaceSettings({
       timezone,
       aiImages,
       bannedWords: workspace.bannedWords && bannedWords,
+      textModel,
+      imageModel,
     });
     setSaving(false);
   };
@@ -158,6 +169,29 @@ export function WorkspaceSettings({
             </Field>
           )}
 
+          {textModels.length > 1 && (
+            <ModelField
+              id="ws-text-model"
+              label="AI for writing"
+              help="Writes captions, ideas and the brand profile. A stronger model costs more of the monthly budget."
+              options={textModels}
+              value={textModel}
+              onChange={setTextModel}
+              disabled={!canEdit}
+            />
+          )}
+          {imageModels.length > 1 && (
+            <ModelField
+              id="ws-image-model"
+              label="AI for images"
+              help="Makes new images. Your own photos are always improved by OpenAI."
+              options={imageModels}
+              value={imageModel}
+              onChange={setImageModel}
+              disabled={!canEdit}
+            />
+          )}
+
           {workspace.bannedWords && (
             <Field>
               <Label htmlFor="ws-words">Banned words</Label>
@@ -193,5 +227,42 @@ export function WorkspaceSettings({
         </fieldset>
       </form>
     </>
+  );
+}
+
+function ModelField({
+  id,
+  label,
+  help,
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  label: string;
+  help: string;
+  options: Option[];
+  value?: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <Field>
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
+        <SelectTrigger id={id} aria-describedby={`${id}-help`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <FieldDescription id={`${id}-help`}>{help}</FieldDescription>
+    </Field>
   );
 }

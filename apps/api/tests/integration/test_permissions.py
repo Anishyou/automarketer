@@ -206,6 +206,8 @@ class TestFR_A3:
             "monthly_budget_usd": None,
             "timezone": None,
             "banned_words": [],
+            "text_route": None,
+            "image_route": None,
         }
         renamed = await auth_client.patch(
             url, json={"name": "  Night Owl Group  "}, headers=headers
@@ -219,6 +221,8 @@ class TestFR_A3:
             "monthly_budget_usd": None,
             "timezone": None,
             "banned_words": [],
+            "text_route": None,
+            "image_route": None,
         }
         assert await name_of(db_session, workspace.id) == "Night Owl Group"
 
@@ -358,6 +362,8 @@ class TestFR_N2:
             "monthly_budget_usd": None,
             "timezone": None,
             "banned_words": [],
+            "text_route": None,
+            "image_route": None,
         }
         assert (await auth_client.get(url, headers=headers)).json()["ai_images"] == "never"
         assert await name_of(db_session, workspace.id) == "Nori Kitchen"
@@ -370,6 +376,8 @@ class TestFR_N2:
             "monthly_budget_usd": None,
             "timezone": None,
             "banned_words": [],
+            "text_route": None,
+            "image_route": None,
         }
 
     async def test_fr_n2_17_editor_cannot_change_it(
@@ -415,6 +423,8 @@ class TestFR_E1_AutoWrite:
             "monthly_budget_usd": None,
             "timezone": None,
             "banned_words": [],
+            "text_route": None,
+            "image_route": None,
         }
 
     @pytest.mark.parametrize("role", ["owner", "admin"])

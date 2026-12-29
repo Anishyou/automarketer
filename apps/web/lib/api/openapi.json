@@ -325,6 +325,54 @@
         }
       }
     },
+    "/v1/workspaces/{workspace_id}/providers": {
+      "get": {
+        "summary": "Get Providers",
+        "operationId": "get_providers_v1_workspaces__workspace_id__providers_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces/{workspace_id}/export": {
       "get": {
         "summary": "Get Export",
@@ -7402,6 +7450,26 @@
         ],
         "title": "CapOut"
       },
+      "ChoicesOut": {
+        "properties": {
+          "default": {
+            "$ref": "#/components/schemas/RouteOut"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/RouteOut"
+            },
+            "type": "array",
+            "title": "Options"
+          }
+        },
+        "type": "object",
+        "required": [
+          "default",
+          "options"
+        ],
+        "title": "ChoicesOut"
+      },
       "CitesOut": {
         "properties": {
           "kind": {
@@ -9343,6 +9411,22 @@
         ],
         "title": "ProfileVersionOut"
       },
+      "ProvidersOut": {
+        "properties": {
+          "text": {
+            "$ref": "#/components/schemas/ChoicesOut"
+          },
+          "image": {
+            "$ref": "#/components/schemas/ChoicesOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "image"
+        ],
+        "title": "ProvidersOut"
+      },
       "PublishNowIn": {
         "properties": {
           "confirm_unknown": {
@@ -9623,6 +9707,45 @@
           "role"
         ],
         "title": "RoleIn"
+      },
+      "RouteIn": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "RouteIn"
+      },
+      "RouteOut": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "RouteOut"
       },
       "SceneIn": {
         "properties": {
@@ -11658,6 +11781,26 @@
             ],
             "title": "Timezone"
           },
+          "text_route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image_route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "banned_words": {
             "anyOf": [
               {
@@ -11732,6 +11875,26 @@
             },
             "type": "array",
             "title": "Banned Words"
+          },
+          "text_route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image_route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -11742,7 +11905,9 @@
           "auto_write",
           "monthly_budget_usd",
           "timezone",
-          "banned_words"
+          "banned_words",
+          "text_route",
+          "image_route"
         ],
         "title": "WorkspaceOut"
       },

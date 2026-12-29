@@ -17,6 +17,16 @@ const timezones = [
   { value: "Australia/Sydney", label: "Sydney (AET)" },
 ];
 
+const textModels = [
+  { value: "standard", label: "Standard: gpt-6-luna (OpenAI)" },
+  { value: "openai/gpt-6.1-terra", label: "gpt-6.1-terra (OpenAI)" },
+  { value: "anthropic/claude-sonnet-5-6", label: "claude-sonnet-5-6 (Anthropic)" },
+];
+const imageModels = [
+  { value: "standard", label: "Standard: gpt-image-2.6-flare (OpenAI)" },
+  { value: "stability/stable-image-core", label: "stable-image-core (Stability AI)" },
+];
+
 export function PrototypeWorkspace({ workspace }: { workspace: Settings }) {
   const { show: toast } = useToast();
   const [logo, setLogo] = React.useState(workspace.logo);
@@ -28,8 +38,12 @@ export function PrototypeWorkspace({ workspace }: { workspace: Settings }) {
         timezone: workspace.timezone,
         aiImages: "fallback_only",
         bannedWords: ["cheap", "guaranteed"],
+        textModel: "standard",
+        imageModel: "standard",
       }}
       timezones={timezones}
+      textModels={textModels}
+      imageModels={imageModels}
       onSave={async () => {
         toast({ title: "Changes saved", variant: "success" });
         return true;

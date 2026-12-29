@@ -9,7 +9,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api/client";
 import { meQuery, useMembership } from "@/lib/api/me";
-import { workspaceQuery } from "@/lib/api/workspace";
+import {
+  modelOptions,
+  modelValue,
+  providersQuery,
+  toRoute,
+  workspaceQuery,
+} from "@/lib/api/workspace";
 
 const RETRY = "Check your connection and try again.";
 const BROWSER = "browser"; // no zone set: the browser that adds a brand gives it its own
@@ -22,6 +28,7 @@ export function ApiWorkspace() {
   const query = workspaceQuery(member?.workspace_id);
   const workspace = useQuery(query);
   const data = workspace.data;
+  const providers = useQuery(providersQuery(member?.workspace_id));
   const zones = React.useMemo(() => {
     const names = new Set(["UTC", ...(Intl.supportedValuesOf?.("timeZone") ?? [])]);
     if (data?.timezone) names.add(data.timezone);
@@ -30,6 +37,14 @@ export function ApiWorkspace() {
       ...[...names].sort().map((z) => ({ value: z, label: z.replaceAll("_", " ") })),
     ];
   }, [data?.timezone]);
+
+  const models = React.useMemo(
+    () => ({
+      text: modelOptions(providers.data?.text, data?.text_route),
+      image: modelOptions(providers.data?.image, data?.image_route),
+    }),
+    [providers.data, data?.text_route, data?.image_route],
+  );
 
   const save = async (v: WorkspaceValues) => {
     let description = RETRY;
@@ -45,6 +60,13 @@ export function ApiWorkspace() {
           timezone: v.timezone === BROWSER ? null : v.timezone,
           ai_images: v.aiImages,
           banned_words: v.bannedWords,
+          // Only a changed one: a model that is no longer offered would be refused.
+          ...(v.textModel !== modelValue(data!.text_route) && {
+            text_route: toRoute(v.textModel!),
+          }),
+          ...(v.imageModel !== modelValue(data!.image_route) && {
+            image_route: toRoute(v.imageModel!),
+          }),
         },
       });
       if (saved) {
@@ -55,10 +77,14 @@ export function ApiWorkspace() {
       }
       if (response.status === 403) description = "Ask an owner or admin to change them.";
       // A browser can know a newer time zone than the server does.
-      if (response.status === 422)
-        description = JSON.stringify(error).includes('"timezone"')
-          ? "We don't know this time zone yet. Choose another place with the same time."
-          : "Check the name and the words, then try again.";
+      if (response.status === 422) {
+        const why = JSON.stringify(error);
+        description = why.includes('"unsupported_provider"')
+          ? "This AI is no longer available. Reload the page and choose another."
+          : why.includes('"timezone"')
+            ? "We don't know this time zone yet. Choose another place with the same time."
+            : "Check the name and the words, then try again.";
+      }
     } catch {}
     toast({ variant: "error", title: "Couldn't save the changes", description });
     return false;
@@ -74,8 +100,12 @@ export function ApiWorkspace() {
           timezone: data.timezone ?? BROWSER,
           aiImages: data.ai_images,
           bannedWords: data.banned_words,
+          textModel: modelValue(data.text_route),
+          imageModel: modelValue(data.image_route),
         }}
         timezones={zones}
+        textModels={models.text}
+        imageModels={models.image}
         canEdit={member.role === "owner" || member.role === "admin"}
         onSave={save}
       />

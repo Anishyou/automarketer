@@ -158,6 +158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Providers */
+        get: operations["get_providers_v1_workspaces__workspace_id__providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/export": {
         parameters: {
             query?: never;
@@ -2173,6 +2190,12 @@ export interface components {
             /** Limit */
             limit: number;
         };
+        /** ChoicesOut */
+        ChoicesOut: {
+            default: components["schemas"]["RouteOut"];
+            /** Options */
+            options: components["schemas"]["RouteOut"][];
+        };
         /** CitesOut */
         CitesOut: {
             /**
@@ -2932,6 +2955,11 @@ export interface components {
             /** Edited */
             edited: string[];
         };
+        /** ProvidersOut */
+        ProvidersOut: {
+            text: components["schemas"]["ChoicesOut"];
+            image: components["schemas"]["ChoicesOut"];
+        };
         /** PublishNowIn */
         PublishNowIn: {
             /**
@@ -3034,6 +3062,20 @@ export interface components {
              * @enum {string}
              */
             role: "admin" | "editor" | "viewer";
+        };
+        /** RouteIn */
+        RouteIn: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+        };
+        /** RouteOut */
+        RouteOut: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
         };
         /** SceneIn */
         SceneIn: {
@@ -3702,6 +3744,8 @@ export interface components {
             monthly_budget_usd?: number | string | null;
             /** Timezone */
             timezone?: string | null;
+            text_route?: components["schemas"]["RouteIn"] | null;
+            image_route?: components["schemas"]["RouteIn"] | null;
             /** Banned Words */
             banned_words?: string[] | null;
         };
@@ -3727,6 +3771,8 @@ export interface components {
             timezone: string | null;
             /** Banned Words */
             banned_words: string[];
+            text_route: components["schemas"]["RouteOut"] | null;
+            image_route: components["schemas"]["RouteOut"] | null;
         };
         /** WritePostsOut */
         WritePostsOut: {
@@ -3999,6 +4045,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_providers_v1_workspaces__workspace_id__providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProvidersOut"];
                 };
             };
             /** @description Validation Error */

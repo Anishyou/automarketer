@@ -14,12 +14,16 @@ class TextCompletion:
 
 
 class ProviderError(Exception):
-    """A failed provider call. The message is the code only, never a body, prompt or key."""
+    """A failed provider call. The message is the code only, never a body, prompt or key. The
+    tokens are what the provider bills for it all the same."""
 
-    def __init__(self, code: str, *, retryable: bool) -> None:
+    def __init__(
+        self, code: str, *, retryable: bool, input_tokens: int = 0, output_tokens: int = 0
+    ) -> None:
         super().__init__(code)
         self.code = code
         self.retryable = retryable
+        self.input_tokens, self.output_tokens = input_tokens, output_tokens
 
 
 class TextProvider(ABC):

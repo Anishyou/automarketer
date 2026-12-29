@@ -64,6 +64,8 @@ def build_edit_prompt(instruction: str, *, masked: bool) -> str:
 
 
 class ImageProvider(ABC):
+    edits = True  # whether it can change a photo by an instruction (`edit`)
+
     @abstractmethod
     async def generate(
         self, *, model: str, prompt: str, aspect: str, n: int, seed: int | None

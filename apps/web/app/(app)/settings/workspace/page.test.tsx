@@ -25,13 +25,20 @@ const settings = () => ({
   monthly_budget_usd: null,
   timezone: null as string | null,
   banned_words: ["cheap"],
+  text_route: textRoute,
+  image_route: null,
 });
+const luna = { provider: "openai", model: "gpt-6-luna" };
+const sonnet = { provider: "anthropic", model: "claude-sonnet-5-6" };
+const flare = { provider: "openai", model: "gpt-image-2.6-flare" };
 
+let textRoute: { provider: string; model: string } | null;
 let role: string;
 let patchStatus: number;
 let sent: unknown[];
 
 beforeEach(() => {
+  textRoute = null;
   role = "admin";
   patchStatus = 200;
   sent = [];
@@ -44,6 +51,11 @@ beforeEach(() => {
         memberships: [{ workspace_id: "w1", workspace_name: "Sato", role }],
       });
     if (route === "GET /v1/workspaces/w1") return json(200, settings());
+    if (route === "GET /v1/workspaces/w1/providers")
+      return json(200, {
+        text: { default: luna, options: [luna, sonnet] },
+        image: { default: flare, options: [flare] },
+      });
     if (route === "PATCH /v1/workspaces/w1") {
       const body = (await request.json()) as object;
       sent.push(body);
@@ -129,6 +141,31 @@ describe("FR-L4 workspace settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Couldn't save the changes")).toBeVisible();
     expect(name).toHaveValue("Sato Group");
+  });
+
+  test("fr_e7_the_ai_that_writes_can_be_chosen", async () => {
+    mount();
+    const model = await screen.findByRole("combobox", { name: "AI for writing" });
+    expect(model).toHaveTextContent("Standard: gpt-6-luna (OpenAI)");
+    // One image model only: nothing to choose.
+    expect(screen.queryByRole("combobox", { name: "AI for images" })).toBeNull();
+    fireEvent.keyDown(model, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "claude-sonnet-5-6 (Anthropic)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Changes saved")).toBeVisible();
+    expect(sent).toEqual([expect.objectContaining({ text_route: sonnet })]);
+    expect(sent[0]).not.toHaveProperty("image_route");
+  });
+
+  test("fr_e7_a_model_that_is_gone_is_shown_and_not_sent_again", async () => {
+    textRoute = { provider: "anthropic", model: "claude-old" };
+    mount();
+    expect(await screen.findByRole("combobox", { name: "AI for writing" })).toHaveTextContent(
+      "claude-old (Anthropic), not available: Standard is used",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Changes saved")).toBeVisible();
+    expect(sent[0]).not.toHaveProperty("text_route");
   });
 
   test("fr_l4_an_editor_only_reads_them", async () => {

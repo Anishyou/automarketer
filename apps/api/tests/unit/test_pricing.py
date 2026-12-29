@@ -28,6 +28,9 @@ class TestFR_L2:
         assert prices == {
             ("openai", "gpt-6-luna"): (Decimal("0.10"), Decimal("0.50")),
             ("openai", "gpt-6.1-terra"): (Decimal("1.00"), Decimal("5.00")),
+            ("anthropic", "claude-haiku-5-5"): (Decimal("0.10"), Decimal("0.50")),
+            ("anthropic", "claude-sonnet-5-6"): (Decimal("2.00"), Decimal("10.00")),
+            ("anthropic", "claude-opus-5-6"): (Decimal("4.00"), Decimal("20.00")),
             ("fake", "fake"): (Decimal("0"), Decimal("0")),
         }
 
