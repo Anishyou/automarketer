@@ -119,7 +119,8 @@ class TestFR_D5:
         assert await calendar.top_up(env.c.engine) == 0
 
         before = {s["starts_at"] for s in await env.slots()}
-        later = datetime.now(UTC) + timedelta(days=14)
+        # The last slot is at most 28 days ahead, so from 15 days on none is two weeks away.
+        later = datetime.now(UTC) + timedelta(days=15)
         monkeypatch.setattr(calendar, "now", lambda: later)
         assert await calendar.top_up(env.c.engine) == 1
         job = (await gen_jobs(env.c.engine))[-1]
