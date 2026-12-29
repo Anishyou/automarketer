@@ -583,7 +583,8 @@ make build       # docker build api + next build
   write-ahead attempts, guarded writes; an in-doubt attempt is only ever re-sent with its own key; a post that is or
   may be live (`possibly_live`) never returns to `scheduled`, it stays `publishing` under a new job from `requeue`);
   `app/workers/scheduler.py` `tick` (schedule approved, publishes_ahead posts and those of `AHEAD_UNCONNECTED` platforms
-  (LinkedIn) the brand has not connected at the slot or after `UNDO_WINDOW`, whichever is sooner;
+  (LinkedIn) the brand has not connected at the slot or after `UNDO_WINDOW`, whichever is sooner; the latter are
+  marked `posts.export_ahead`, and a run that finds the platform connected by then defers to the slot;
   reconcile stopped runs; claim due posts with SKIP LOCKED; then the digests, the post jobs and
   `review.recover`, `calendar.top_up` and `autopilot.run`: eight steps), run by the worker every 30 s (`Worker(tick=…)`); storage
   errors in `ExportPublisher` are retryable `PublishError`s; the `publish` job in

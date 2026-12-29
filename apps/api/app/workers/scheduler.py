@@ -95,9 +95,13 @@ async def _schedule(engine: AsyncEngine, publishers: Mapping[Platform, Publisher
         }
         count = 0
         for post_id, brand_id, starts_at in rows:
+            unconnected = {
+                p
+                for p in platforms[post_id]
+                if p in AHEAD_UNCONNECTED and (brand_id, p) not in connected
+            }
             ahead = all(
-                publishers[cast(Platform, p)].publishes_ahead
-                or (p in AHEAD_UNCONNECTED and (brand_id, p) not in connected)
+                p in unconnected or publishers[cast(Platform, p)].publishes_ahead
                 for p in platforms[post_id]
             )
             result = await s.execute(
@@ -108,6 +112,7 @@ async def _schedule(engine: AsyncEngine, publishers: Mapping[Platform, Publisher
                     publish_at=func.least(starts_at, func.now() + UNDO_WINDOW)
                     if ahead
                     else starts_at,
+                    export_ahead=ahead and bool(unconnected),
                     publish_round=Post.publish_round + 1,
                     publish_recoveries=0,
                     publish_job_id=None,

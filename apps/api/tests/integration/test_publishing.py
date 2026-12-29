@@ -375,6 +375,41 @@ class TestFR_H3:
         assert (due < s.starts_at - timedelta(days=1)) is ahead
         assert ahead or due == s.starts_at
 
+    @pytest.mark.parametrize("now_pressed", [False, True])
+    async def test_fr_h8_linkedin_connected_after_scheduling_waits_for_the_slot(
+        self, now_pressed: bool, rig: Rig
+    ) -> None:
+        publishers = mod("app.providers.publishers")
+        rig.route(**publishers.build_publishers(Settings(_env_file=None), rig.storage))
+        s = await rig.seed(platforms=("linkedin",))
+        assert await rig.tick() == counts(scheduled=1)
+        await link_brand(rig.engine, rig.c.workspace_id, s.brand_id, ("linkedin",))
+        await make_due(rig.engine, s.post_id)
+        if now_pressed:  # someone asks for it before its slot
+            async with AsyncSession(rig.engine) as db:
+                await mod("app.services.publish_now").publish_now(
+                    db, rig.c.workspace_id, s.post_id, confirm_unknown=False
+                )
+        assert await rig.tick() == counts(claimed=1)
+        await rig.run_once()
+        post = await post_row(rig.engine, s.post_id)
+        attempts = await attempts_of(rig.engine, s.post_id)
+        if now_pressed:
+            assert (post["status"], attempts[0]["via_aggregator"]) == ("published", True)
+        else:
+            assert (post["status"], post["publish_at"]) == ("scheduled", s.starts_at)
+            assert attempts == []
+            await sql(
+                rig.engine,
+                "UPDATE calendar_slots SET starts_at = now() - interval '1 second'"
+                " WHERE id = (SELECT slot_id FROM posts WHERE id = :p)",
+                p=s.post_id,
+            )
+            await make_due(rig.engine, s.post_id)
+            assert await rig.tick() == counts(claimed=1)
+            await rig.run_once()
+            assert (await post_row(rig.engine, s.post_id))["status"] == "published"
+
     async def test_fr_h3_6_claim_takes_at_most_100_posts(
         self, committed: Committed, rig: Rig
     ) -> None:

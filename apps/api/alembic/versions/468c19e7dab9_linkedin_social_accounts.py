@@ -20,6 +20,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
+    op.add_column('posts', sa.Column('export_ahead', sa.Boolean(), server_default=sa.text('false'), nullable=False))
     op.drop_constraint(op.f('ck_social_accounts_platform_valid'), 'social_accounts', type_='check')
     op.create_check_constraint(op.f('ck_social_accounts_platform_valid'), 'social_accounts', "platform IN ('instagram', 'facebook', 'gbp', 'linkedin')")
 
