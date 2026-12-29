@@ -149,3 +149,16 @@ class TestFR_G7_Logs:
         finished = [line["path"] for line in lines if line.get("event") == "request_finished"]
         assert errors == want
         assert finished == want
+
+
+class TestFR_G5_Logs:
+    async def test_fr_g5_request_logs_redact_the_client_link_token(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = f"/v1/client-reviews/{LINK_TOKEN}/posts/{TOKEN}/comments"
+        async with client_for(make_app()) as c:
+            await c.post(path, json={})
+        out = capsys.readouterr()
+        assert LINK_TOKEN not in out.out + out.err
+        (done,) = [x for x in log_lines(out.out) if x.get("event") == "request_finished"]
+        assert done["path"] == f"/v1/client-reviews/{{token}}/posts/{TOKEN}/comments"

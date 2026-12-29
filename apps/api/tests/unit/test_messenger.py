@@ -94,7 +94,14 @@ async def test_fr_g7_a_lost_connection_is_a_messenger_error() -> None:
 
 
 @pytest.mark.parametrize(
-    "raw", ["+33 6 12 34 56 78", "0033612345678", "+33(6)12-34-56-78", "+33.6.12.34.56.78"]
+    "raw",
+    [
+        "+33 6 12 34 56 78",
+        "0033612345678",
+        "+33(6)12-34-56-78",
+        "+33.6.12.34.56.78",
+        "+33 (0)6 12 34 56 78",
+    ],
 )
 def test_fr_n1_a_number_is_stored_one_way(raw: str) -> None:
     assert normalize_phone(raw) == "+33612345678"

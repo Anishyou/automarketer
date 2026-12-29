@@ -89,6 +89,11 @@ const plan: Screen[] = [
     description: "What opens after tapping Approve in the email.",
     href: "/prototype/a/nori-fri-approve",
   },
+  {
+    title: "Client review link",
+    description: "What a client sees: approve or comment, without an account.",
+    href: "/prototype/c/nori-client",
+  },
 ];
 const results: Screen[] = [
   {

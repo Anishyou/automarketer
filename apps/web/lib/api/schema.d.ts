@@ -1353,6 +1353,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/brands/{brand_id}/client-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Client Links */
+        get: operations["list_client_links_v1_brands__brand_id__client_links_get"];
+        put?: never;
+        /** Create Client Link */
+        post: operations["create_client_link_v1_brands__brand_id__client_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/client-links/{client_link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Client Link */
+        delete: operations["remove_client_link_v1_client_links__client_link_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/client-reviews/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Client Review */
+        get: operations["read_client_review_v1_client_reviews__token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/client-reviews/{token}/posts/{post_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve As Client */
+        post: operations["approve_as_client_v1_client_reviews__token__posts__post_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/client-reviews/{token}/posts/{post_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Comment As Client */
+        post: operations["comment_as_client_v1_client_reviews__token__posts__post_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/l/{code}": {
         parameters: {
             query?: never;
@@ -1949,7 +2035,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "login" | "api_key.created" | "api_key.revoked" | "member.invited" | "invite.role_changed" | "invite.cancelled" | "invite.declined" | "member.joined" | "member.role_changed" | "member.removed" | "social_account.connected" | "social_account.disconnected" | "post.publish_requested" | "post.published" | "post.unpublished" | "autopilot.turned_on" | "autopilot.turned_off" | "whatsapp.connected" | "whatsapp.disconnected" | "webhook.created" | "webhook.removed" | "workspace.export_requested" | "workspace.deletion_planned" | "workspace.deletion_cancelled";
+            action: "login" | "api_key.created" | "api_key.revoked" | "member.invited" | "invite.role_changed" | "invite.cancelled" | "invite.declined" | "member.joined" | "member.role_changed" | "member.removed" | "social_account.connected" | "social_account.disconnected" | "post.publish_requested" | "post.published" | "post.unpublished" | "autopilot.turned_on" | "autopilot.turned_off" | "client_link.created" | "client_link.removed" | "whatsapp.connected" | "whatsapp.disconnected" | "webhook.created" | "webhook.removed" | "workspace.export_requested" | "workspace.deletion_planned" | "workspace.deletion_cancelled";
             /** Actor */
             actor: string | null;
             /** Api Key */
@@ -2245,12 +2331,129 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** ClientApproveIn */
+        ClientApproveIn: {
+            /** Base Version */
+            base_version: number;
+        };
+        /** ClientLinkIn */
+        ClientLinkIn: {
+            /** Name */
+            name: string;
+            /**
+             * Days
+             * @default 30
+             */
+            days: number;
+        };
+        /** ClientLinkOut */
+        ClientLinkOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Last Opened At */
+            last_opened_at: string | null;
+        };
+        /** ClientLinksOut */
+        ClientLinksOut: {
+            /** Items */
+            items: components["schemas"]["ClientLinkOut"][];
+        };
+        /** ClientPostOut */
+        ClientPostOut: {
+            /** Caption */
+            caption: string;
+            /** Hashtags */
+            hashtags: string[];
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Platforms */
+            platforms: ("instagram" | "facebook" | "gbp" | "linkedin")[];
+            /** Photo Url */
+            photo_url: string | null;
+            /** Photo Alt */
+            photo_alt: string | null;
+            /** More Photos */
+            more_photos: components["schemas"]["ApprovalPhotoOut"][];
+            /** Video Note */
+            video_note: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Version */
+            version: number;
+            /** Approved */
+            approved: boolean;
+            /** Can Approve */
+            can_approve: boolean;
+            /** Comments */
+            comments: components["schemas"]["CommentOut"][];
+        };
+        /** ClientReviewOut */
+        ClientReviewOut: {
+            /** Name */
+            name: string;
+            /** Brand */
+            brand: string;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Posts */
+            posts: components["schemas"]["ClientPostOut"][];
+        };
         /** CodeIn */
         CodeIn: {
             /** Code */
             code: string;
         };
         Colours: components["schemas"]["Hex"][];
+        /** CommentIn */
+        CommentIn: {
+            /** Base Version */
+            base_version: number;
+            /** Body */
+            body: string;
+        };
+        /**
+         * CommentOut
+         * @description What a client wrote about the post on their review link (FR-G5).
+         */
+        CommentOut: {
+            /** Author */
+            author: string;
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** ConnectIn */
         ConnectIn: {
             /**
@@ -2887,6 +3090,8 @@ export interface components {
             created_at: string;
             /** Variants */
             variants: components["schemas"]["VariantOut"][];
+            /** Comments */
+            comments: components["schemas"]["CommentOut"][];
         };
         /** PostPage */
         PostPage: {
@@ -6978,6 +7183,204 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_client_links_v1_brands__brand_id__client_links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientLinksOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_client_link_v1_brands__brand_id__client_links_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brand_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientLinkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_client_link_v1_client_links__client_link_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                client_link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_client_review_v1_client_reviews__token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientReviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_as_client_v1_client_reviews__token__posts__post_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientApproveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientPostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    comment_as_client_v1_client_reviews__token__posts__post_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentOut"];
                 };
             };
             /** @description Validation Error */

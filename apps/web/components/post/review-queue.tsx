@@ -920,6 +920,19 @@ export function ReviewQueue(props: ReviewQueueProps) {
             )}
           </dl>
 
+          {p.comments.length > 0 && (
+            <section aria-label="Client comments" className="flex flex-col gap-2">
+              {p.comments.map((c, i) => (
+                <div key={i} className="rounded-xl bg-warning-subtle p-3">
+                  <p className="text-caption font-semibold">
+                    {`${c.author}, ${formatInTimeZone(c.at, p.brand.timezone, "EEE d MMM, HH:mm")}`}
+                  </p>
+                  <p className="text-body break-words whitespace-pre-line">{c.body}</p>
+                </div>
+              ))}
+            </section>
+          )}
+
           {open && banners.length > 0 && (
             <div className="flex flex-col gap-2">
               {banners.map((b) => (

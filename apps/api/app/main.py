@@ -18,6 +18,7 @@ from app.api import (
     brand_profile,
     brands,
     calendar,
+    client_links,
     health,
     jobs,
     links,
@@ -139,6 +140,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(photo_requests.brand_router)
     app.include_router(photo_requests.router)
     app.include_router(approval_links.router)
+    app.include_router(client_links.brand_router)
+    app.include_router(client_links.router)
+    app.include_router(client_links.public_router)
     app.include_router(links.router)
     app.include_router(links.post_router)
     app.include_router(links.brand_router)

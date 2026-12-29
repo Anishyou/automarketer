@@ -26,6 +26,7 @@ from app.domain.assets import Asset
 from app.domain.audit import AuditEvent
 from app.domain.brands import Brand, BrandProfileVersion, CrawlPage
 from app.domain.calendar import CalendarSlot
+from app.domain.client_links import ClientLink, PostComment
 from app.domain.jobs import Job
 from app.domain.links import LinkClick, ShortLink
 from app.domain.photo_requests import PhotoRequest
@@ -327,6 +328,27 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
             learned_at=datetime.now(UTC),
         )
     )
+    client_link = (
+        await add(
+            ClientLink(
+                workspace_id=ws,
+                brand_id=brand,
+                created_by=user,
+                name=f"{name} client",
+                expires_at=datetime.now(UTC) + timedelta(days=30),
+            )
+        )
+    ).id
+    await add(
+        PostComment(
+            workspace_id=ws,
+            post_id=post,
+            client_link_id=client_link,
+            author=f"{name} client",
+            body=f"{name} comment",
+            post_version=1,
+        )
+    )
     return Tenant(
         name,
         token,
@@ -343,6 +365,7 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
             "audit_event_id": event,
             "webhook_id": webhook,
             "voice_post_id": voice_post,
+            "client_link_id": client_link,
         },
     )
 

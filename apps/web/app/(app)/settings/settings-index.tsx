@@ -1,6 +1,15 @@
 "use client";
 
-import { Bell, Building2, Gauge, KeyRound, Share2, Trash2, Users } from "lucide-react";
+import {
+  Bell,
+  Building2,
+  Gauge,
+  KeyRound,
+  MessageSquareText,
+  Share2,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { SectionList } from "@/components/settings/section";
 import { useShellBrand } from "@/components/shell/app-shell";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -42,6 +51,12 @@ export function SettingsIndex() {
               label: "Members",
               description: "Who can see this workspace, and what they can do",
               Icon: Users,
+            },
+            {
+              href: "/settings/client-links",
+              label: "Client links",
+              description: "Let a client approve and comment without an account",
+              Icon: MessageSquareText,
             },
             {
               href: "/settings/api-keys",

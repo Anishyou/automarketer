@@ -91,6 +91,28 @@ async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[dict[s
         await db.flush()
         ids["webhook_id"] = hook.id
         return ids, "webhooks"
+    if "{client_link_id}" in path:
+        ids["brand_id"] = uuid.uuid4()
+        await db.execute(
+            insert(Base.metadata.tables["brands"]).values(
+                id=ids["brand_id"], workspace_id=workspace.id
+            )
+        )
+        maker = accounts().User(email=f"{uuid.uuid4().hex}@example.com")
+        db.add(maker)
+        await db.flush()
+        ids["client_link_id"] = uuid.uuid4()
+        await db.execute(
+            insert(Base.metadata.tables["client_links"]).values(
+                id=ids["client_link_id"],
+                workspace_id=workspace.id,
+                brand_id=ids["brand_id"],
+                created_by=maker.id,
+                name="n",
+                expires_at=datetime.now(UTC),
+            )
+        )
+        return ids, "client_links"
     if "{membership_id}" in path or "{invite_id}" in path:
         mod = accounts()
         row: Any

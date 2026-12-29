@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.permissions import Permission, allows
 from app.domain.accounts import ApiKey, Invite, Membership, Role, User
-from app.services import audit
+from app.services import audit, client_links, whatsapp
 
 log = structlog.get_logger()
 
@@ -74,13 +74,16 @@ async def update(
             previous=member.role.value,
         )
         member.role = role
+        if not allows(role, Permission.edit):
+            await whatsapp.forget(db, member, actor_id)
+            await client_links.end_all(db, member, actor_id)
     await db.commit()
     return member, email
 
 
 async def remove(db: AsyncSession, membership_id: uuid.UUID, actor_id: uuid.UUID) -> None:
     """They lose access at once, and so do their API keys here, also if they join again. The invites
-    they sent stop working, so none of them is a way back in."""
+    they sent and the client links they made stop working, so none of them is a way back in."""
     member, email = await _lock(db, membership_id)
     await db.execute(
         sql_update(ApiKey)
@@ -97,6 +100,7 @@ async def remove(db: AsyncSession, membership_id: uuid.UUID, actor_id: uuid.UUID
         .returning(Invite)
     ):
         audit.record(db, member.workspace_id, "invite.cancelled", actor_id, member=invite.email)
+    await client_links.end_all(db, member, actor_id)
     audit.record(db, member.workspace_id, "member.removed", actor_id, member=email)
     await db.delete(member)
     await db.commit()

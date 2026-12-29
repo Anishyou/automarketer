@@ -50,6 +50,7 @@ const POST = {
   idea: "Tonkotsu",
   why_now: "First cold week",
   created_at: "2026-10-14T10:00:00Z",
+  comments: [{ author: "Ana", body: "Nice.", created_at: "2026-10-15T10:00:00Z" }],
   variants: [
     {
       id: "v1",

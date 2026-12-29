@@ -46,6 +46,7 @@ const post: ReviewPost = {
   startsAt: "2026-10-23T17:00:00Z",
   pillar: "Behind the counter",
   whyNow: "Friday night.",
+  comments: [],
   variants: [variant],
 };
 const now = Date.parse("2026-10-20T12:00:00Z");

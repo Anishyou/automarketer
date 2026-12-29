@@ -3,7 +3,17 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, Building2, ChevronLeft, Gauge, KeyRound, Share2, Trash2, Users } from "lucide-react";
+import {
+  Bell,
+  Building2,
+  ChevronLeft,
+  Gauge,
+  KeyRound,
+  MessageSquareText,
+  Share2,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { SectionList } from "@/components/settings/section";
 
 export { Rows, SettingsHeader } from "@/components/settings/section";
@@ -23,6 +33,12 @@ const sections = [
     label: "Social accounts",
     description: "The accounts we post to",
     Icon: Share2,
+  },
+  {
+    key: "client-links",
+    label: "Client links",
+    description: "Let a client approve and comment",
+    Icon: MessageSquareText,
   },
   { key: "api-keys", label: "API keys", description: "Keys for your own tools", Icon: KeyRound },
   { key: "usage", label: "Usage", description: "What you've used this month", Icon: Gauge },

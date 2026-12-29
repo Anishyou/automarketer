@@ -7,6 +7,7 @@ from app.domain import (  # noqa: F401
     audit,
     brands,
     calendar,
+    client_links,
     jobs,
     links,
     photo_requests,

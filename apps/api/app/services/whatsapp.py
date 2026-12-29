@@ -110,12 +110,17 @@ async def confirm(
 
 
 async def disconnect(db: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID) -> None:
-    member = await _member(db, workspace_id, user_id, lock=True)
+    await forget(db, await _member(db, workspace_id, user_id, lock=True), user_id)
+    await db.commit()
+
+
+async def forget(db: AsyncSession, member: Membership, actor_id: uuid.UUID) -> None:
+    """Removes the locked member's number; also when they may no longer approve, because then they
+    can't disconnect it themselves. The caller commits."""
     if member.whatsapp is not None:
         await _forget_links(db, member)
-        audit.record(db, workspace_id, "whatsapp.disconnected", user_id)
+        audit.record(db, member.workspace_id, "whatsapp.disconnected", actor_id)
     member.whatsapp = member.whatsapp_check = None
-    await db.commit()
 
 
 async def _forget_links(db: AsyncSession, member: Membership) -> None:
