@@ -1,5 +1,6 @@
 import { fromZonedTime } from "date-fns-tz";
 import type {
+  Alternative,
   PostEditValues,
   ReviewBrand,
   ReviewPost,
@@ -42,6 +43,18 @@ export function toReviewPost(post: PostOut, brand: ReviewBrand): ReviewPost {
       visualReason: v.visual_reason,
       flags: v.review_flags.map((f) => ({ ...f, match: f.match ?? null })),
     })),
+  };
+}
+
+export function toAlternative(a: components["schemas"]["AlternativeOut"]): Alternative {
+  return {
+    id: a.id,
+    text: a.text ?? "",
+    hashtags: a.hashtags ?? [],
+    firstComment: a.first_comment,
+    assetId: a.asset_id,
+    altText: a.alt_text ?? "",
+    ai: a.ai_generated,
   };
 }
 

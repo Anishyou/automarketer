@@ -7,7 +7,7 @@ import { ImageOff, Sparkles } from "lucide-react";
 import { sourceLabels } from "@/components/assets/types";
 import { BrandMark } from "@/components/brand/brand-mark";
 import { useReturnFocus } from "@/components/brand/return-focus";
-import { platform } from "@/components/brand/types";
+import { platform, type Platform } from "@/components/brand/types";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,16 +40,17 @@ import {
 import { PhotoPicker, type PhotoPage } from "./photo-picker";
 import { PlatformPreview } from "./platform-preview";
 import { RejectDialog, type RejectFailure } from "./reject-dialog";
+import { RewriteDialog } from "./rewrite-dialog";
 import {
   reviewStatusLabel,
   reviewStatusVariant,
+  type Alternative,
   type Answer,
   type Changed,
   type PostEditValues,
   type RejectReason,
   type ReviewBrand,
   type ReviewPost,
-  type ReviewStatus,
   type ReviewVariant,
 } from "./types";
 
@@ -99,6 +100,14 @@ export type ReviewQueueProps = {
     reasons: RejectReason[],
     note: string | null,
   ) => Promise<Answer<ReviewPost>>;
+  // Writes the post again with the reviewer's notes, on the same photos (FR-E8).
+  rewrite: (post: ReviewPost, feedback: string) => Promise<Answer<ReviewPost>>;
+  // Three other captions or photos for one platform (FR-E6); the post stays as it is.
+  alternatives: (
+    post: ReviewPost,
+    platform: Platform,
+    kind: "caption" | "image",
+  ) => Promise<Answer<Alternative[]>>;
   undo: (post: ReviewPost) => Promise<Answer<Changed>>;
   save: (
     post: ReviewPost,
@@ -143,6 +152,9 @@ export function ReviewQueue(props: ReviewQueueProps) {
   const picked = React.useRef<typeof picker>(null);
   const [discard, setDiscard] = React.useState(false);
   const [rejecting, setRejecting] = React.useState<string | null>(null); // the post id
+  const [asking, setAsking] = React.useState<string | null>(null); // the post to change
+  const [rewriting, setRewriting] = React.useState<Record<string, boolean>>({}); // asked this visit
+  const [offered, setOffered] = React.useState<string[]>([]); // photos offered as others
   const [busy, setBusy] = React.useState<Record<string, true>>({});
   const [decidedAt, setDecidedAt] = React.useState<Record<string, number>>({});
   const [lastBrand, setLastBrand] = React.useState<string | null>(null);
@@ -237,6 +249,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
     ),
     edit?.assetId ?? null,
     ...(edit?.slideIds ?? []),
+    ...offered,
   ].filter((a): a is string => a !== null);
   const wanted = [...new Set(assetIds)].join(",");
   React.useEffect(() => {
@@ -473,7 +486,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
 
   // Approved or rejected: the toast with Undo (even after the filter changed), then on to the next
   // waiting post if this one is still the one on screen.
-  const decided = (p: ReviewPost, after: ReviewPost) => {
+  const decided = (p: ReviewPost, after: ReviewPost, asked = false) => {
     const wasCurrent = shown.current.currentId === p.id;
     setDecidedAt((d) => ({ ...d, [p.id]: now() }));
     setLastBrand(p.brand.id);
@@ -481,8 +494,10 @@ export function ReviewQueue(props: ReviewQueueProps) {
     toast(
       after.status === "rejected"
         ? {
-            title: "Rejected",
-            description: "We'll write a new version for this slot.",
+            title: asked ? "Writing it again" : "Rejected",
+            description: asked
+              ? "The new version comes back here for you to check."
+              : "We'll write a new version for this slot.",
             action: undo,
           }
         : { variant: "success", title: "Approved", description: goesOut(after), action: undo },
@@ -534,33 +549,48 @@ export function ReviewQueue(props: ReviewQueueProps) {
 
   // While its approve is on the way a post can't be rejected or edited.
   const approving = (p: ReviewPost) => busyKeys.current.has(`approve:${p.id}`);
+  const openAsk = (p: ReviewPost) => {
+    if (approving(p)) return;
+    rejectFocus.remember();
+    setAsking(p.id);
+  };
   const openReject = (p: ReviewPost) => {
     if (approving(p)) return;
     rejectFocus.remember();
     setRejecting(p.id);
   };
-  const sendReject = async (
+  // Reject, or ask for changes: either way the post is written again.
+  const sendBack = async (
     p: ReviewPost,
-    reasons: RejectReason[],
-    note: string | null,
+    run: () => Promise<Answer<ReviewPost>>,
+    title: string, // of a failure
+    asked: boolean,
   ): Promise<RejectFailure | null> => {
-    const r = await once(`reject:${p.id}`, () => props.reject(p, reasons, note));
+    const close = () => (asked ? setAsking(null) : setRejecting(null));
+    const r = await once(`reject:${p.id}`, run);
     if (!r) return null;
     if (r.ok) {
       advanced.current = true;
-      setRejecting(null);
-      decided(p, r.value);
+      close();
+      setRewriting((had) => ({ ...had, [p.id]: asked }));
+      decided(p, r.value, asked);
       return null;
     }
     if (r.status === 409 || r.status === 404) {
-      setRejecting(null);
-      failed(p, r, "Couldn't reject the post");
+      close();
+      failed(p, r, title);
       return null;
     }
-    if (r.status === 422)
-      return { title: "Couldn't reject the post", description: "Check the values and try again." };
+    if (r.status === 422) return { title, description: "Check the values and try again." };
     if (r.status === 403) return { title: "You can't change posts in this workspace" };
-    return { title: "Couldn't reject the post", description: CONNECTION };
+    return { title, description: CONNECTION };
+  };
+
+  const afterSending = (e: Event) => {
+    if (!advanced.current) return rejectFocus.onCloseAutoFocus(e);
+    advanced.current = false;
+    e.preventDefault();
+    (doneHeading.current ?? heading.current)?.focus();
   };
 
   const variantOf = (p: ReviewPost) => p.variants.find((v) => v.platform === tab) ?? p.variants[0];
@@ -568,6 +598,14 @@ export function ReviewQueue(props: ReviewQueueProps) {
     picked.current = which;
     setPicker(which);
   };
+  const showPhoto = (e: EditState, photo: { id: string; ai: boolean; altText: string }) =>
+    patchEdit({
+      assetId: photo.id,
+      slideIds: e.slideIds.filter((id) => id !== photo.id),
+      ai: photo.ai,
+      altText: photo.altText,
+      errors: { ...e.errors, photo: undefined },
+    });
   const startEdit = (p: ReviewPost, withPicker = false) => {
     if (p.status !== "needs_review" || approving(p)) return;
     // "Change photo" in a Banner while the form is open keeps what was typed.
@@ -747,8 +785,10 @@ export function ReviewQueue(props: ReviewQueueProps) {
     );
   };
 
-  const statusBadge = (s: ReviewStatus) => (
-    <Badge variant={reviewStatusVariant[s]}>{reviewStatusLabel[s]}</Badge>
+  const statusBadge = ({ id, status: s }: ReviewPost) => (
+    <Badge variant={reviewStatusVariant[s]}>
+      {s === "rejected" && rewriting[id] ? "Rewriting" : reviewStatusLabel[s]}
+    </Badge>
   );
 
   const renderCard = (p: ReviewPost) => {
@@ -809,6 +849,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
 
           {editing && (
             <EditForm
+              key={`${p.id}:${editing.opened.platform}`}
               edit={editing}
               onChange={patchEdit}
               onSave={() => void saveEdit(p)}
@@ -821,6 +862,14 @@ export function ReviewQueue(props: ReviewQueueProps) {
               }}
               onChangePhoto={() => openPicker("cover")}
               onAddPhoto={() => openPicker("slide")}
+              onUsePhoto={(photo) => showPhoto(editing, photo)}
+              alternatives={async (kind) => {
+                const r = await props.alternatives(p, editing.opened.platform, kind);
+                if (r.ok && kind === "image")
+                  setOffered((had) => [...had, ...r.value.flatMap((a) => a.assetId ?? [])]);
+                return r;
+              }}
+              photos={photos}
               saving={Boolean(busy[`save:${p.id}`])}
               photo={
                 editedVideo ? posterOf(edited!) : editing.assetId ? photos[editing.assetId] : null
@@ -894,6 +943,15 @@ export function ReviewQueue(props: ReviewQueueProps) {
             </div>
           )}
 
+          {open && !editing && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <p className="text-caption text-muted-foreground">Not quite right?</p>
+              <Button variant="secondary" size="sm" onClick={() => openAsk(p)}>
+                Ask for changes
+              </Button>
+            </div>
+          )}
+
           {!editing && (
             <div className="fixed inset-x-0 bottom-(--tab-bar) z-30 flex items-center gap-2 border-t bg-background/95 p-3 backdrop-blur lg:static lg:mt-auto lg:flex-wrap lg:border-0 lg:bg-transparent lg:p-0 [&>span]:flex-1 lg:[&>span]:flex-none">
               {open ? (
@@ -941,7 +999,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
                 </>
               ) : (
                 <>
-                  {statusBadge(p.status)}
+                  {statusBadge(p)}
                   {undoable && (
                     <Button
                       variant="secondary"
@@ -1128,7 +1186,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
                             </span>
                             {(decidedOne || v?.aiGenerated) && (
                               <span className="mt-1 flex flex-wrap gap-1">
-                                {decidedOne && statusBadge(p.status)}
+                                {decidedOne && statusBadge(p)}
                                 {v?.aiGenerated && (
                                   <Badge className="border bg-popover text-popover-foreground">
                                     <Sparkles aria-hidden />
@@ -1160,21 +1218,35 @@ export function ReviewQueue(props: ReviewQueueProps) {
 
         {current && (
           <>
+            <RewriteDialog
+              open={asking !== null}
+              onOpenChange={(o) => !o && setAsking(null)}
+              onAsk={(feedback) => {
+                const p = posts.find((x) => x.id === asking);
+                return p
+                  ? sendBack(p, () => props.rewrite(p, feedback), "Couldn't send your notes", true)
+                  : Promise.resolve(null);
+              }}
+              sending={Boolean(asking && busy[`reject:${asking}`])}
+              onCloseAutoFocus={afterSending}
+            />
             <RejectDialog
               open={rejecting !== null}
               onOpenChange={(o) => !o && setRejecting(null)}
               // The post it was opened for, even if the screen moved on meanwhile.
               onReject={(reasons, note) => {
                 const p = posts.find((x) => x.id === rejecting);
-                return p ? sendReject(p, reasons, note) : Promise.resolve(null);
+                return p
+                  ? sendBack(
+                      p,
+                      () => props.reject(p, reasons, note),
+                      "Couldn't reject the post",
+                      false,
+                    )
+                  : Promise.resolve(null);
               }}
               sending={Boolean(rejecting && busy[`reject:${rejecting}`])}
-              onCloseAutoFocus={(e) => {
-                if (!advanced.current) return rejectFocus.onCloseAutoFocus(e);
-                advanced.current = false;
-                e.preventDefault();
-                (doneHeading.current ?? heading.current)?.focus();
-              }}
+              onCloseAutoFocus={afterSending}
             />
             {edit && (
               <PhotoPicker
@@ -1187,14 +1259,7 @@ export function ReviewQueue(props: ReviewQueueProps) {
                 onChoose={(a) => {
                   const ai = a.source === "generated";
                   const errors = { ...edit.errors, photo: undefined };
-                  if (picker === "cover")
-                    patchEdit({
-                      assetId: a.id,
-                      slideIds: edit.slideIds.filter((id) => id !== a.id),
-                      ai,
-                      altText: a.alt,
-                      errors,
-                    });
+                  if (picker === "cover") showPhoto(edit, { id: a.id, ai, altText: a.alt });
                   else if (a.id === edit.assetId || edit.slideIds.includes(a.id))
                     patchEdit({
                       errors: { ...errors, photo: "Each photo can be in the post once." },

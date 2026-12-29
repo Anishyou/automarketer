@@ -458,6 +458,47 @@ describe("FR-G1 real review queue", () => {
   });
 });
 
+describe("FR-E8 ask for changes", () => {
+  const REWRITE = "POST /v1/posts/p1/regenerate";
+  const open = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Ask for changes" }));
+    return screen.findByRole("dialog", { name: "Ask for changes" }, SLOW);
+  };
+  const notes = (dialog: HTMLElement) =>
+    within(dialog).getByRole("textbox", { name: "What should change?" });
+
+  test("fr_e8_the_notes_are_sent_and_the_next_post_shows", async () => {
+    withQueue([P1, P2]);
+    routes[REWRITE] = () =>
+      json(200, { ...P1, status: "rejected", version: 2, pending_job_id: "j7" });
+    await mount();
+    await ready();
+    const dialog = await open();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Write it again" }));
+    expect(await within(dialog).findByText("Tell us what to change.")).toBeVisible();
+    expect(count(REWRITE)).toBe(0);
+    fireEvent.change(notes(dialog), { target: { value: "Shorter." } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Write it again" }));
+    expect(await screen.findByText("Writing it again", {}, SLOW)).toBeVisible();
+    expect(bodies(REWRITE)).toEqual([{ base_version: 1, feedback: "Shorter." }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(toastUndo()).toBeVisible();
+    expect(await screen.findByText("Rewriting", {}, SLOW)).toBeVisible();
+  });
+
+  test("fr_e8_a_failure_keeps_the_notes", async () => {
+    withQueue([P1]);
+    routes[REWRITE] = offline;
+    await mount();
+    await ready();
+    const dialog = await open();
+    fireEvent.change(notes(dialog), { target: { value: "Shorter." } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Write it again" }));
+    expect(await within(dialog).findByText("Couldn't send your notes", {}, SLOW)).toBeVisible();
+    expect(notes(dialog)).toHaveValue("Shorter.");
+  });
+});
+
 describe("FR-G3 reject with reasons", () => {
   test("ac11_r_opens_the_dialog_with_the_named_chip_group_and_the_first_chip_focused", async () => {
     withQueue([P1, P2]);

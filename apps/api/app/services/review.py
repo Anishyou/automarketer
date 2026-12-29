@@ -31,7 +31,15 @@ from app.domain.strategy import Platform
 from app.providers.publishers.base import Publisher
 from app.providers.registry import ProviderRegistry, serving
 from app.providers.storage.base import Storage
-from app.services import assets, brand_profile, links, post_generation, video_render, webhooks
+from app.services import (
+    alternatives,
+    assets,
+    brand_profile,
+    links,
+    post_generation,
+    video_render,
+    webhooks,
+)
 from app.services.compliance import gate
 from app.services.compliance.gate import ReviewFlag
 from app.services.post_generation import HASHTAG, PLATFORM_RULES
@@ -50,7 +58,13 @@ ATTEMPTS = {
     "post_regeneration": 1,
     "video_render": post_generation.RENDER_ATTEMPTS,
 }
-UNDOABLE = {"approved": "approve", "scheduled": "approve", "rejected": "reject", "skipped": "skip"}
+SENT_BACK = ("reject", "regenerate")  # both leave the post `rejected` until it is rewritten
+UNDOABLE = {
+    "approved": ("approve",),
+    "scheduled": ("approve",),
+    "rejected": SENT_BACK,
+    "skipped": ("skip",),
+}
 EDIT_FIELDS = ("text", "hashtags", "first_comment", "alt_text", "asset_id", "slides")
 RECHECK = ReviewFlag(level="block", code=gate.RECHECK_PENDING, message=gate.RECHECK_MESSAGE)
 SKIPPED = {"outcome": "skipped"}
@@ -217,6 +231,26 @@ async def reject(
     return post
 
 
+async def rewrite(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    post_id: uuid.UUID,
+    version: int,
+    feedback: str,
+) -> Post:
+    """FR-E8: the post written again as `feedback` asks, with the same photos. Like a reject, it
+    can be undone until the new version arrives."""
+    post = await _lock(db, workspace_id, post_id)
+    _check_open(post, version)
+    post.status = "rejected"
+    _event(db, post, "regenerate", user_id, note=feedback)
+    await _enqueue(db, post, "post_regeneration")
+    await db.commit()
+    log.info("post_rewrite_asked", post_id=str(post_id), version=post.version)
+    return post
+
+
 async def edit(
     db: AsyncSession,
     workspace_id: uuid.UUID,
@@ -260,6 +294,7 @@ async def edit(
         post.slot.starts_at = moved.astimezone(UTC)
     for variant, values in planned:
         await _change(db, variant, values)
+        await alternatives.mark_chosen(db, variant, now())
     _event(db, post, "edit", user_id, diff=diff)
     job = await _settle(db, post)
     await db.commit()
@@ -286,7 +321,7 @@ async def undo(
     )
     if (
         latest is None
-        or latest.kind != UNDOABLE.get(post.status)
+        or latest.kind not in UNDOABLE.get(post.status, ())
         or now() - latest.created_at > UNDO_WINDOW
     ):
         raise AppError(
@@ -493,25 +528,30 @@ async def regenerate(
     ctx: JobContext,
     publishers: Mapping[Platform, Publisher],
 ) -> dict[str, Any]:
-    """FR-G3: a new version of a rejected post in place, written with the latest reject's reasons
-    and note; a video draft waits in `generating` for its video_render job. The rendered video or
-    overlay composite it replaces is soft-deleted. An undo or another event first makes it skip."""
+    """FR-G3, FR-E8: a new version of a rejected post in place, written with the latest reject's
+    reasons and note, or with the changes a reviewer asked for on the photos it has; a video
+    draft waits in `generating` for its video_render job. The rendered video or overlay composite
+    it replaces is soft-deleted. An undo or another event first makes it skip."""
     async with AsyncSession(engine) as db:
         post = await _read(db, workspace_id, post_id)
         if post is None or post.status != "rejected" or post.version != version:
             return SKIPPED
         rejected = await db.scalar(
             select(ReviewEvent)
-            .where(ReviewEvent.post_id == post_id, ReviewEvent.kind == "reject")
+            .where(ReviewEvent.post_id == post_id, ReviewEvent.kind.in_(SENT_BACK))
             .order_by(ReviewEvent.id.desc())
             .limit(1)
         )
         slot = post.slot
         old = next((v for v in post.variants if v.platform == slot.platform), None)
         old_asset = await db.get(Asset, old.asset_id) if old and old.asset_id else None
+        kept = None
+        if rejected is not None and rejected.kind == "regenerate" and old is not None:
+            kept = await _kept(db, old, old_asset)
     if rejected is None or old is None:
         return SKIPPED
     reasons = rejected.reasons or []
+    asked = rejected.kind == "regenerate"
     video = old_asset if old_asset is not None and assets.is_rendered(old_asset) else None
     avoid: list[uuid.UUID] = []
     if "bad_image" in reasons and old_asset is not None:
@@ -532,8 +572,10 @@ async def regenerate(
             job_id=job_id,
             ctx=ctx,
             publishers=publishers,
-            feedback={"reasons": reasons, "note": rejected.note},
+            feedback=None if asked else {"reasons": reasons, "note": rejected.note},
             avoid_assets=avoid,
+            changes={"asked": rejected.note, "current": old.text} if asked else None,
+            kept=kept,
         )
     try:
         async with AsyncSession(engine) as db:
@@ -563,6 +605,23 @@ async def regenerate(
         raise
     log.info("post_regenerated", post_id=str(post_id), version=version + 1)
     return {"outcome": "regenerated", "post_id": str(post_id)}
+
+
+async def _kept(
+    db: AsyncSession, variant: PostVariant, asset: Asset | None
+) -> post_generation.Kept | None:
+    """What a rewrite keeps. None for a video, whose text layers change with the text, and for a
+    photo that is gone."""
+    if asset is not None and asset.parent_id is not None:
+        asset = await db.get(Asset, asset.parent_id)
+    if asset is None or asset.type != "image" or asset.deleted_at is not None:
+        return None
+    return post_generation.Kept(
+        photo=asset,
+        slides=[a for a in await post_generation.slides_of(db, variant) if a.deleted_at is None],
+        alt_text=variant.alt_text,
+        reason=variant.visual_reason,
+    )
 
 
 async def repick(

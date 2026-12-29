@@ -144,6 +144,17 @@ export type PostEditValues = {
   startsAt: string;
 };
 
+// One of three other captions or photos offered while a post is edited (FR-E6).
+export type Alternative = {
+  id: string;
+  text: string; // a caption's; "" for a photo
+  hashtags: string[];
+  firstComment: string | null;
+  assetId: string | null; // a photo's
+  altText: string;
+  ai: boolean;
+};
+
 export type RejectReason = "off_brand" | "wrong_facts" | "bad_image" | "tone" | "other";
 
 // An async callback's answer: the value, or the API error (status 0 when the request failed).
