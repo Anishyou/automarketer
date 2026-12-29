@@ -238,7 +238,17 @@ def prompt_data(call: dict[str, Any]) -> dict[str, Any]:
 
 def one_idea(**changes: Any) -> str:
     return json.dumps(
-        {"ideas": [{"idea": "New idea", "why_now": "New why", "offer": None, **changes}]}
+        {
+            "ideas": [
+                {
+                    "idea": "New idea",
+                    "why_now": "New why",
+                    "offer": None,
+                    "weather": False,
+                    **changes,
+                }
+            ]
+        }
     )
 
 

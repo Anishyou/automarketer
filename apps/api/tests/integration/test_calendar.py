@@ -75,7 +75,7 @@ async def rows(engine: AsyncEngine, q: str, **p: Any) -> list[dict[str, Any]]:
 
 
 async def gen_jobs(engine: AsyncEngine) -> list[dict[str, Any]]:
-    return await rows(engine, "SELECT * FROM jobs WHERE type = 'calendar_generation'")
+    return await rows(engine, "SELECT * FROM jobs WHERE type = 'calendar_generation' ORDER BY id")
 
 
 class Env:
@@ -703,7 +703,12 @@ class TestFR_D6:
     async def test_fr_d6_11_offer_index_cites_the_offer(self, env: Env) -> None:
         await env.ready()
         ideas = [
-            {"idea": f"Idea {i}", "why_now": "Now", "offer": 0 if i == 0 else None}
+            {
+                "idea": f"Idea {i}",
+                "why_now": "Now",
+                "offer": 0 if i == 0 else None,
+                "weather": False,
+            }
             for i in range(16)
         ]
         await env.generate()
@@ -721,7 +726,9 @@ class TestFR_D6:
 
     async def test_fr_d6_11_offer_index_out_of_range_fails_the_job(self, env: Env) -> None:
         await env.ready()
-        ideas = [{"idea": f"Idea {i}", "why_now": "Now", "offer": 5} for i in range(16)]
+        ideas = [
+            {"idea": f"Idea {i}", "why_now": "Now", "offer": 5, "weather": False} for i in range(16)
+        ]
         job_id = (await env.generate()).json()["job_id"]
         registry, _ = registry_for(env.c.engine, json.dumps({"ideas": ideas}))
         await env.run(registry)

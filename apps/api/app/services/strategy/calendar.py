@@ -7,7 +7,7 @@ import json
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Annotated, Any, Literal, NamedTuple, cast, get_args
 
@@ -16,19 +16,22 @@ import structlog
 from dateutil.tz import resolve_imaginary
 from dateutil.zoneinfo import get_zonefile_instance
 from pydantic import BaseModel, ConfigDict, Field, create_model
-from sqlalchemy import String, delete, exists, func, or_, select
+from sqlalchemy import String, case, delete, exists, func, literal, or_, select, update
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.validation import CONTROL_CHARS
 from app.core.errors import AppError
+from app.domain.accounts import not_deleting
 from app.domain.brands import Brand, BrandProfile, Offer
 from app.domain.calendar import CalendarSlot
 from app.domain.jobs import Job, JobStatus
 from app.domain.posts import Post
 from app.domain.strategy import Day, Platform, Strategy, StrategyFields
 from app.providers.registry import ProviderRegistry
+from app.providers.weather.base import DAYS as WEATHER_DAYS
+from app.providers.weather.base import WeatherError, WeatherProvider
 from app.services import brand_profile
 from app.services.compliance.gate import _norm
 from app.services.strategy import strategies
@@ -77,6 +80,10 @@ EARLIEST = date(2000, 1, 1)  # the earliest date a calendar range may read
 MAX_AHEAD = timedelta(days=730)  # the latest end of a range after today
 SLOT_AHEAD = timedelta(days=366)  # the latest a moved or added slot may start, as review.MAX_AHEAD
 PENDING = (JobStatus.queued, JobStatus.running)
+# FR-D5: an autopilot brand without a slot in this stretch from now gets the days up to TOP_UP_TO.
+TOP_UP_WHEN = (timedelta(days=14), timedelta(days=21))
+TOP_UP_TO = timedelta(days=28)
+TOP_UP_LIMIT = 100  # brands per tick
 
 CALENDAR_SYSTEM = (
     "You write the post ideas for a brand's content calendar. The user message holds the brand "
@@ -85,8 +92,10 @@ CALENDAR_SYSTEM = (
     "it. Give exactly one idea and one why-now for each slot, in slot order, written in the first "
     "language. The idea says what the post shows, in at most 120 characters, and fits the slot's "
     "pillar, angles, format, platform and season; the why-now says why it fits that date, in at "
-    "most 160 characters. A slot with a holiday must be about that holiday. Set offer to the "
-    "0-based index in profile.offers of the offer an idea uses, else null."
+    "most 160 characters. A slot with a holiday must be about that holiday. A slot's weather is a "
+    "forecast that can still change: an idea may suit it but never promises it. Set weather to "
+    "true only when the idea was chosen for that weather. Set offer to the 0-based index in "
+    "profile.offers of the offer an idea uses, else null."
 )
 
 SLOT_IDEA_SYSTEM = (
@@ -107,6 +116,7 @@ class PlannedSlot:
     format: Format
     holiday: str | None
     season: Season
+    weather: str | None = None  # the outlook for the day, such as "Rain, 8 to 12 °C"
 
 
 class _Draft(NamedTuple):
@@ -124,6 +134,7 @@ class SlotIdea(BaseModel):
     idea: str = Field(pattern=rf"^[^{CONTROL_CHARS}]{{1,120}}$")
     why_now: str = Field(pattern=rf"^[^{CONTROL_CHARS}]{{1,160}}$")
     offer: int | None
+    weather: bool
 
 
 class CalendarIdeas(BaseModel):
@@ -300,6 +311,7 @@ def build_calendar_prompt(
                 "format": s.format,
                 "holiday": s.holiday,
                 "season": s.season,
+                "weather": s.weather,
             }
             for n, s in enumerate(slots, 1)
         ],
@@ -317,7 +329,8 @@ async def request(
     weeks: int | None,
     starts_on: date | None,
 ) -> Job:
-    """The brand's queued or running calendar_generation job, else a new one."""
+    """The brand's queued or running calendar_generation job, else a new one. A top-up (FR-D5) is
+    not what was asked for: it is cancelled."""
     # The brand row lock makes two quick clicks share one job.
     timezone, held_until = (
         await db.execute(
@@ -332,18 +345,23 @@ async def request(
     start = starts_on or tomorrow
     if not tomorrow <= start <= tomorrow + MAX_LEAD:
         raise AppError("invalid_start", 422, "The calendar starts from tomorrow to a year ahead.")
-    pending = await db.scalar(
-        select(Job)
-        .where(
-            Job.workspace_id == workspace_id,
-            Job.type == "calendar_generation",
-            Job.status.in_([JobStatus.queued, JobStatus.running]),
-            Job.cancel_requested.is_(False),  # a job being cancelled will not deliver slots
-            Job.payload["brand_id"].astext == str(brand_id),
-        )
-        .order_by(Job.created_at.desc())
-        .limit(1)
+    waiting = (
+        Job.workspace_id == workspace_id,
+        Job.type == "calendar_generation",
+        Job.status.in_([JobStatus.queued, JobStatus.running]),
+        Job.cancel_requested.is_(False),  # a job being cancelled will not deliver slots
+        Job.payload["brand_id"].astext == str(brand_id),
     )
+    topping_up = Job.payload["replace"].astext == "false"
+    await db.execute(
+        update(Job)
+        .where(*waiting, topping_up)
+        .values(
+            cancel_requested=True,  # a running one stops before it writes
+            status=case((Job.status == JobStatus.queued, JobStatus.cancelled), else_=Job.status),
+        )
+    )
+    pending = await db.scalar(select(Job).where(*waiting).order_by(Job.created_at.desc()).limit(1))
     if pending is not None:
         return pending
     job = await JobQueue.enqueue(
@@ -362,19 +380,102 @@ async def request(
     return job
 
 
+async def top_up(engine: AsyncEngine) -> int:
+    """FR-D5, a step of the tick: a calendar_generation job for each autopilot brand without a slot
+    2 to 3 weeks from now, in whole weeks from the day after its last slot before that until at
+    least TOP_UP_TO from now. One try per brand and UTC day. Returns the jobs added."""
+    today = now()
+    start, end = today + TOP_UP_WHEN[0], today + TOP_UP_WHEN[1]
+    slots = select(CalendarSlot.id).where(CalendarSlot.brand_id == Strategy.brand_id)
+    key = func.concat("calendar_top_up:", Strategy.brand_id, f":{today:%Y-%m-%d}")
+    async with AsyncSession(engine) as s, s.begin():
+        rows = (
+            await s.execute(
+                select(Brand.id, Brand.workspace_id, Brand.timezone)
+                .join(Strategy, Strategy.brand_id == Brand.id)
+                .where(
+                    Strategy.autopilot,
+                    Strategy.saved_at.is_not(None),
+                    not_deleting(Brand.workspace_id),
+                    ~slots.where(
+                        CalendarSlot.starts_at >= start, CalendarSlot.starts_at < end
+                    ).exists(),
+                    ~exists().where(
+                        Job.workspace_id == Brand.workspace_id,
+                        Job.type == "calendar_generation",
+                        or_(
+                            Job.dedupe_key == key,
+                            Job.status.in_(PENDING)
+                            & (Job.payload["brand_id"].astext == sql_cast(Brand.id, String)),
+                        ),
+                    ),
+                )
+                .order_by(Brand.id)
+                .limit(TOP_UP_LIMIT)
+                .with_for_update(of=Brand, skip_locked=True)
+            )
+        ).all()
+        for brand_id, workspace_id, timezone in rows:
+            tz = zone(timezone)
+            first = today.astimezone(tz).date() + timedelta(days=1)
+            last = await s.scalar(
+                select(func.max(CalendarSlot.starts_at)).where(
+                    CalendarSlot.brand_id == brand_id, CalendarSlot.starts_at < start
+                )
+            )
+            if last is not None:
+                first = max(first, last.astimezone(tz).date() + timedelta(days=1))
+            days = ((today + TOP_UP_TO).astimezone(tz).date() - first).days
+            await JobQueue.enqueue(
+                s,
+                workspace_id=workspace_id,
+                type="calendar_generation",
+                payload={
+                    "brand_id": str(brand_id),
+                    "starts_on": first.isoformat(),
+                    "weeks": -(-days // 7),
+                    "replace": False,  # what someone put there stays
+                },
+                dedupe_key=f"calendar_top_up:{brand_id}:{today:%Y-%m-%d}",
+                max_attempts=1,
+            )
+    if rows:
+        log.info("calendar_top_ups_scheduled", jobs=len(rows))
+    return len(rows)
+
+
+async def _weather(
+    weather: WeatherProvider | None, brand_id: uuid.UUID, profile: BrandProfile, country: str | None
+) -> dict[date, str]:
+    """The outlook for the brand's first address (FR-D6); {} when there is none, so a calendar
+    never waits for the weather."""
+    if weather is None or not profile.locations.value:
+        return {}
+    try:
+        return await weather.outlook(profile.locations.value[0], country)
+    except WeatherError as exc:
+        log.warning("weather_skipped", brand_id=str(brand_id), error_code=exc.code)
+    except Exception as exc:  # the weather is an extra: no bug in reading it ends a calendar
+        log.warning("weather_skipped", brand_id=str(brand_id), error_code=type(exc).__name__)
+    return {}
+
+
 async def generate(
     engine: AsyncEngine,
     registry: ProviderRegistry,
+    weather: WeatherProvider | None = None,
     *,
     workspace_id: uuid.UUID,
     brand_id: uuid.UUID,
     job_id: uuid.UUID,
     starts_on: date,
     weeks: int,
+    replace_slots: bool = True,
     ctx: JobContext,
 ) -> dict[str, Any]:
     """FR-D3: plans the window, asks the LLM for the ideas, then replaces the brand's slots in the
-    window that have no post. A strategy saved again while the job ran wins: nothing is written."""
+    window that have no post, or keeps them all without `replace_slots`. A strategy saved
+    again while the job ran wins: nothing is written."""
     async with AsyncSession(engine) as db:
         done = await db.scalar(
             select(func.count()).select_from(CalendarSlot).where(CalendarSlot.job_id == job_id)
@@ -382,6 +483,8 @@ async def generate(
         if done:
             return {"outcome": "generated", "slots": done}  # an earlier run wrote them (NFR-R1)
         strategy = await _saved_strategy(db, workspace_id, brand_id)
+        if not replace_slots and not strategy.autopilot:
+            return {"outcome": "skipped"}  # turned off after the top-up was queued
         saved_at = strategy.saved_at
         fields = StrategyFields.model_validate(strategy.fields)
         current = await brand_profile.get(db, workspace_id, brand_id)
@@ -407,7 +510,7 @@ async def generate(
                     & (at < to_utc(end + timedelta(days=1), "00:00", tz)),
                     (at >= to_utc(starts_on, "00:00", tz))
                     & (at < to_utc(end, "00:00", tz))
-                    & HAS_POST,
+                    & (HAS_POST | literal(not replace_slots)),
                 ),
             )
         )
@@ -422,6 +525,9 @@ async def generate(
         region=region,
         nearby=nearby,
     )
+    if starts_on < now().astimezone(tz).date() + timedelta(days=WEATHER_DAYS):
+        outlook = await _weather(weather, brand_id, profile, country)
+        slots = [replace(s, weather=outlook.get(s.day)) for s in slots]
     await ctx.raise_if_cancelled()
     out = await registry.structured(
         ideas_model(len(slots)),
@@ -442,14 +548,16 @@ async def generate(
         row = await strategies._row(db, workspace_id, brand_id)
         if row is None or row.saved_at != saved_at:
             return {"outcome": "skipped"}  # saved again while the job ran
-        await db.execute(
-            delete(CalendarSlot).where(
-                *mine,
-                CalendarSlot.starts_at >= window[0],
-                CalendarSlot.starts_at < window[1],
-                ~HAS_POST,  # a slot with a post stays, with its post (FR-E1)
+        await ctx.raise_if_cancelled()  # `request` cancels a top-up under the same brand lock
+        if replace_slots:
+            await db.execute(
+                delete(CalendarSlot).where(
+                    *mine,
+                    CalendarSlot.starts_at >= window[0],
+                    CalendarSlot.starts_at < window[1],
+                    ~HAS_POST,  # a slot with a post stays, with its post (FR-E1)
+                )
             )
-        )
         kept = (
             await db.execute(
                 select(CalendarSlot.platform, CalendarSlot.starts_at).where(
@@ -654,10 +762,11 @@ async def edit_slot(
         tz = zone(brand.timezone)
         new_day = move.astimezone(tz).date()
         new_season = season(new_day, brand.country)
-        # FR-D6: a holiday cite belongs to its local day, a season cite to its season.
-        if (slot.cites_kind == "holiday" and new_day != slot.starts_at.astimezone(tz).date()) or (
-            slot.cites_kind == "season" and new_season != slot.cites_label
-        ):
+        # FR-D6: a holiday or weather cite belongs to its local day, a season cite to its season.
+        if (
+            slot.cites_kind in ("holiday", "weather")
+            and new_day != slot.starts_at.astimezone(tz).date()
+        ) or (slot.cites_kind == "season" and new_season != slot.cites_label):
             slot.cites_kind, slot.cites_label, slot.why_now = "season", new_season, ""
         slot.starts_at = move.astimezone(UTC)
         # A pending idea was asked for the old day: cancel it and ask again for the new one.
@@ -743,6 +852,7 @@ async def delete_slot(db: AsyncSession, workspace_id: uuid.UUID, slot_id: uuid.U
 async def new_idea(
     engine: AsyncEngine,
     registry: ProviderRegistry,
+    weather: WeatherProvider | None = None,
     *,
     workspace_id: uuid.UUID,
     slot_id: uuid.UUID,
@@ -774,6 +884,9 @@ async def new_idea(
         names = dict(
             holidays.country_holidays(brand.country, subdiv=brand.region, years=[local.year])
         )
+    outlook = {}
+    if local.date() < now().astimezone(local.tzinfo).date() + timedelta(days=WEATHER_DAYS):
+        outlook = await _weather(weather, brand.id, profile, brand.country)
     planned = PlannedSlot(
         platform=cast(Platform, slot.platform),
         day=local.date(),
@@ -783,6 +896,7 @@ async def new_idea(
         format=cast(Format, slot.format),
         holiday=names.get(local.date()),
         season=season(local.date(), brand.country),
+        weather=outlook.get(local.date()),
     )
     await ctx.raise_if_cancelled()
     out = await registry.structured(
@@ -822,7 +936,8 @@ async def new_idea(
 
 
 def _cite(slot: PlannedSlot, idea: SlotIdea, offers: list[Offer]) -> tuple[str, str]:
-    """What a slot cites (FR-D6): its holiday, else the offer the idea uses, else the season."""
+    """What a slot cites (FR-D6): its holiday, else the offer or the weather the idea uses, else
+    the season."""
     if idea.offer is not None and not 0 <= idea.offer < len(offers):
         raise AppError(
             "provider_invalid_output", 502, "The text provider cited an offer the brand lacks."
@@ -831,6 +946,8 @@ def _cite(slot: PlannedSlot, idea: SlotIdea, offers: list[Offer]) -> tuple[str, 
         return "holiday", slot.holiday
     if idea.offer is not None:
         return "offer", offers[idea.offer].what
+    if idea.weather and slot.weather is not None:
+        return "weather", slot.weather
     return "season", slot.season
 
 

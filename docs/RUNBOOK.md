@@ -167,6 +167,7 @@ Settings > Export and delete, for the workspace's owner only (FR-L5).
 | `IMAGE_MODEL` | `gpt-image-2.6-flare` | no | image model; must be in `IMAGE_PRICES` |
 | `SENTRY_DSN` | unset (off) | no | Sentry for api and worker |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (nothing recorded) | no | where the api and worker send traces over HTTP, to `/v1/traces` under it |
+| `WEATHER_API_KEY` | unset (no weather) | no | Open-Meteo commercial API key: the calendar's ideas then see a 7-day outlook for the brand's first address, once its country is set |
 | `METRICS_TOKEN` | unset (`/metrics` is 404) | no | bearer token for `GET /metrics`, at least 32 characters |
 | `PUBLIC_WEB_URL` | `http://localhost:5111` | no | the web origin that emailed links point to |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:5110` | no | web build: the API origin the browser calls; `next build` inlines it, so a change needs a rebuild |

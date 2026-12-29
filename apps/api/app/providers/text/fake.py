@@ -99,7 +99,9 @@ _CALENDAR_IDEAS = [
 def _calendar_ideas(output: type[BaseModel]) -> str:
     n = output.model_json_schema()["properties"]["ideas"]["maxItems"]  # as many as the slots
     pairs = [_CALENDAR_IDEAS[i % len(_CALENDAR_IDEAS)] for i in range(n)]
-    return json.dumps({"ideas": [{"idea": i, "why_now": w, "offer": None} for i, w in pairs]})
+    return json.dumps(
+        {"ideas": [{"idea": i, "why_now": w, "offer": None, "weather": False} for i, w in pairs]}
+    )
 
 
 # Post copy (FR-E1): one Nori Kitchen post, about its real food (shows_real).

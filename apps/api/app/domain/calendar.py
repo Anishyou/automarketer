@@ -24,5 +24,5 @@ class CalendarSlot(WorkspaceScoped, Base):
     format: Mapped[str] = mapped_column(String(16))  # image | carousel | video
     idea: Mapped[str] = mapped_column(Text)
     why_now: Mapped[str] = mapped_column(Text)
-    cites_kind: Mapped[str] = mapped_column(String(16))  # holiday | offer | season
+    cites_kind: Mapped[str] = mapped_column(String(16))  # holiday | offer | weather | season
     cites_label: Mapped[str] = mapped_column(Text)

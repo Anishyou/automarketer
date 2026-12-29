@@ -1092,7 +1092,8 @@ primary "Save strategy" beside the title (phone: a bar above the tab bar). Then 
   "Total 100 %".
 - Autopilot: Switch "Post without asking me" (off) with "When this is on, planned posts go out
   without waiting for your approval. It stays off until you turn it on."; toggling toasts
-  "Autopilot on" / "Autopilot off".
+  "Autopilot on" / "Autopilot off". An autopilot brand's calendar is also planned further ahead by
+  itself, so at least two weeks are always planned; a week whose posts were all removed is planned again.
 
 - Proposed (Fresh Start, and every brand in the wizard): Banner "We proposed this from your brand
   profile" / "Change anything, then save. Nothing is planned until you do." Save → toast "Strategy
