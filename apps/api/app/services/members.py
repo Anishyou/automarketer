@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.permissions import Permission, allows
 from app.domain.accounts import ApiKey, Invite, Membership, Role, User
-from app.services import audit
+from app.services import audit, whatsapp
 
 log = structlog.get_logger()
 
@@ -74,6 +74,8 @@ async def update(
             previous=member.role.value,
         )
         member.role = role
+        if not allows(role, Permission.edit):
+            await whatsapp.forget(db, member, actor_id)
     await db.commit()
     return member, email
 

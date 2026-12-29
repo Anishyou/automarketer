@@ -330,6 +330,19 @@ class TestFR_G7_Approvals:
         )
         assert [a["action"] for a in audit] == ["whatsapp.disconnected"]
 
+    async def test_fr_g7_someone_who_may_no_longer_approve_loses_the_number(self, rig: Rig) -> None:
+        member, owner = await rig.member("editor"), await rig.c.sign_in("owner")
+        await on_whatsapp(rig, member)
+        query = "SELECT id, whatsapp FROM memberships WHERE user_id = :u"
+        (row,) = await rows(rig.engine, query, u=member.id)
+        for role, kept in (("admin", True), ("viewer", False)):
+            r = await rig.client.patch(
+                f"/v1/memberships/{row['id']}", json={"role": role}, headers=as_(owner)
+            )
+            assert r.status_code == 200, r.text
+            (now,) = await rows(rig.engine, query, u=member.id)
+            assert (now["whatsapp"] is not None) is kept
+
 
 def test_fr_g7_a_long_caption_is_cut_after_a_word() -> None:
     said = digest.shorten("word " * 300, 600)

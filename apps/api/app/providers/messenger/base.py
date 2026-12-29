@@ -31,9 +31,9 @@ class Messenger(ABC):
 
 
 def normalize_phone(value: str) -> str:
-    """The number as E.164: spaces and punctuation go, 00 becomes +. ValueError without a country
-    code."""
-    digits = re.sub(r"[\s().\-/]", "", value)
+    """The number as E.164: spaces, punctuation and a "(0)" (dialled only inside the country) go,
+    00 becomes +. ValueError without a country code."""
+    digits = re.sub(r"\(0\)|[\s().\-/]", "", value)
     if digits.startswith("00"):
         digits = "+" + digits[2:]
     if not PHONE.fullmatch(digits):
