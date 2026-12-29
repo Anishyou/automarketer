@@ -236,7 +236,7 @@ async def send(
         async with engine.begin() as conn:
             payload = {"brand_id": str(brand_id), "earlier": plan.model_dump(mode="json")}
             await conn.execute(update(Job).where(Job.id == ctx.job_id).values(payload=payload))
-    if failed and (not plan.told or ctx.attempt < (attempts or 0)):
+    if not plan.told or (failed and ctx.attempt < (attempts or 0)):
         raise EmailError("an autopilot notice could not be sent")
     async with AsyncSession(engine) as db, db.begin():
         for p in sorted(posts, key=lambda p: p.id):

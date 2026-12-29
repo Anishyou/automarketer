@@ -187,6 +187,24 @@ class TestFR_G4:
         later(monkeypatch, DAY)
         assert await autopilot.run(env.c.engine) == 0
 
+    async def test_fr_g4_nothing_is_approved_when_there_is_nobody_to_tell(
+        self, env: Env, rig: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await on(env)
+        post = await with_photo(env, rig)
+        await sql(
+            env.c.engine,
+            "UPDATE memberships SET approval_emails = false, role = 'editor'"
+            " WHERE workspace_id = :w",
+            w=env.c.workspace_id,
+        )
+        await autopilot.run(env.c.engine)
+        job, outbox = await notice(env)
+        assert (job["status"], outbox.attempts) == ("queued", [])
+        assert (await post_row(env, post))["auto_approve_at"] is None
+        later(monkeypatch, DAY)
+        assert await autopilot.run(env.c.engine) == 0
+
     async def test_fr_g4_an_approver_whose_email_failed_is_told_before_the_time_is_set(
         self, env: Env, rig: Any
     ) -> None:
