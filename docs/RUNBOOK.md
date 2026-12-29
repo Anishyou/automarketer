@@ -58,6 +58,10 @@ the `apphome` volume, so images the worker makes are visible to the api.
    due. It never fails the probe; alert on it from `/metrics` instead.
 6. Stop with SIGTERM: a worker finishes its in-flight job, claims nothing new and exits 0.
 
+Before a release, `make bench` (with Postgres up, on a machine that does nothing else) measures the performance targets
+(NFR-P1, NFR-P3) in a throwaway database and exits 1 when one is missed. It runs on the fake providers, so an image's or a
+website's own time comes on top.
+
 Never seed a reachable stack. If a stack seeded with fake providers is about to be exposed, delete
 the demo user and its `Demo workspace` first.
 
@@ -374,6 +378,8 @@ completes, nothing runs until the next UTC day. An asset whose bytes cannot be d
 row (and its original), is logged once as `retention_asset_failed` and is retried the next day; it
 never keeps the day's run from completing. With
 `STORAGE_BACKEND=local` and separate containers, the worker cannot delete bytes the API stored.
+
+`docs/DATA_MAP.md` lists every table with the personal data in it, how long it stays and who else receives it.
 
 Not purged yet: `usage_records`, `review_events`, `publish_attempts`, `photo_requests` and
 `approval_links`.
