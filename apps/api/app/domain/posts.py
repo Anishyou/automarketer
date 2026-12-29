@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -136,6 +137,9 @@ class Post(WorkspaceScoped, Base):
     failure_reason: Mapped[str | None] = mapped_column(Text)
     publish_round: Mapped[int] = mapped_column(server_default="0")
     publish_recoveries: Mapped[int] = mapped_column(server_default="0")
+    # Due before its slot only as a ZIP (scheduler.AHEAD_UNCONNECTED): a run that finds the platform
+    # connected by then waits for the slot.
+    export_ahead: Mapped[bool] = mapped_column(server_default=false())
 
     slot: Mapped[CalendarSlot] = relationship(lazy="joined", viewonly=True)
     # selectin: one variants query for a whole page of posts.

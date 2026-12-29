@@ -202,7 +202,8 @@ async def _publish(
         return outcome("skipped" if moved else name)
 
     async def defer(s: AsyncSession, platform: Platform, wait: timedelta) -> dict[str, Any]:
-        """The account's bucket is empty: nothing was sent or written; try again after `wait`."""
+        """The account's bucket is empty, or the slot has not come: nothing was sent or written; try
+        again after `wait`."""
         log.info(
             "post_publish_deferred",
             post_id=str(post_id),
@@ -250,7 +251,8 @@ async def _publish(
         fields: dict[str, Any] = {"post_id": str(post_id), "platform": platform}
         async with AsyncSession(engine, expire_on_commit=False) as s:
             # Re-checked under the row lock before every call: an undo stops the next variant.
-            if await _locked_post(s, post_id, ctx.job_id) is None:
+            post = await _locked_post(s, post_id, ctx.job_id)
+            if post is None:
                 return outcome("skipped")
             latest = await s.scalar(
                 select(PublishAttempt)
@@ -278,6 +280,13 @@ async def _publish(
                 if (wait := await take(s, spec)) is not None:
                     return await defer(s, platform, wait)  # stays in doubt with its key
             else:
+                if post.export_ahead and spec.aggregator_profile_key is not None:
+                    # Connected since it was scheduled as a ZIP: it goes live at its slot.
+                    now = await s.scalar(select(func.now()))
+                    assert now is not None
+                    if now < scheduled_for:
+                        await links.discard(s, v.id)  # never sent: no links tracked
+                        return await defer(s, platform, scheduled_for - now)
                 attempt = PublishAttempt(
                     workspace_id=v.workspace_id,
                     post_id=post_id,

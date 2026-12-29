@@ -383,6 +383,6 @@ class TestFR_H6_Delete:
         assert err.message == messages[code].format(name="Facebook")
         assert err.retryable is retryable
 
-    def test_fr_h6_10_unpublishable_is_facebook_and_gbp(self) -> None:
+    def test_fr_h6_10_unpublishable_is_all_but_instagram(self) -> None:
         unpublishable = mod("app.providers.publishers.aggregator").UNPUBLISHABLE
-        assert unpublishable == {"facebook", "gbp"}
+        assert unpublishable == {"facebook", "gbp", "linkedin"}

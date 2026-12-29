@@ -7,12 +7,12 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal
 
 from app.core.errors import AppError
 from app.core.safe_http import FetchError, FetchResponse, MockTransport, Resolver, SafeHttpClient
-from app.domain.social_accounts import PROFILE_KEY_RE, SocialPlatform
-from app.domain.strategy import Platform
+from app.domain.social_accounts import PROFILE_KEY_RE
+from app.domain.strategy import LINK_IN_TEXT, Platform
 
 if TYPE_CHECKING:
     from app.providers.aggregator.fake import FakeAggregator
@@ -22,7 +22,12 @@ TIMEOUT = 60.0
 # retry window (10 s + 20 s) lets a run that found the lock held go out on a later try.
 DELETE_TIMEOUT = 15.0
 MAX_BYTES = 256 * 1024
-WIRE: dict[SocialPlatform, str] = {"instagram": "instagram", "facebook": "facebook", "gbp": "gmb"}
+WIRE: dict[Platform, str] = {
+    "instagram": "instagram",
+    "facebook": "facebook",
+    "gbp": "gmb",
+    "linkedin": "linkedin",
+}
 FROM_WIRE = {wire: platform for platform, wire in WIRE.items()}
 # errors[0].code -> our permanent code; any other 4xx is platform_rejected.
 ERROR_CODES = {156: "account_disconnected", 137: "media_rejected", 110: "text_rejected"}
@@ -37,15 +42,16 @@ RECENT_POSTS = 50
 RECENT_MAX_BYTES = 4 * 1024 * 1024  # 50 captions and their media addresses
 MAX_CAPTION = 5_000
 HIDDEN = ("Cc", "Cf", "Cs")
-# PostMetrics field -> analytics wire name (FR-I1); a dict: publishers.base would be a cycle.
+# PostMetrics field -> its analytics wire names, LinkedIn's last (FR-I1); a dict: publishers.base
+# would be a cycle.
 METRIC_FIELDS = {
-    "impressions": "impressionsCount",
-    "reach": "reachCount",
-    "likes": "likeCount",
-    "comments": "commentsCount",
-    "shares": "sharesCount",
-    "saves": "savedCount",
-    "clicks": "clicksCount",
+    "impressions": ("impressionsCount", "impressionCount"),
+    "reach": ("reachCount", "uniqueImpressionsCount"),
+    "likes": ("likeCount",),
+    "comments": ("commentsCount", "commentCount"),
+    "shares": ("sharesCount", "shareCount"),
+    "saves": ("savedCount",),
+    "clicks": ("clicksCount", "clickCount"),
 }
 MAX_METRIC = 2_147_483_647  # the int4 column
 Method = Literal["GET", "POST", "DELETE"]
@@ -87,9 +93,10 @@ class RecentPost:
     comments: int | None
 
 
-def facebook_text(caption: str, link: str | None) -> str:
-    """Facebook gets the link in the text: the request body and validation both use this."""
-    return caption if link is None else f"{caption}\n\n{link}"
+def post_text(platform: Platform, caption: str, link: str | None) -> str:
+    """The text as it is sent, which on some platforms ends with the link: the request body and
+    validation both use this."""
+    return f"{caption}\n\n{link}" if link and platform in LINK_IN_TEXT else caption
 
 
 def _json(response: FetchResponse) -> Any:
@@ -287,9 +294,9 @@ class AggregatorClient:
         link: str | None,
         idempotency_key: str,
     ) -> AggregatorPost:
-        wire = WIRE[cast(SocialPlatform, platform)]
+        wire = WIRE[platform]
         body: dict[str, Any] = {
-            "post": facebook_text(text, link) if platform == "facebook" else text,
+            "post": post_text(platform, text, link),
             "platforms": [wire],
             "mediaUrls": media_urls,
             "idempotencyKey": idempotency_key,
@@ -338,7 +345,7 @@ class AggregatorClient:
     ) -> dict[str, int | None]:
         """One post's metrics by PostMetrics field name; None where the value is missing or odd.
         A read, so a lost answer is just unavailable."""
-        wire = WIRE[cast(SocialPlatform, platform)]
+        wire = WIRE[platform]
         body = {"id": remote_id, "platforms": [wire]}
         try:
             response = await self._send("POST", "/api/analytics/post", profile_key, body)
@@ -365,11 +372,14 @@ class AggregatorClient:
         ok = isinstance(data, dict) and data.get("status") == "success"
         if not 200 <= status < 300 or not ok or not isinstance(analytics, dict):
             raise _unavailable()
-        return {field: _metric(analytics.get(name)) for field, name in METRIC_FIELDS.items()}
+        return {
+            field: next((v for n in names if (v := _metric(analytics.get(n))) is not None), None)
+            for field, names in METRIC_FIELDS.items()
+        }
 
     async def recent_posts(self, profile_key: str, platform: Platform) -> list[RecentPost]:
         """The latest posts on the account, newest first."""
-        wire = WIRE[cast(SocialPlatform, platform)]
+        wire = WIRE[platform]
         path = f"/api/history/{wire}?limit={RECENT_POSTS}"
         try:
             response = await self._send("GET", path, profile_key, None, max_bytes=RECENT_MAX_BYTES)
@@ -402,7 +412,7 @@ class AggregatorClient:
     async def delete(self, profile_key: str, *, platform: Platform, remote_id: str) -> None:
         """Removes one live post from `platform` (FR-H6); a lost answer is unavailable, so the
         caller keeps the post live and the user can try again."""
-        body = {"id": remote_id, "platforms": [WIRE[cast(SocialPlatform, platform)]]}
+        body = {"id": remote_id, "platforms": [WIRE[platform]]}
         try:
             response = await self._send("DELETE", "/api/post", profile_key, body, DELETE_TIMEOUT)
         except FetchError:

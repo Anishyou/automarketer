@@ -1,5 +1,5 @@
-"""AggregatorPublisher (FR-H8, NFR-C1): Instagram, Facebook and Google Business Profile through
-the publishing partner. A variant without a connected account, or whose media breaks
+"""AggregatorPublisher (FR-H8, NFR-C1): Instagram, Facebook, Google Business Profile and LinkedIn
+through the publishing partner. A variant without a connected account, or whose media breaks
 MEDIA_RULES, is exported instead, as before this publisher existed."""
 
 import re
@@ -12,7 +12,7 @@ import structlog
 from app.core.security import SecretBox, SecretUnreadable
 from app.domain.social_accounts import read_profile_key
 from app.domain.strategy import PLATFORM_NAMES, Platform
-from app.providers.aggregator.client import AggregatorClient, AggregatorError, facebook_text
+from app.providers.aggregator.client import AggregatorClient, AggregatorError, post_text
 from app.providers.publishers.base import (
     Media,
     PostMetrics,
@@ -45,6 +45,7 @@ MEDIA_RULES: dict[str, MediaRule] = {
     "instagram": MediaRule(ratio=(0.8, 1.91), max_bytes=8 * MiB, video_max_bytes=300 * MiB),
     "facebook": MediaRule(video_max_bytes=1024 * MiB),
     "gbp": MediaRule(min_side=250, max_bytes=5 * MiB),
+    "linkedin": MediaRule(max_bytes=5 * MiB, video_max_bytes=500 * MiB),
 }
 
 INSTAGRAM_HASHTAGS = 10  # the partner refuses more in the post text (its error 151)
@@ -65,9 +66,8 @@ MESSAGES = {
     "delete_rejected": "{name} refused to remove the post. Delete it in the {name} app.",
 }
 UNREADABLE = "This brand's publishing connection can't be read."
-# The platforms whose live posts the partner can remove (FR-H6): Instagram's API can't, LinkedIn
-# exports.
-UNPUBLISHABLE: frozenset[Platform] = frozenset({"facebook", "gbp"})
+# The platforms whose live posts the partner can remove (FR-H6): Instagram's API can't.
+UNPUBLISHABLE: frozenset[Platform] = frozenset({"facebook", "gbp", "linkedin"})
 
 
 def broken_rule(platform: str, media: Media) -> str | None:
@@ -131,9 +131,7 @@ class AggregatorPublisher(Publisher):
         if self._exports(spec):
             return await self.export.validate(spec)
         name, limit = PLATFORM_NAMES[spec.platform], PLATFORM_RULES[spec.platform].limit
-        text = (
-            facebook_text(spec.caption, spec.link) if spec.platform == "facebook" else spec.caption
-        )
+        text = post_text(spec.platform, spec.caption, spec.link)
         problems = []
         if len(text) > limit:
             problems.append(f"The {name} caption is over {limit} characters.")

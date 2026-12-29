@@ -190,8 +190,8 @@ Brand 1─* Asset (image/video/logo/font; source: crawled|uploaded|generated; ve
 Brand 1─* SocialAccount (platform, external id, encrypted tokens, scopes, expiry, status)
 Brand 1─* Strategy (pillars, cadence, platforms, objective, tone, language) 1─* CalendarSlot
 CalendarSlot 1─1 Post (status: draft|generating|needs_review|approved|rejected|scheduled|publishing|published|exported|failed|skipped)
-  publishing: approved→scheduled (tick; an export-only post becomes due 10 min after that, or at its
-  slot if sooner, so the approval can still be undone); scheduled→publishing (claim);
+  publishing: approved→scheduled (tick; a LinkedIn post of a brand that has not connected LinkedIn is
+  exported, and becomes due 10 min after that, or at its slot if sooner, so the approval can still be undone); scheduled→publishing (claim);
   publishing→scheduled (retry or recovery) only when nothing can be live (no attempt succeeded or in
   doubt), else it stays publishing under a new publish job; publishing→published|exported|failed.
   Publish-now (`POST /v1/posts/{post_id}/publish-now`) starts a new round for a failed or scheduled
@@ -1049,7 +1049,7 @@ Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.
 - [x] Weather outlook in calendar context and rolling-horizon top-up job for autopilot brands — docs/PRODUCT.md FR-D6 FR-D5
 - [x] Autopilot silent-approval window, off by default, audited — docs/PRODUCT.md FR-G4
 - [x] Second providers: Anthropic text and Stability image, per-workspace routing with 422 on unsupported combinations — docs/PRODUCT.md FR-E7 NFR-R4 NFR-R7
-- [ ] LinkedIn Page via the aggregator with LinkedIn variant rules — docs/PRODUCT.md FR-H8
+- [x] LinkedIn Page via the aggregator with LinkedIn variant rules — docs/PRODUCT.md FR-H8
 - [ ] Messenger interface (Fake + WhatsApp provider) for photo requests and one-tap approvals — docs/PRODUCT.md FR-N1 FR-G7
 - [ ] Client review links: signed, expiring, approve and comment only — docs/PRODUCT.md FR-G5
 - [ ] On-demand transcode to platform media specs — docs/PRODUCT.md FR-H5

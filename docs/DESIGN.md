@@ -1334,7 +1334,7 @@ one "View on {platform}" link (new tab, `ExternalLink` icon, hidden "(opens in a
 attempt with an http(s) URL, "Live on {platform}. We don't have a link for it. Find it in the
 {platform} app." when there is none, and "Download the {platform} export" per export. Remove (FR-H6;
 the human accepted this flow and copy instead of a design job, built from existing components): a
-live post the partner can remove (Facebook, Google Business) gets a "Remove from {platform}" Button
+live post the partner can remove (all but Instagram) gets a "Remove from {platform}" Button
 (secondary sm, `loading` while its request runs, the other Remove buttons disabled meanwhile; inside
 `DisabledReason` "Ask an owner, admin or editor to remove posts." for a viewer) in a
 `flex flex-wrap items-center gap-x-3 gap-y-1` row with its link or no-link sentence. It opens an
@@ -1347,7 +1347,7 @@ in a minute." (busy), or "Couldn't remove it" with the API's message (or "Check 
 try again."), with a "Reconnect" action to `/settings/social-accounts?brand={id}` for a disconnected
 account, and return focus to the button. Every other live platform gets a caption line "To take it
 down, delete it in the {platform} app.", followed by " {platform} doesn't let us remove posts." for
-Instagram and LinkedIn. A skipped post reads "Was due" and its attempts "None yet.". Publish attempts show the time in the brand zone, the platform, "Round n" once there is more
+Instagram. A skipped post reads "Was due" and its attempts "None yet.". Publish attempts show the time in the brand zone, the platform, "Round n" once there is more
 than one round, and a Badge: Published (success), Exported (neutral), Failed (danger), Sending
 (neutral), Not confirmed (warning), Removed (neutral). A failed post's danger Banner names the last failed or
 unconfirmed attempt's platform, shows the failure reason, and offers Retry (secondary sm,

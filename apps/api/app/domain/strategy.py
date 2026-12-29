@@ -18,6 +18,8 @@ PLATFORM_NAMES: dict[str, str] = {
     "gbp": "Google Business Profile",
     "linkedin": "LinkedIn",
 }
+# These posts have no field for a link: the partner gets it at the end of the text.
+LINK_IN_TEXT: frozenset[Platform] = frozenset({"facebook", "linkedin"})
 Objective = Literal["awareness", "traffic", "engagement", "conversions", "leads", "sales"]
 Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 

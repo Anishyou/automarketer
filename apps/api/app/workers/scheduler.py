@@ -20,6 +20,7 @@ from app.domain.accounts import not_deleting
 from app.domain.calendar import CalendarSlot
 from app.domain.jobs import FINISHED, Job, JobStatus
 from app.domain.posts import Post, PostVariant
+from app.domain.social_accounts import SocialAccount
 from app.domain.strategy import Platform
 from app.providers.publishers.base import Publisher
 from app.services import post_generation, review, webhooks
@@ -37,6 +38,10 @@ from app.services.publishing import (
 )
 from app.services.strategy import calendar
 from app.workers.queue import JobQueue
+
+# Unconnected, these are posted by hand, so their ZIP goes out ahead of the slot. The other
+# platforms wait for it: their account may still be connected by then.
+AHEAD_UNCONNECTED: frozenset[Platform] = frozenset({"linkedin"})
 
 
 async def tick(engine: AsyncEngine, *, publishers: Mapping[Platform, Publisher]) -> dict[str, int]:
@@ -57,13 +62,13 @@ def _changed(result: Any) -> bool:
 
 
 async def _schedule(engine: AsyncEngine, publishers: Mapping[Platform, Publisher]) -> int:
-    """approved -> scheduled at the slot time; when every publisher publishes ahead, at the
-    slot or after UNDO_WINDOW, whichever is sooner. The round's state is derived again, so a post
+    """approved -> scheduled at the slot time; when every variant goes out ahead, at the slot or
+    after UNDO_WINDOW, whichever is sooner. The round's state is derived again, so a post
     undone and approved again starts clean."""
     async with AsyncSession(engine) as s, s.begin():
         rows = (
             await s.execute(
-                select(Post.id, CalendarSlot.starts_at)
+                select(Post.id, Post.brand_id, CalendarSlot.starts_at)
                 .join(CalendarSlot, CalendarSlot.id == Post.slot_id)
                 .where(Post.status == "approved", not_deleting(Post.workspace_id))
                 .order_by(Post.created_at, Post.id)
@@ -71,7 +76,7 @@ async def _schedule(engine: AsyncEngine, publishers: Mapping[Platform, Publisher
                 .with_for_update(of=Post, skip_locked=True)
             )
         ).all()
-        platforms: dict[Any, list[str]] = {post_id: [] for post_id, _ in rows}
+        platforms: dict[Any, list[str]] = {post_id: [] for post_id, _, _ in rows}
         found = await s.execute(
             select(PostVariant.post_id, PostVariant.platform).where(
                 PostVariant.post_id.in_(platforms)
@@ -79,9 +84,26 @@ async def _schedule(engine: AsyncEngine, publishers: Mapping[Platform, Publisher
         )
         for post_id, platform in found:
             platforms[post_id].append(platform)
+        connected = {
+            (brand_id, platform)
+            for brand_id, platform in await s.execute(
+                select(SocialAccount.brand_id, SocialAccount.platform).where(
+                    SocialAccount.brand_id.in_({brand_id for _, brand_id, _ in rows}),
+                    SocialAccount.disconnected_at.is_(None),
+                )
+            )
+        }
         count = 0
-        for post_id, starts_at in rows:
-            ahead = all(publishers[cast(Platform, p)].publishes_ahead for p in platforms[post_id])
+        for post_id, brand_id, starts_at in rows:
+            unconnected = {
+                p
+                for p in platforms[post_id]
+                if p in AHEAD_UNCONNECTED and (brand_id, p) not in connected
+            }
+            ahead = all(
+                p in unconnected or publishers[cast(Platform, p)].publishes_ahead
+                for p in platforms[post_id]
+            )
             result = await s.execute(
                 update(Post)
                 .where(Post.id == post_id, Post.status == "approved")
@@ -90,6 +112,7 @@ async def _schedule(engine: AsyncEngine, publishers: Mapping[Platform, Publisher
                     publish_at=func.least(starts_at, func.now() + UNDO_WINDOW)
                     if ahead
                     else starts_at,
+                    export_ahead=ahead and bool(unconnected),
                     publish_round=Post.publish_round + 1,
                     publish_recoveries=0,
                     publish_job_id=None,

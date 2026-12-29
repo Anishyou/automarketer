@@ -54,6 +54,14 @@ def valid(platform: str) -> dict[str, Any]:
     return out
 
 
+class TestFR_H8:
+    def test_fr_h8_the_longest_linkedin_post_has_room_for_its_link(self) -> None:
+        copy: Any = model("linkedin")(**worst("linkedin"))
+        text = f"{copy.hook}\n\n{copy.body}\n\n{copy.cta}"
+        caption = pg().compose("linkedin", text, copy.hashtags)
+        assert LIMITS["linkedin"] - len(caption) >= 100
+
+
 class TestFR_E1:
     @pytest.mark.parametrize("platform", list(LIMITS))
     def test_fr_e1_5_worst_case_caption_fits_every_platform(self, platform: str) -> None:

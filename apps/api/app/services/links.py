@@ -23,7 +23,7 @@ from app.core.settings import get_settings
 from app.domain.brands import Brand, BrandProfileVersion
 from app.domain.links import LinkClick, ShortLink
 from app.domain.posts import PostVariant
-from app.domain.strategy import Platform
+from app.domain.strategy import LINK_IN_TEXT, Platform
 from app.services import post_generation, rate_limit
 from app.services.compliance.gate import URL_TRAILING
 from app.services.strategy import calendar
@@ -122,9 +122,14 @@ def _matches(text: str) -> list[str]:
     return [_url(m) for m in URL.findall(text)]
 
 
-def published_length(platform: Platform, text: str, hashtags: list[str]) -> int:
+def published_length(
+    platform: Platform, text: str, hashtags: list[str], link: str | None = None
+) -> int:
     """The caption's length once every rewritable URL in `text` is a short URL on the current
-    origin."""
+    origin, with the `link` where it is sent in the text."""
+    if link and platform in LINK_IN_TEXT:
+        sent = as_sent("", None, link)[2]
+        return published_length(platform, text, hashtags) + len(f"\n\n{sent}")
     urls = [u for u in _matches(text) if rewritable(u)]
     caption = post_generation.compose(platform, text, hashtags)
     return len(caption) - sum(map(len, urls)) + len(urls) * (len(origin()) + SHORT_EXTRA)

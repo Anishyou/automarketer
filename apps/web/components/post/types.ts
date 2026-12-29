@@ -232,4 +232,4 @@ export type ResultsView =
   | { state: "ready"; tiles: ResultTile[]; notes: string[]; removed: boolean };
 
 // The platforms whose live posts we can remove (the API's UNPUBLISHABLE, in view ids).
-export const REMOVABLE_ON: Platform[] = ["facebook", "google_business"];
+export const REMOVABLE_ON: Platform[] = ["facebook", "google_business", "linkedin"];

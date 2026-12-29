@@ -64,9 +64,12 @@ the demo user and its `Demo workspace` first.
 Before go-live with `PROVIDERS=real`, confirm with the publishing partner what this release checked
 only against the FakeAggregator and the contract fixtures in `apps/api/tests/fixtures/aggregator/`:
 the delete contract (`DELETE /api/post` with `{"id", "platforms"}`, used by Remove on the post page),
-that Instagram posts can't be removed through it (Remove is offered for Facebook and Google Business
-only), and that the publish bucket (5 at once, then one every 72 minutes per profile and platform)
+that Instagram posts can't be removed through it (Remove is offered for every other platform), LinkedIn's
+media limits and the names of its numbers (`MEDIA_RULES` and `METRIC_FIELDS`), and that the publish bucket (5 at once, then one every 72 minutes per profile and platform)
 fits the partner's per-profile limits.
+
+A brand whose profile at the partner already has LinkedIn linked starts publishing there on its own at the
+next account sync after the release that added LinkedIn; before, its LinkedIn posts came as a ZIP.
 
 ## Security headers
 

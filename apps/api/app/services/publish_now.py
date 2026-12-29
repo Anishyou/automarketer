@@ -50,7 +50,11 @@ async def publish_now(
     clock = await db.scalar(select(func.clock_timestamp()))
     assert clock is not None
     if post.status == "scheduled" and post.publish_at is not None and post.publish_at <= clock:
-        return post  # already due: a repeat call changes nothing
+        # Already due: a repeat call changes nothing, but one that was due only as a ZIP may now go
+        # live before its slot.
+        post.export_ahead = False
+        await db.commit()
+        return post
     latest: dict[uuid.UUID, PublishAttempt] = {}
     for a in await db.scalars(
         select(PublishAttempt)
@@ -68,6 +72,7 @@ async def publish_now(
         )
     post.publish_round += 1
     post.publish_recoveries = 0
+    post.export_ahead = False
     post.failure_reason = None
     if await possibly_live(db, post_id):
         for key, value in (await requeue(db, workspace_id, post_id, timedelta(0))).items():

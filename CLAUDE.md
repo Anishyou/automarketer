@@ -323,7 +323,7 @@ make build       # docker build api + next build
   moving the post to `needs_review` without an event. Fallback codes (outcome `fallback`, the interim photo stays):
   `too_few_photos`, `photo_unusable` (a reviewer's scene), `moderation_unavailable`, `quota_exceeded`, `request_limit` (the gate hit the requests cap),
   `cancelled` (also a cancel during an error), `photo_deleted`, `render_failed`, `output_invalid`, logged as
-  `video_render_fallback`. `assets.soft_delete` of a photo also deletes the rendered videos made from it. MEDIA_RULES `video_max_bytes` (Instagram 300 MiB, Facebook 1024 MiB, GBP None, so
+  `video_render_fallback`. `assets.soft_delete` of a photo also deletes the rendered videos made from it. MEDIA_RULES `video_max_bytes` (Instagram 300 MiB, Facebook 1024 MiB, LinkedIn 500 MiB, GBP None, so
   exported) lets an MP4 through the aggregator; the digest shows a video as a note, never an `<img>`, and so
   does the approval landing page (`ApprovalPostOut.video_note`, from `links.video_note`, shared with the digest).
   `VariantOut.video` and `poster_asset_id` (the first scene photo; built by `posts.post_outs`, one asset query per
@@ -573,8 +573,8 @@ make build       # docker build api + next build
   `templates/publish_notice.{html,txt}`; tests call `tests.helpers.park_notices` before a `run_once`
 - Publishing (FR-H2..H4, FR-H6, NFR-R2): publishers in `app/providers/publishers/` (`Publisher`, `PostSpec`,
   `PublishResult`, `PublishError(code, message, retryable)` in `base.py`; `FakePublisher` (fake); `ExportPublisher`, a
-  byte-stable ZIP at `storage.keys.export_key`; `build_publishers` maps IG/FB/GBP to one `AggregatorPublisher` in both
-  modes and LinkedIn to `ExportPublisher`; unlinked platforms and media outside `MEDIA_RULES` export too; the whole
+  byte-stable ZIP at `storage.keys.export_key`; `build_publishers` maps every platform to one `AggregatorPublisher` in both
+  modes; unlinked platforms and media outside `MEDIA_RULES` export too; the whole
   route (connection and `MEDIA_RULES`, `publishers.aggregator.route_key`) is decided once in `publishing._spec` before
   the write-ahead, recorded as `publish_attempts.via_aggregator`, and kept by a re-send (`PostSpec.route_fixed`: the
   publisher never derives it again); `PLATFORM_NAMES` lives in
@@ -582,7 +582,9 @@ make build       # docker build api + next build
   failure reasons, `UNDO_WINDOW`) in `app/services/publishing.py` (`publish_post`: per-post advisory lock,
   write-ahead attempts, guarded writes; an in-doubt attempt is only ever re-sent with its own key; a post that is or
   may be live (`possibly_live`) never returns to `scheduled`, it stays `publishing` under a new job from `requeue`);
-  `app/workers/scheduler.py` `tick` (schedule approved, publishes_ahead posts at the slot or after `UNDO_WINDOW`;
+  `app/workers/scheduler.py` `tick` (schedule approved, publishes_ahead posts and those of `AHEAD_UNCONNECTED` platforms
+  (LinkedIn) the brand has not connected at the slot or after `UNDO_WINDOW`, whichever is sooner; the latter are
+  marked `posts.export_ahead`, and a run that finds the platform connected by then defers to the slot;
   reconcile stopped runs; claim due posts with SKIP LOCKED; then the digests, the post jobs and
   `review.recover`, `calendar.top_up` and `autopilot.run`: eight steps), run by the worker every 30 s (`Worker(tick=…)`); storage
   errors in `ExportPublisher` are retryable `PublishError`s; the `publish` job in
@@ -597,7 +599,7 @@ make build       # docker build api + next build
   `PUBLISH_BUCKET_CAPACITY` 5, `PUBLISH_BUCKET_INTERVAL` 72 minutes) after the refusals pass; an empty bucket writes no attempt (and discards a new
   attempt's links) and ends the run with outcome `deferred`: `scheduled` at now + wait, or `publishing` under
   `requeue` when `possibly_live`; no recovery or notice is counted. Unpublish (FR-H6): `Publisher.delete` (the base
-  raises `unpublish_unsupported`; `AggregatorPublisher` sends it for `UNPUBLISHABLE` = Facebook and GBP), `POST
+  raises `unpublish_unsupported`; `AggregatorPublisher` sends it for `UNPUBLISHABLE` = all but Instagram), `POST
   /v1/posts/{post_id}/unpublish` (same router, write = edit, body `{platform}`) runs `app/services/unpublish.py` under
   the post's publish lock (409 `publish_busy`, `not_unpublishable`, `account_disconnected`; a partner error is a 502
   with its code) and stamps `publish_attempts.unpublished_at` (the attempt stays `succeeded`; the post's status, links
@@ -618,7 +620,7 @@ make build       # docker build api + next build
 - Aggregator (FR-H8, NFR-C1, NFR-S6): `app/providers/aggregator/` — `AggregatorClient` (`client.py`: the
   Ayrshare-compatible contract over `SafeHttpClient.post`/`delete`/`get(follow_redirects=False)`; `delete` is
   `DELETE /api/post` with `{"id", "platforms"}`; `AggregatorError(code, retryable)`, `AggregatorInDoubt`,
-  `ERROR_CODES`, `facebook_text`), `FakeAggregator` (`fake.py`: in-process server, `linked`, `fail_next`,
+  `ERROR_CODES`, `post_text`: the text with the link at its end on the `LINK_IN_TEXT` platforms, Facebook and LinkedIn), `FakeAggregator` (`fake.py`: in-process server, `linked`, `fail_next`,
   `fail_after_record`, `deleted`), `build_aggregator` (`app.state.aggregator`; `.fake` in fake mode);
   `app/providers/publishers/aggregator.py` — `AggregatorPublisher` (`MEDIA_RULES`, `MESSAGES`, the export fallback;
   `validate` refuses an Instagram caption with more than `INSTAGRAM_HASHTAGS` (10) hashtags, typed ones included);

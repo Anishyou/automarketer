@@ -53,8 +53,8 @@ api = test_publishing.api
 social_app = test_social_accounts.social_app
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "aggregator"
-WIRE = {"instagram": "instagram", "facebook": "facebook", "gbp": "gmb"}
-ASPECT = {"instagram": "4:5", "facebook": "1:1", "gbp": "1:1"}
+WIRE = {"instagram": "instagram", "facebook": "facebook", "gbp": "gmb", "linkedin": "linkedin"}
+ASPECT = {"instagram": "4:5", "facebook": "1:1", "gbp": "1:1", "linkedin": "1:1"}
 UNREADABLE = "This brand's publishing connection can't be read."
 PERMANENT = {
     "error_not_linked": (
@@ -93,7 +93,7 @@ def retry_delay() -> timedelta:
 
 
 class Agg:
-    """One AggregatorPublisher on instagram, facebook and gbp of the rig: the fake-mode
+    """One AggregatorPublisher on every platform of the rig: the fake-mode
     client (or `client`), the fake-mode SecretBox and the rig's storage."""
 
     def __init__(self, r: Rig, *, client: Any = None, export: Any = None) -> None:
@@ -106,7 +106,7 @@ class Agg:
         self.publisher = mod("app.providers.publishers.aggregator").AggregatorPublisher(
             self.client, self.box, r.storage, self.export
         )
-        r.route(instagram=self.publisher, facebook=self.publisher, gbp=self.publisher)
+        r.route(**dict.fromkeys(WIRE, self.publisher))
 
     def sent(self) -> list[httpx.Request]:
         return [q for q in self.fake.requests if q.url.path == "/api/post"]
@@ -216,8 +216,8 @@ class TestFR_H8:
         client, store = api
         r = Rig(committed, store)
         a = Agg(r)
-        s, job_id = await claimed(r, platforms=("instagram", "facebook", "gbp"))
-        key = await a.link(s.brand_id)
+        s, job_id = await claimed(r, platforms=tuple(WIRE))
+        key = await a.link(s.brand_id, tuple(WIRE))
         await sql(
             r.engine,
             "UPDATE post_variants SET first_comment = 'Recipe in the comments' WHERE id = :i",
@@ -228,8 +228,8 @@ class TestFR_H8:
         assert (await job_row(r.engine, job_id))["result"]["outcome"] == "published"
         attempts = {x["platform"]: x for x in await attempts_of(r.engine, s.post_id)}
         sent = {json.loads(q.content)["platforms"][0]: q for q in a.sent()}
-        assert len(a.sent()) == 3
-        assert set(sent) == {"instagram", "facebook", "gmb"}
+        assert len(a.sent()) == 4
+        assert set(sent) == set(WIRE.values())
         keys = mod("app.providers.storage.keys")
         for platform, wire in WIRE.items():
             attempt, request = attempts[platform], sent[wire]
@@ -252,13 +252,15 @@ class TestFR_H8:
             assert attempt["remote_id"] == answer["id"]
             [entry] = [e for e in answer["postIds"] if e["platform"] == wire]
             assert attempt["url"] == entry["postUrl"]
-        facebook_text = mod("app.providers.aggregator").facebook_text
-        fb, gmb, ig = (json.loads(sent[w].content) for w in ("facebook", "gmb", "instagram"))
+        fb, li, gmb, ig = (
+            json.loads(sent[w].content) for w in ("facebook", "linkedin", "gmb", "instagram")
+        )
         short = {}  # the links go out as short links (FR-I7)
-        for platform in ("facebook", "gbp"):
+        for platform in ("facebook", "gbp", "linkedin"):
             rows = await short_links(r.engine, s.variants[platform])
             short[platform] = {x["url_hash"]: x["short_url"] for x in rows}[sha(s.links[platform])]
-        assert fb["post"] == facebook_text(s.captions["facebook"], short["facebook"])
+        for body, platform in ((fb, "facebook"), (li, "linkedin")):
+            assert body["post"] == f"{s.captions[platform]}\n\n{short[platform]}"
         assert gmb["post"] == s.captions["gbp"]
         assert gmb["gmbOptions"] == {
             "callToAction": {"actionType": "learn_more", "url": short["gbp"]}

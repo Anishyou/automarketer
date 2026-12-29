@@ -30,6 +30,7 @@ from tests.unit.test_aggregator import (
 NAMES = {
     "analytics_instagram",
     "analytics_gbp",
+    "analytics_linkedin",
     "analytics_not_linked",
     "analytics_not_found",
     "analytics_rate_limited",

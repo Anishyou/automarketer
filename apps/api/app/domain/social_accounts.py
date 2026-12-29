@@ -4,7 +4,7 @@ encrypted, and one row per platform connection, the consent record."""
 import re
 import uuid
 from datetime import datetime
-from typing import Literal, get_args
+from typing import get_args
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, LargeBinary, String, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -12,10 +12,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.security import SecretBox, SecretUnreadable
 from app.db.base import Base, WorkspaceScoped
 from app.domain.posts import _one_of
+from app.domain.strategy import Platform
 
-# The platforms the aggregator connects in V0, in the order they are listed.
-SocialPlatform = Literal["instagram", "facebook", "gbp"]
-SOCIAL_PLATFORMS: tuple[SocialPlatform, ...] = get_args(SocialPlatform)
+# The platforms the aggregator connects, in the order they are listed.
+SOCIAL_PLATFORMS: tuple[Platform, ...] = get_args(Platform)
 # Also keeps CR and LF out of the Profile-Key header.
 PROFILE_KEY_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 

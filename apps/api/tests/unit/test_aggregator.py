@@ -31,6 +31,7 @@ REQUIRED = {
     "post_instagram",
     "post_facebook",
     "post_gbp",
+    "post_linkedin",
     "post_repeat_key",
     "error_not_linked",
     "error_media",
@@ -366,7 +367,7 @@ class TestFR_H8:
             "result": {"instagram": "nori.kitchen", "facebook": None, "gbp": "Nori Kitchen Paris"}
         }
         body = {
-            "activeSocialAccounts": ["instagram", 7, None, "linkedin", "gmb"],
+            "activeSocialAccounts": ["instagram", 7, None, "tiktok", "gmb"],
             "displayNames": [
                 {"platform": "instagram", "username": "\u200b\u0007"},
                 {"platform": "gmb", "username": "g" * 250},
@@ -376,10 +377,13 @@ class TestFR_H8:
         got, _ = await replay("linked_accounts", httpx.Response(200, json=body))
         assert got == {"result": {"instagram": None, "gbp": "g" * 200}}
 
-    def test_fr_h8_2_contract_facebook_text(self) -> None:
-        facebook_text = agg().facebook_text
-        assert facebook_text("Hi", None) == "Hi"
-        assert facebook_text("Hi", "https://nori.example") == "Hi\n\nhttps://nori.example"
+    def test_fr_h8_2_contract_the_link_ends_the_text_where_there_is_no_link_field(self) -> None:
+        post_text, link = agg().post_text, "https://nori.example"
+        for platform in ("facebook", "linkedin"):
+            assert post_text(platform, "Hi", None) == "Hi"
+            assert post_text(platform, "Hi", link) == f"Hi\n\n{link}"
+        for platform in ("instagram", "gbp"):
+            assert post_text(platform, "Hi", link) == "Hi"
 
     # AC 3: FakeAggregator against the fake fixtures
     async def fake_setup(self) -> tuple[Any, Any, str, str]:
@@ -429,6 +433,7 @@ class TestFR_H8:
             "post_instagram",
             "post_facebook",
             "post_gbp",
+            "post_linkedin",
             "post_repeat_key",
             "error_not_linked",
             "error_unauthorized",
@@ -470,7 +475,7 @@ class TestFR_H8:
 
     async def test_fr_h8_3_fake_linked_is_read_live(self) -> None:
         c, fake, key, _ = await self.fake_setup()
-        assert set(await c.linked_accounts(key)) == {"instagram", "facebook", "gbp"}
+        assert set(await c.linked_accounts(key)) == {"instagram", "facebook", "gbp", "linkedin"}
         fake.linked[key] = {"facebook": "Nori FB"}
         assert await c.linked_accounts(key) == {"facebook": "Nori FB"}
         fake.linked[key]["gbp"] = "Nori GBP"
@@ -558,16 +563,23 @@ class TestFR_H8:
         limit: int = mod("app.services.post_generation").PLATFORM_RULES[platform].limit
         return limit
 
-    async def test_fr_h8_6_validate_facebook_text_at_the_limit_passes(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("platform", "name"), [("facebook", "Facebook"), ("linkedin", "LinkedIn")]
+    )
+    async def test_fr_h8_6_validate_text_with_its_link_at_the_limit_passes(
+        self, tmp_path: Path, platform: str, name: str
+    ) -> None:
         p, box, _ = self.publisher(tmp_path)
         link = "https://nori.example/menu"
-        room = self.limit("facebook") - len(f"\n\n{link}")
-        exact = self.spec(box, caption="c" * room, link=link, media=self.media())
-        assert len(agg().facebook_text(exact.caption, link)) == self.limit("facebook")
+        room = self.limit(platform) - len(f"\n\n{link}")
+        exact = self.spec(box, platform=platform, caption="c" * room, link=link, media=self.media())
+        assert len(agg().post_text(platform, exact.caption, link)) == self.limit(platform)
         assert await p.validate(exact) == []
-        over = self.spec(box, caption="c" * (room + 1), link=link, media=self.media())
+        over = self.spec(
+            box, platform=platform, caption="c" * (room + 1), link=link, media=self.media()
+        )
         assert await p.validate(over) == [
-            f"The Facebook caption is over {self.limit('facebook')} characters."
+            f"The {name} caption is over {self.limit(platform)} characters."
         ]
 
     async def test_fr_h8_6_validate_instagram_needs_an_image(self, tmp_path: Path) -> None:
@@ -853,21 +865,23 @@ class TestFR_E2_VideoMedia:
         media = mod("app.providers.publishers.base").Media
         return media(key, content_type, ext, 1080, 1920, size)
 
-    @pytest.mark.parametrize("platform", ["instagram", "facebook"])
-    def test_fr_e2_21_an_mp4_fits_instagram_and_facebook(self, platform: str) -> None:
+    @pytest.mark.parametrize("platform", ["instagram", "facebook", "linkedin"])
+    def test_fr_e2_21_an_mp4_fits_every_platform_with_video(self, platform: str) -> None:
         assert rules().broken_rule(platform, self.video()) is None
 
     def test_fr_e2_21_gbp_takes_no_video(self) -> None:
         assert rules().broken_rule("gbp", self.video()) == "content_type"
         assert rules().MEDIA_RULES["gbp"].video_max_bytes is None
 
-    @pytest.mark.parametrize(("platform", "mib"), [("instagram", 300), ("facebook", 1024)])
+    @pytest.mark.parametrize(
+        ("platform", "mib"), [("instagram", 300), ("facebook", 1024), ("linkedin", 500)]
+    )
     def test_fr_e2_21_the_video_size_limit_is_inclusive(self, platform: str, mib: int) -> None:
         assert rules().MEDIA_RULES[platform].video_max_bytes == mib * MiB
         assert rules().broken_rule(platform, self.video(size=mib * MiB)) is None
         assert rules().broken_rule(platform, self.video(size=mib * MiB + 1)) == "max_bytes"
 
-    @pytest.mark.parametrize("platform", ["instagram", "facebook", "gbp"])
+    @pytest.mark.parametrize("platform", ["instagram", "facebook", "gbp", "linkedin"])
     def test_fr_e2_21_other_video_types_stay_content_type(self, platform: str) -> None:
         assert rules().broken_rule(platform, self.video("video/quicktime")) == "content_type"
 

@@ -934,7 +934,10 @@ async def _variant_values(
             values["asset_id"] = current.parent_id
     values.update(await _slide_values(db, post, variant, change, values))
     length = links.published_length(
-        platform, values.get("text", variant.text), values.get("hashtags", variant.hashtags)
+        platform,
+        values.get("text", variant.text),
+        values.get("hashtags", variant.hashtags),
+        variant.link,
     )
     if length > rule.limit:  # each link counted as the short URL it is sent as
         raise AppError(
