@@ -11,7 +11,7 @@ from PIL import Image, ImageColor, ImageDraw
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from app.core.errors import AppError
-from app.core.text_layout import SHRINK_STEPS, load_font, text_image
+from app.core.text_layout import SHRINK_STEPS, ink, load_font, text_image
 from app.services import asset_media
 
 log = structlog.get_logger()
@@ -124,14 +124,6 @@ def _image(data: bytes) -> Image.Image:
     return asset_media.decode(data, ext)
 
 
-def _ink(colour: str) -> str:
-    """Black or white, whichever has the higher WCAG contrast on colour (the web's inkOn)."""
-    channels = [c / 255 for c in ImageColor.getrgb(colour)[:3]]
-    r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels)
-    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
-    return "white" if 1.05 / lum >= lum / 0.05 else "black"
-
-
 def _headline(spec: OverlaySpec, unit: int, width: int, height: int, fill: str) -> Image.Image:
     """The headline shrunk until it fits width x height; untrusted metrics fail after the limit."""
     assert spec.headline is not None
@@ -184,7 +176,7 @@ def compose(spec: OverlaySpec) -> Image.Image:
         band_h = bar
         text = None
         if spec.headline:
-            text = _headline(spec, unit, text_w, text_h, _ink(spec.colour))
+            text = _headline(spec, unit, text_w, text_h, ink(spec.colour))
             band_h = text.height + 2 * pad
         band = _solid((width, band_h), spec.colour)
         if text is not None:

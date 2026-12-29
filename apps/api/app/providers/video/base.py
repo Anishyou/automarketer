@@ -1,10 +1,12 @@
-"""The VideoProvider interface (FR-F1, FR-F8) and the one slideshow template's timings."""
+"""The VideoProvider interface (FR-F1, FR-F8) and the slideshow's timings."""
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal, Protocol, Self
 
 from pydantic import BaseModel, Field, model_validator
+
+from app.providers.video.templates import DEFAULT, Template, template
 
 SIZES = {"9:16": (1080, 1920), "1:1": (1080, 1080), "16:9": (1920, 1080)}
 FPS = 30
@@ -28,6 +30,8 @@ class SlideshowSpec(BaseModel):
     handle: str | None = Field(default=None, max_length=40)
     logo: bytes | None = None
     font: bytes | None = None  # a brand TTF/OTF
+    template: Template = Field(default_factory=lambda: template(DEFAULT))
+    colour: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")  # the brand's first
 
     @property
     def has_end_card(self) -> bool:

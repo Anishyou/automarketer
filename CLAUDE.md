@@ -207,6 +207,9 @@ make build       # docker build api + next build
   that job ended and the post still waits for it (`rewrite` prop);
   `apps/web/lib/api/post-detail.ts` — the reads, `toDetail`/`toPublish`/`toResults` (attempt-keyed live and export
   links, http(s) only; `removable`/`removed`, `allRemoved`), `publishNow` and `unpublish`
+- `apps/web/app/(app)/posts/[id]/video/` — the video page (`VideoEditor` in `components/post/video-editor.tsx`, with the
+  drawn scene as its `frame` prop; the prototype draws it with CSS); `apps/web/lib/api/video.ts` — `getVideo`,
+  `getFrame` (a data URL) and `renderVideo`
 - `apps/web/app/(app)/settings/social-accounts/` — social accounts for `?brand={id}` (`SocialAccountsSettings` in
   `components/settings/social-accounts-settings.tsx`; `SettingsHeader`/`Rows` in `components/settings/section.tsx`):
   032's `GET …/social-accounts`, one `POST …/sync` per visit (and on a back/forward-cache return), `POST …/connect`
@@ -307,16 +310,27 @@ make build       # docker build api + next build
   (the interim first; row, storage, `ffmpeg.check_image` and moderation checks), the brand name, `@handle`, newest
   logo (moderated too) and ttf/otf font as text layers, `VIDEO_ASPECT` per platform, charges `renders` and renders with the
   `JobContext` as `RenderControl` (progress, cancel), stores it with `assets.create_rendered` (marker
-  `RENDER_PROVIDER`/`RENDER_MODEL` in `provider`/`model`, `prompt_used` holding the scene ids as JSON; read with
+  `RENDER_PROVIDER`/`RENDER_MODEL` in `provider`/`model`, `prompt_used` holding the script as JSON; read with
   `assets.is_rendered`/`scene_ids`), runs `check_variant` (no image bytes for a rendered video) and attaches it,
   moving the post to `needs_review` without an event. Fallback codes (outcome `fallback`, the interim photo stays):
-  `too_few_photos`, `moderation_unavailable`, `quota_exceeded`, `request_limit` (the gate hit the requests cap),
+  `too_few_photos`, `photo_unusable` (a reviewer's scene), `moderation_unavailable`, `quota_exceeded`, `request_limit` (the gate hit the requests cap),
   `cancelled` (also a cancel during an error), `photo_deleted`, `render_failed`, `output_invalid`, logged as
   `video_render_fallback`. `assets.soft_delete` of a photo also deletes the rendered videos made from it. MEDIA_RULES `video_max_bytes` (Instagram 300 MiB, Facebook 1024 MiB, GBP None, so
   exported) lets an MP4 through the aggregator; the digest shows a video as a note, never an `<img>`, and so
   does the approval landing page (`ApprovalPostOut.video_note`, from `links.video_note`, shared with the digest).
   `VariantOut.video` and `poster_asset_id` (the first scene photo; built by `posts.post_outs`, one asset query per
   response) let the review queue and the post page play the MP4 via `PlatformPreview`'s `video`
+- Video script and templates (FR-F3, FR-F7): the templates are `app/providers/video/templates/{clean,bold,story}.yaml`,
+  read by `templates.py` (`templates()`, `template(id)` with the default for an unknown id; `SlideshowSpec.template` and
+  `colour`); `ffmpeg.frame(spec, scene)` draws one scene as a PNG with the code the render uses. `VideoScript`/`VideoScene`
+  in `app/domain/video.py` are stored as the rendered asset's `prompt_used` (`assets.script_of`; a video from before
+  scripts holds a JSON list of photo ids). `app/services/video_script.py` `write` asks the text model for one scene per
+  photo (always `SCENES` (5), photos repeat in order; a provider error gives a video without text, `quota_exceeded` is
+  raised); a new video takes the template of the brand's newest one. The text on the photos goes through the gate in
+  `check_variant` and into the approval email (`links.video_note`). Router `app/api/video.py`: `GET /v1/posts/{post_id}/video`
+  (409 `not_a_video`), `POST …/video/preview` (a PNG, nothing stored; a viewer may call it) and `POST …/video` (`{base_version, template, scenes}`,
+  3 to 8 scenes of real photos): `review.rerender` adds an `edit` event with a `video` diff and queues the render with
+  `script` in its payload; until it works, and for good when it fails, the post keeps the earlier video (`EARLIER_FOR`)
 - `apps/api/app/services/overlay.py` — overlay/branding step (FR-E4): `compose`/`render` (CPU-bound, run in a
   thread) an `OverlaySpec` onto a base image with the `band`, `caption` or `corner` template inside the
   placement's `SAFE_ZONES` box; text is laid out by `app/core/text_layout.py` (`load_font`, `wrap`, `text_image`,

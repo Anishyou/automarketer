@@ -1083,6 +1083,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/posts/{post_id}/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Video
+         * @description 409 `not_a_video` for a post without a slideshow.
+         */
+        get: operations["get_video_v1_posts__post_id__video_get"];
+        put?: never;
+        /**
+         * Render Video
+         * @description Renders the video again; the post waits in `generating` for its `pending_job_id`.
+         */
+        post: operations["render_video_v1_posts__post_id__video_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/posts/{post_id}/video/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Frame
+         * @description FR-F7: one scene as the video will show it, as a PNG. Nothing is stored.
+         */
+        post: operations["preview_frame_v1_posts__post_id__video_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/posts/{post_id}/attempts": {
         parameters: {
             query?: never;
@@ -2778,6 +2822,12 @@ export interface components {
             /** Job Id */
             job_id: string | null;
         };
+        /** PreviewIn */
+        PreviewIn: {
+            /** Template */
+            template: string;
+            scene: components["schemas"]["SceneIn"];
+        };
         /** Product */
         Product: {
             /** Name */
@@ -2982,6 +3032,18 @@ export interface components {
              * @enum {string}
              */
             role: "admin" | "editor" | "viewer";
+        };
+        /** SceneIn */
+        SceneIn: {
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Caption */
+            caption?: string | null;
+            /** Voice Over */
+            voice_over?: string | null;
         };
         /** Shot */
         Shot: {
@@ -3226,6 +3288,15 @@ export interface components {
             country: string | null;
         };
         Strs: string[];
+        /** TemplateOut */
+        TemplateOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+        };
         /** TodayOut */
         TodayOut: {
             posts: components["schemas"]["CapOut"];
@@ -3404,6 +3475,43 @@ export interface components {
             created_by: string | null;
             /** Note */
             note: string | null;
+        };
+        /** VideoIn */
+        VideoIn: {
+            /** Base Version */
+            base_version: number;
+            /** Template */
+            template: string;
+            /** Scenes */
+            scenes: components["schemas"]["SceneIn"][];
+        };
+        /** VideoOut */
+        VideoOut: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "instagram" | "facebook" | "gbp" | "linkedin";
+            /** Aspect */
+            aspect: string;
+            /** Template */
+            template: string;
+            /** Templates */
+            templates: components["schemas"]["TemplateOut"][];
+            /** Scenes */
+            scenes: components["schemas"]["VideoScene"][];
+        };
+        /** VideoScene */
+        VideoScene: {
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Caption */
+            caption?: string | null;
+            /** Voice Over */
+            voice_over?: string | null;
         };
         /** VoiceJobOut */
         VoiceJobOut: {
@@ -6167,6 +6275,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkApproveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_video_v1_posts__post_id__video_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    render_video_v1_posts__post_id__video_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VideoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_frame_v1_posts__post_id__video_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
                 };
             };
             /** @description Validation Error */

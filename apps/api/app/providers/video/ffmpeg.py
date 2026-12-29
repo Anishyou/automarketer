@@ -18,9 +18,9 @@ from typing import Any
 
 import imageio_ffmpeg  # type: ignore[import-untyped]
 import structlog
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageColor, ImageDraw, ImageOps
 
-from app.core.text_layout import SHRINK_STEPS, load_font, text_image
+from app.core.text_layout import SHRINK_STEPS, ink, load_font, text_image
 from app.providers.text.base import ProviderError
 from app.providers.video.base import (
     FPS,
@@ -31,17 +31,19 @@ from app.providers.video.base import (
     SlideshowSpec,
     VideoProvider,
 )
+from app.providers.video.templates import Paint
 
 log = structlog.get_logger()
 
 MAX_INPUT_BYTES = 25 * 1024 * 1024
 MAX_PIXELS = 40_000_000
 FORMATS = ["JPEG", "PNG", "WEBP"]
-ZOOM = 0.10  # Ken Burns: zoom in by about 10 % over a scene
 MARGIN = 0.08  # text layers stay this far from every edge (FR-F2 asks for at least 6 %)
 # Sizes relative to the frame's shorter side; the logo's is relative to the usable height.
-CAPTION_PX, TITLE_PX, CTA_PX, HANDLE_PX, LOGO_H = 0.045, 0.085, 0.065, 0.04, 0.35
+TITLE_PX, CTA_PX, HANDLE_PX, LOGO_H = 0.085, 0.065, 0.04, 0.35
 STDERR_TAIL = 1000
+PAINTS = {"black": "#000000", "white": "#FFFFFF"}
+PREVIEW_W = 540  # a preview frame's width
 
 
 def _invalid() -> ProviderError:
@@ -78,20 +80,27 @@ def check_font(data: bytes) -> None:
         raise ProviderError("invalid_font", retryable=False) from None
 
 
+def _paint(spec: SlideshowSpec, name: Paint) -> str:
+    return (spec.colour or "#000000") if name == "brand" else PAINTS[name]
+
+
 def _layer(
     size: tuple[int, int],
     blocks: list[tuple[str | Image.Image, float]],
-    font: bytes | None,
+    spec: SlideshowSpec,
     *,
     caption: bool,
 ) -> Image.Image:
     """A full-frame transparent PNG with the blocks stacked and centred inside the margin.
 
-    Captions sit at the bottom on a dark backing; cards are centred. Everything shrinks until
-    the stack fits; a font whose text still doesn't fit after SHRINK_STEPS is invalid input.
+    Captions sit where the template puts them, on its box; cards are centred. Everything shrinks
+    until the stack fits; a font whose text still doesn't fit after SHRINK_STEPS is invalid input.
     """
     w, h = size
     unit = min(w, h)
+    style = spec.template.caption
+    behind = _paint(spec, style.box if caption else spec.template.card)
+    fill = ink(behind)
     pad = round(unit * 0.02) if caption else 0
     max_w = int(w * (1 - 2 * MARGIN)) - 2 * pad
     max_h = int(h * (1 - 2 * MARGIN)) - 2 * pad
@@ -106,7 +115,9 @@ def _layer(
                 parts.append(logo)
             else:
                 px = max(1, round(unit * rel * scale))
-                parts.append(text_image(value, load_font(font, px), max_w, max_h))
+                stroke = round(px * style.weight) if caption else 0
+                text = value.upper() if caption and style.uppercase else value
+                parts.append(text_image(text, load_font(spec.font, px), max_w, max_h, fill, stroke))
         fitted = [p for p in parts if p is not None]
         stack_h = sum(p.height for p in fitted) + gap * (len(fitted) - 1)
         if len(fitted) == len(parts) and stack_h <= max_h:
@@ -114,15 +125,44 @@ def _layer(
     else:
         raise _invalid()
     layer = Image.new("RGBA", size, (0, 0, 0, 0))
-    top = h - round(h * MARGIN) - pad - stack_h if caption else (h - stack_h) // 2
+    edge = round(h * MARGIN) + pad
+    top = (h - stack_h) // 2
+    if caption and style.position != "middle":
+        top = edge if style.position == "top" else h - edge - stack_h
     if caption:
-        half = max(p.width for p in fitted) // 2
-        box = (w // 2 - half - pad, top - pad, w // 2 + half + pad, top + stack_h + pad)
-        ImageDraw.Draw(layer).rounded_rectangle(box, radius=pad, fill=(0, 0, 0, 150))
+        half = w // 2 if style.band else max(p.width for p in fitted) // 2 + pad
+        box = (w // 2 - half, top - pad, w // 2 + half, top + stack_h + pad)
+        # Black is see-through, so the photo stays visible behind it.
+        alpha = 150 if style.box == "black" else 255
+        ImageDraw.Draw(layer).rounded_rectangle(
+            box, radius=0 if style.band else pad, fill=(*ImageColor.getrgb(behind)[:3], alpha)
+        )
     for part in fitted:
         layer.alpha_composite(part.convert("RGBA"), ((w - part.width) // 2, top))
         top += part.height + gap
     return layer
+
+
+def _photo(data: bytes, size: tuple[int, int]) -> Image.Image:
+    return ImageOps.fit(_decode(data, size).convert("RGB"), size, Image.Resampling.LANCZOS)
+
+
+def _caption(spec: SlideshowSpec, text: str) -> Image.Image:
+    return _layer(SIZES[spec.aspect], [(text, spec.template.caption.size)], spec, caption=True)
+
+
+def frame(spec: SlideshowSpec, scene: int = 0) -> bytes:
+    """FR-F7: one scene as the video will show it, as a small PNG, without a render. CPU-bound."""
+    if spec.font is not None:
+        check_font(spec.font)
+    size = SIZES[spec.aspect]
+    im = _photo(spec.scenes[scene].image, size)
+    if text := spec.scenes[scene].caption:
+        im.paste(layer := _caption(spec, text), (0, 0), layer)
+    im.thumbnail((PREVIEW_W, PREVIEW_W * size[1]))
+    out = io.BytesIO()
+    im.save(out, "PNG")
+    return out.getvalue()
 
 
 def _save(im: Image.Image, path: Path) -> Path:
@@ -148,14 +188,16 @@ def _prepare(spec: SlideshowSpec, root: Path) -> list[str]:
         ends.append(round(total * FPS))
     frames = [end - start for start, end in itertools.pairwise([0, *ends])]
 
+    # Six hex digits: the spec's pattern lets nothing else into the filtergraph.
+    card_colour = _paint(spec, spec.template.card).removeprefix("#")
     graph: list[str] = []
     labels: list[str] = []
 
     def card(blocks: list[tuple[str | Image.Image, float]], name: str) -> None:
         k = len(labels)
-        i = add(_layer(size, blocks, spec.font, caption=False), name)
+        i = add(_layer(size, blocks, spec, caption=False), name)
         graph.append(
-            f"color=c=black:s={w}x{h}:r={FPS}:d={frames[k] / FPS}[b{k}];"
+            f"color=c=0x{card_colour}:s={w}x{h}:r={FPS}:d={frames[k] / FPS}[b{k}];"
             f"[b{k}][{i}:v]overlay=0:0,format=yuv420p,setsar=1[s{k}]"
         )
         labels.append(f"[s{k}]")
@@ -164,18 +206,13 @@ def _prepare(spec: SlideshowSpec, root: Path) -> list[str]:
         card([(spec.title, TITLE_PX)], "title")
     for n, scene in enumerate(spec.scenes):
         k = len(labels)
-        photo = ImageOps.fit(
-            _decode(scene.image, size).convert("RGB"), size, Image.Resampling.LANCZOS
-        )
-        i = add(photo, f"scene{n}")
+        i = add(_photo(scene.image, size), f"scene{n}")
         zoom = (
-            f"[{i}:v]zoompan=z=1+{ZOOM}*on/{frames[k]}:x=iw/2-iw/zoom/2:y=ih/2-ih/zoom/2"
+            f"[{i}:v]zoompan=z=1+{spec.template.zoom}*on/{frames[k]}:x=iw/2-iw/zoom/2:y=ih/2-ih/zoom/2"
             f":d={frames[k]}:s={w}x{h}:fps={FPS}"
         )
         if scene.caption:
-            c = add(
-                _layer(size, [(scene.caption, CAPTION_PX)], spec.font, caption=True), f"caption{n}"
-            )
+            c = add(_caption(spec, scene.caption), f"caption{n}")
             zoom += f"[z{k}];[z{k}][{c}:v]overlay=0:0"
         graph.append(f"{zoom},format=yuv420p,setsar=1[s{k}]")
         labels.append(f"[s{k}]")
@@ -192,7 +229,8 @@ def _prepare(spec: SlideshowSpec, root: Path) -> list[str]:
     for k in range(1, len(labels)):
         offset = (ends[k - 1] - k * round(XFADE_S * FPS)) / FPS
         graph.append(
-            f"{out}{labels[k]}xfade=transition=fade:duration={XFADE_S}:offset={offset}[x{k}]"
+            f"{out}{labels[k]}xfade=transition={spec.template.transition}"
+            f":duration={XFADE_S}:offset={offset}[x{k}]"
         )
         out = f"[x{k}]"
 

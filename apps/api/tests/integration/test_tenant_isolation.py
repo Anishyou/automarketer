@@ -3,6 +3,7 @@ workspace B by id, on any route and for any workspace-owned table. The route, ta
 lists come from the app itself, so a new one that this sweep does not cover fails here.
 Users without any workspace are covered in test_permissions."""
 
+import json
 import re
 import uuid
 from collections.abc import Iterator
@@ -36,6 +37,7 @@ from app.domain.strategy import Strategy
 from app.domain.usage import UsageRecord
 from app.domain.voice import VoicePost, VoiceProfile
 from app.domain.webhooks import Webhook
+from app.services.assets import RENDER_MODEL, RENDER_PROVIDER
 from tests.api.test_route_protection import MUTATING, PUBLIC, SESSION_ONLY, operations
 from tests.helpers import as_, make_app
 from tests.integration.test_brand_profile import profile
@@ -55,6 +57,8 @@ ID_FIELDS = {
     ("GET", "/v1/workspaces/{workspace_id}/review-queue", "cursor"),
     ("PATCH", "/v1/posts/{post_id}", "variants.asset_id"),
     ("PATCH", "/v1/posts/{post_id}", "variants.slide_ids"),
+    ("POST", "/v1/posts/{post_id}/video", "scenes.asset_id"),
+    ("POST", "/v1/posts/{post_id}/video/preview", "scene.asset_id"),
     ("POST", "/v1/workspaces/{workspace_id}/posts/approve", "posts.post_id"),
 }
 
@@ -191,6 +195,22 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
             )
         )
     ).id
+    video = (
+        await add(
+            Asset(
+                **of_brand,
+                variant="original",
+                type="video",
+                source="uploaded",
+                name=name,
+                ext="mp4",
+                size_bytes=1,
+                provider=RENDER_PROVIDER,
+                model=RENDER_MODEL,
+                prompt_used=json.dumps([str(asset)] * 3),
+            )
+        )
+    ).id
     slot = (
         await add(
             CalendarSlot(
@@ -225,6 +245,21 @@ async def seed(db: AsyncSession, name: str) -> Tenant:
             )
         )
     ).id
+    await add(
+        PostVariant(
+            **of_post,
+            platform="facebook",
+            text=name,
+            hashtags=[],
+            alt_text=name,
+            language="en",
+            visual_source="uploaded",
+            asset_id=video,
+            ai_generated=False,
+            visual_reason=name,
+            review_flags=[],
+        )
+    )
     of_variant = {**of_post, "post_variant_id": variant, "platform": "instagram"}
     await add(ReviewEvent(**of_post, actor_id=user, kind="edit", version=1, diff=[]))
     await add(
@@ -468,6 +503,20 @@ class TestNFR_S5_IdsInRequests:
         assert_no_trace(response, b)
         assert await rows(db_session, a) == mine
         assert await rows(db_session, b) == theirs
+
+    async def test_nfr_s5_another_workspaces_photo_cannot_go_in_a_video(
+        self, auth_client: AsyncClient, a: Tenant, b: Tenant
+    ) -> None:
+        ours, theirs = ({"asset_id": str(t.ids["asset_id"])} for t in (a, b))
+        path = a.path("/v1/posts/{post_id}/video")
+        body = {"base_version": 1, "template": "clean", "scenes": [ours, ours, theirs]}
+        for url, sent in (
+            (path, body),
+            (f"{path}/preview", {"template": "clean", "scene": theirs}),
+        ):
+            r = await auth_client.post(url, json=sent, headers=as_(a.token))
+            assert (r.status_code, r.json()["error"]["code"]) == (422, "asset_not_usable")
+            assert_no_trace(r, b)
 
     async def test_nfr_s5_bulk_approve_leaves_another_workspaces_post_alone(
         self, auth_client: AsyncClient, db_session: AsyncSession, a: Tenant, b: Tenant

@@ -28,6 +28,7 @@ from app.domain.jobs import FINISHED, Job, JobStatus
 from app.domain.posts import Post, PostVariant
 from app.domain.reviews import ReviewEvent
 from app.domain.strategy import Platform
+from app.domain.video import VideoScript
 from app.providers.publishers.base import Publisher
 from app.providers.registry import ProviderRegistry, serving
 from app.providers.storage.base import Storage
@@ -54,7 +55,7 @@ RECOVER_DELAY = timedelta(minutes=10)  # a short provider outage has passed by t
 # A check retries infrastructure errors (a moderation outage becomes a moderation_failed flag,
 # which retry clears); a regeneration's provider failures are not retryable.
 ATTEMPTS = {
-    "review_check": 3,
+    "review_check": post_generation.CHECK_ATTEMPTS,
     "post_regeneration": 1,
     "video_render": post_generation.RENDER_ATTEMPTS,
 }
@@ -251,6 +252,31 @@ async def rewrite(
     return post
 
 
+async def rerender(
+    db: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    post_id: uuid.UUID,
+    version: int,
+    script: VideoScript,
+) -> Post:
+    """FR-F7: the post's video made again from a reviewer's script. The post waits in `generating`
+    and keeps the old video until the new one is ready, and for good when it can't be made."""
+    post = await _lock(db, workspace_id, post_id)
+    _check_open(post, version)
+    variant, old = await video_render.video_of(db, post)
+    for asset_id in dict.fromkeys(s.asset_id for s in script.scenes):
+        if (await _usable_asset(db, post, asset_id)).source == "generated":
+            raise AppError("asset_not_usable", 422, "Videos are made only from real photos.")
+    post.status = "generating"
+    before, after = old.model_dump(mode="json"), script.model_dump(mode="json")
+    _event(db, post, "edit", user_id, diff=[_entry("video", variant.platform, before, after)])
+    await post_generation.enqueue_render(db, post, [], script)
+    await db.commit()
+    log.info("post_video_asked", post_id=str(post_id), version=post.version)
+    return post
+
+
 async def edit(
     db: AsyncSession,
     workspace_id: uuid.UUID,
@@ -374,7 +400,10 @@ async def retry(db: AsyncSession, workspace_id: uuid.UUID, post_id: uuid.UUID) -
         if kind == "video_render":
             last = await db.get(Job, post.pending_job_id) if post.pending_job_id else None
             avoid = [uuid.UUID(a) for a in (last.payload.get("avoid", []) if last else [])]
-            job = await post_generation.enqueue_render(db, post, avoid)
+            script = last.payload.get("script") if last else None
+            job = await post_generation.enqueue_render(
+                db, post, avoid, VideoScript.model_validate(script) if script else None
+            )
         else:
             job = await _enqueue(db, post, kind)
         await db.commit()

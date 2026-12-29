@@ -1034,7 +1034,7 @@ class TestFR_E4:
         assert mean_diff(got, want) <= 4
         for y in (1275, BOTTOM - THIN_BAR - 10):  # the band is taller than the thin bar
             assert near(got.getpixel((79, y)), rgb(BAND), 12), y
-        ink = rgb(overlay_mod()._ink(BAND))
+        ink = rgb(overlay_mod().ink(BAND))
         assert count_near(got, ink, 40, (90, 1082, 990, 1282)) >= 200
 
     async def test_fr_e4_1_the_base_focal_point_steers_the_crop(self, env: Env, rig: Rig) -> None:
@@ -1124,7 +1124,7 @@ class TestFR_E4:
         assert block_diff(got, want, 79 - 8, y - 8) <= 6  # the block around the pixel
         assert worst_margin(got, want) <= 6
         assert mean_diff(got, want) <= 4
-        ink = rgb(overlay_mod()._ink(BAND))
+        ink = rgb(overlay_mod().ink(BAND))
         assert count_near(got, ink, 40, (68, 68, 1012, 1282)) == 0
 
     async def test_fr_e4_4_headline_without_a_colour_is_the_caption(

@@ -109,8 +109,8 @@ test.describe("FR-N1 ac17 J6 request photos leads to the photo page", () => {
     await page.getByRole("button", { name: "Review profile" }).click({ timeout: 20000 });
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
-    await page.getByRole("button", { name: "Skip for now" }).click(); // accounts
     await page.getByRole("button", { name: "Skip for now" }).click(); // voice
+    await page.getByRole("button", { name: "Skip for now" }).click(); // accounts
     await expect(h1(page, "Ask for real photos")).toBeVisible();
     await page.getByRole("button", { name: "Send link" }).click();
     const [popup] = await Promise.all([

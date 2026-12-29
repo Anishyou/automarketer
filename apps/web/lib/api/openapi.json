@@ -4068,6 +4068,167 @@
         }
       }
     },
+    "/v1/posts/{post_id}/video": {
+      "get": {
+        "summary": "Get Video",
+        "description": "409 `not_a_video` for a post without a slideshow.",
+        "operationId": "get_video_v1_posts__post_id__video_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "post_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Post Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Render Video",
+        "description": "Renders the video again; the post waits in `generating` for its `pending_job_id`.",
+        "operationId": "render_video_v1_posts__post_id__video_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "post_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Post Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/posts/{post_id}/video/preview": {
+      "post": {
+        "summary": "Preview Frame",
+        "description": "FR-F7: one scene as the video will show it, as a PNG. Nothing is stored.",
+        "operationId": "preview_frame_v1_posts__post_id__video_preview_post",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "post_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Post Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/posts/{post_id}/attempts": {
       "get": {
         "summary": "List Attempts",
@@ -8745,6 +8906,24 @@
         ],
         "title": "PostReviewOut"
       },
+      "PreviewIn": {
+        "properties": {
+          "template": {
+            "type": "string",
+            "title": "Template"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/SceneIn"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "template",
+          "scene"
+        ],
+        "title": "PreviewIn"
+      },
       "Product": {
         "properties": {
           "name": {
@@ -9428,6 +9607,45 @@
           "role"
         ],
         "title": "RoleIn"
+      },
+      "SceneIn": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Asset Id"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "voice_over": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Over"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asset_id"
+        ],
+        "title": "SceneIn"
       },
       "Shot": {
         "properties": {
@@ -10157,6 +10375,29 @@
         "type": "array",
         "maxItems": 30
       },
+      "TemplateOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "description"
+        ],
+        "title": "TemplateOut"
+      },
       "TodayOut": {
         "properties": {
           "posts": {
@@ -10677,6 +10918,117 @@
           "note"
         ],
         "title": "VersionSummaryOut"
+      },
+      "VideoIn": {
+        "properties": {
+          "base_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Base Version"
+          },
+          "template": {
+            "type": "string",
+            "title": "Template"
+          },
+          "scenes": {
+            "items": {
+              "$ref": "#/components/schemas/SceneIn"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 3,
+            "title": "Scenes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "base_version",
+          "template",
+          "scenes"
+        ],
+        "title": "VideoIn"
+      },
+      "VideoOut": {
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "facebook",
+              "gbp",
+              "linkedin"
+            ],
+            "title": "Platform"
+          },
+          "aspect": {
+            "type": "string",
+            "title": "Aspect"
+          },
+          "template": {
+            "type": "string",
+            "title": "Template"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateOut"
+            },
+            "type": "array",
+            "title": "Templates"
+          },
+          "scenes": {
+            "items": {
+              "$ref": "#/components/schemas/VideoScene"
+            },
+            "type": "array",
+            "title": "Scenes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "platform",
+          "aspect",
+          "template",
+          "templates",
+          "scenes"
+        ],
+        "title": "VideoOut"
+      },
+      "VideoScene": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Asset Id"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "voice_over": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Over"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_id"
+        ],
+        "title": "VideoScene"
       },
       "VoiceJobOut": {
         "properties": {

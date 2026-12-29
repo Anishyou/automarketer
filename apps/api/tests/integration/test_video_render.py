@@ -352,8 +352,14 @@ async def state(env: Env, post_id: uuid.UUID) -> dict[str, Any]:
 
 
 def scene_ids(spec: SlideshowSpec, known: list[tuple[uuid.UUID, bytes]]) -> list[uuid.UUID]:
+    """The photos in the order they first show."""
     by_bytes = {data: ident for ident, data in known}
-    return [by_bytes[s.image] for s in spec.scenes]
+    return list(dict.fromkeys(by_bytes[s.image] for s in spec.scenes))
+
+
+def stored_scenes(asset: dict[str, Any]) -> list[str]:
+    """The photo of each scene, from the script stored with the video."""
+    return [s["asset_id"] for s in json.loads(asset["prompt_used"])["scenes"]]
 
 
 def spy_check(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, list[dict[str, Any]]]]:
@@ -507,7 +513,7 @@ class TestFR_E2:
         post = await write(env, vr)
         await render(env, vr)
         (old,) = await videos(env)
-        old_scenes = json.loads(old["prompt_used"])
+        old_scenes = stored_scenes(old)
         assert len(old_scenes) == 5
         await reject(env, post, ["bad_image"])
         await run_type(env, vr, "post_regeneration")
@@ -543,7 +549,7 @@ class TestFR_E2:
             "SELECT u.slot_id = p.slot_id AS same FROM usage_records u, posts p WHERE p.id = :i",
             i=post,
         )
-        assert [r["same"] for r in slots] == [True]
+        assert [r["same"] for r in slots] == [True, True]  # the script and the claims check
 
     @pytest.mark.parametrize("fails", [False, True])
     async def test_fr_g6_the_webhook_hears_of_a_video_post_once_it_can_be_reviewed(
@@ -797,9 +803,7 @@ class TestFR_F1:
         assert (asset["provider"], asset["model"]) == ("video_render", "slideshow")
         assert asset["name"] == f"slideshow-{post}-v1.mp4"
         assert asset["prompt_used"] is not None
-        assert json.loads(asset["prompt_used"]) == [
-            str(i) for i in scene_ids(vr.video.specs[0], ps)
-        ]
+        assert stored_scenes(asset) == [str(i) for i in scene_ids(vr.video.specs[0], ps)]
         assert await vr.inner.get(key_of(env, asset["id"], "mp4")) == MP4
         v = await variant_of(env, post)
         assert v["asset_id"] == asset["id"]
@@ -932,7 +936,7 @@ class TestFR_F2:
         assert spec.logo == new_logo
         assert spec.font == font
         assert spec.cta is None
-        assert [s.caption for s in spec.scenes] == [None] * len(spec.scenes)
+        assert all(s.caption for s in spec.scenes)
 
     async def test_fr_f2_8_without_a_logo_font_or_account_those_layers_are_none(
         self, env: Env, vr: VRig

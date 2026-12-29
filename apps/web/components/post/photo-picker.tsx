@@ -23,6 +23,7 @@ export function PhotoPicker({
   onChoose,
   assetsHref,
   onCloseAutoFocus,
+  realOnly = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -32,6 +33,7 @@ export function PhotoPicker({
   onChoose: (asset: Asset) => void;
   assetsHref: string;
   onCloseAutoFocus: (e: Event) => void;
+  realOnly?: boolean; // leaves AI images out: a video shows only real photos
 }) {
   const [items, setItems] = React.useState<Asset[]>([]);
   const [next, setNext] = React.useState<string | null>(null);
@@ -52,7 +54,12 @@ export function PhotoPicker({
       try {
         const page = await loader.current(brandId, cursor);
         if (mine !== run.current) return; // closed or reloaded meanwhile
-        const images = page.items.filter((a) => a.type === "image" && a.rights !== "unconfirmed");
+        const images = page.items.filter(
+          (a) =>
+            a.type === "image" &&
+            a.rights !== "unconfirmed" &&
+            !(realOnly && a.source === "generated"),
+        );
         setItems((have) => (cursor ? [...have, ...images] : images));
         setNext(page.next);
         setState("ready");
@@ -69,7 +76,7 @@ export function PhotoPicker({
         setState("error");
       }
     },
-    [brandId],
+    [brandId, realOnly],
   );
 
   React.useEffect(() => {

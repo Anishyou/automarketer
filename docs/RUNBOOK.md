@@ -246,7 +246,7 @@ sign-up are limited per IP instead: 20 a minute.
 Slideshow videos (FR-F1): a video slot with at least 3 real photos is written in `generating` and
 waits for its `video_render` job, which renders the video and moves the post to `needs_review`.
 A render that can't be made falls back to the interim photo (outcome `fallback`, job `succeeded`)
-and logs `video_render_fallback` with `code` (`too_few_photos`, `moderation_unavailable`,
+and logs `video_render_fallback` with `code` (`too_few_photos`, `photo_unusable`, `moderation_unavailable`,
 `quota_exceeded`, `request_limit`, `cancelled`, `photo_deleted`, `render_failed`, `output_invalid`)
 and `error_code` (the provider or app error code, else the exception class).
 `error_code=ffprobe_not_found` means the worker image lacks ffprobe: install it, then reject each

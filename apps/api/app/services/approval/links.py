@@ -79,8 +79,12 @@ def video_note(asset: Asset | None, media: Media | None) -> str | None:
         return None
     if media.content_type.startswith("image/"):
         return None
-    n = len(assets.scene_ids(asset))
-    return VIDEO_NOTE.format(n=n) if n else "Video"
+    script = assets.script_of(asset)
+    if script is None or not script.scenes:
+        return "Video"
+    note = VIDEO_NOTE.format(n=len(assets.scene_ids(asset)))
+    said = [f"“{s.caption}”" for s in script.scenes if s.caption]
+    return f"{note}. On screen: {' '.join(said)}" if said else note
 
 
 async def slide_media(db: AsyncSession, v: PostVariant) -> list[tuple[Media, str]]:

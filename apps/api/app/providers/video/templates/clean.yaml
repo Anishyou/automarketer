@@ -1,0 +1,7 @@
+# FR-F7. One file per template; the file name is its id. Read and checked by templates.py.
+label: Clean
+description: Small text in a dark box at the bottom
+transition: fade
+zoom: 0.10
+card: black
+caption: {position: bottom, size: 0.045, box: black}

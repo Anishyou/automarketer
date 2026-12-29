@@ -1,4 +1,4 @@
-import type { Post } from "@/components/post/types";
+import type { Post, VideoTemplate } from "@/components/post/types";
 import { reviewPosts } from "./review";
 
 // Every planned post for Nori Kitchen and Pulse Club, from Mon 19 Oct (this week) to 19 Nov.
@@ -147,30 +147,14 @@ export const posts: Post[] = [
     metrics: null,
     clip: slideshowClip,
     video: {
-      template: "caption-bar",
+      template: "clean",
       voice: true,
       music: true,
       scenes: [
-        {
-          photo: { src: "/mock/assets/team-at-the-pass.jpg", alt: "The kitchen team at the pass" },
-          text: "Saturday is Halloween ramen night",
-          seconds: 3,
-        },
-        {
-          photo: { src: "/mock/assets/room-at-night.jpg", alt: "The dining room at night" },
-          text: "Ten pumpkins, three knives",
-          seconds: 4,
-        },
-        {
-          photo: { src: "/mock/assets/tonkotsu-ramen.jpg", alt: "A bowl of tonkotsu ramen" },
-          text: "Pumpkin miso broth, one night only",
-          seconds: 4,
-        },
-        {
-          photo: { src: "/mock/assets/front-door.jpg", alt: "The front door at dusk" },
-          text: "Book the 8pm sitting",
-          seconds: 3,
-        },
+        { assetId: "nk-team", caption: "Saturday is Halloween ramen night", voiceOver: null },
+        { assetId: "nk-room-night", caption: "Ten pumpkins, three knives", voiceOver: null },
+        { assetId: "nk-ramen", caption: "Pumpkin miso broth, one night only", voiceOver: null },
+        { assetId: "nk-front-door", caption: "Book the 8pm sitting", voiceOver: null },
       ],
     },
   },
@@ -295,4 +279,11 @@ export const posts: Post[] = [
     liveUrl: null,
     metrics: null,
   },
+];
+
+// The API's three templates (FR-F7).
+export const videoTemplates: VideoTemplate[] = [
+  { id: "clean", label: "Clean", description: "Small text in a dark box at the bottom" },
+  { id: "bold", label: "Bold", description: "Large capitals on a band in your colour" },
+  { id: "story", label: "Story", description: "Dark text on a white label near the top" },
 ];

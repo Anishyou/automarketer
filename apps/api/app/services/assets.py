@@ -20,9 +20,11 @@ from app.core.errors import AppError
 from app.core.safe_http import SafeHttpClient
 from app.core.settings import get_settings
 from app.domain.assets import Asset
+from app.domain.video import VideoScene, VideoScript
 from app.providers.storage.base import Storage
 from app.providers.storage.keys import asset_key
 from app.providers.video.base import RenderedVideo
+from app.providers.video.templates import DEFAULT
 from app.services import asset_media
 from app.services.asset_media import Rendition
 from app.services.overlay import Overlaid
@@ -191,10 +193,10 @@ async def create_rendered(
     *,
     name: str,
     source: str,
-    scenes: list[uuid.UUID],
+    script: VideoScript,
 ) -> Asset:
     """FR-F1: a slideshow the video_render job made, stored byte for byte as one original with the
-    render marker; `prompt_used` holds the scene photo ids in order."""
+    render marker; `prompt_used` holds its script."""
     if asset_media.sniff(video.data) != ("video", "mp4"):
         raise asset_media.unsupported()
     asset_media.check_size("video", len(video.data))
@@ -215,7 +217,7 @@ async def create_rendered(
         alt_text="",
         provider=RENDER_PROVIDER,
         model=RENDER_MODEL,
-        prompt_used=json.dumps([str(i) for i in scenes]),
+        prompt_used=script.model_dump_json(),
     )
     db.add(row)
     await db.flush()
@@ -271,10 +273,21 @@ def is_rendered(asset: Asset) -> bool:
 
 
 def scene_ids(asset: Asset) -> list[uuid.UUID]:
-    """A rendered video's scene photo ids, in scene order; [] for any other asset."""
+    """A rendered video's photo ids, each once, in scene order; [] for any other asset."""
+    script = script_of(asset)
+    return list(dict.fromkeys(s.asset_id for s in script.scenes)) if script is not None else []
+
+
+def script_of(asset: Asset) -> VideoScript | None:
+    """What a rendered video shows; None for any other asset."""
     if not is_rendered(asset) or asset.prompt_used is None:
-        return []
-    return [uuid.UUID(i) for i in json.loads(asset.prompt_used)]
+        return None
+    made = json.loads(asset.prompt_used)
+    if isinstance(made, list):  # a video from before scripts: only its photo ids
+        return VideoScript(
+            template=DEFAULT, scenes=[VideoScene(asset_id=uuid.UUID(i)) for i in made]
+        )
+    return VideoScript.model_validate(made)
 
 
 async def upload_from_owner(
