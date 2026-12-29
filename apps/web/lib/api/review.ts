@@ -28,6 +28,7 @@ export function toReviewPost(post: PostOut, brand: ReviewBrand): ReviewPost {
     autoApproveAt: post.auto_approve_at,
     pillar: post.pillar,
     whyNow: post.why_now,
+    comments: post.comments.map((c) => ({ author: c.author, body: c.body, at: c.created_at })),
     variants: post.variants.map((v): ReviewVariant => ({
       platform: toView(v.platform),
       text: v.text,

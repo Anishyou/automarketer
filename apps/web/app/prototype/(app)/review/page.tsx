@@ -15,6 +15,7 @@ import type {
 import { PrototypeShow, PrototypeStates } from "@/components/prototype/prototype-states";
 import { assets } from "@/mocks/assets";
 import { brands } from "@/mocks/brands";
+import { clientComment } from "@/mocks/client-links";
 import { NOW } from "@/mocks/now";
 import { slideshowClip } from "@/mocks/posts";
 import { reviewPosts } from "@/mocks/review";
@@ -57,6 +58,7 @@ const fixtures = (show: Show): ReviewPost[] =>
     pendingJobId: null,
     startsAt: p.at,
     autoApproveAt: p.autoApproveAt ?? null,
+    comments: p.id === clientComment.postId ? [clientComment] : [],
     pillar: p.pillar,
     whyNow: p.why,
     // "A video post": the first post as a rendered video, which goes out on one platform.

@@ -8,6 +8,7 @@ import IndexPage from "./page";
 import WorkspacePage from "./workspace/page";
 import MembersPage from "./members/page";
 import ApiKeysPage from "./api-keys/page";
+import ClientLinksPage from "./client-links/page";
 import SocialAccountsPage from "./social-accounts/page";
 import UsagePage from "./usage/page";
 import NotificationsPage from "./notifications/page";
@@ -85,6 +86,7 @@ describe("settings section list", () => {
         "workspace",
         "members",
         "social-accounts",
+        "client-links",
         "api-keys",
         "usage",
         "notifications",
@@ -333,11 +335,32 @@ describe("FR-L5 export and delete", () => {
   });
 });
 
+describe("FR-G5 client links", () => {
+  test("fr_g5_create_and_remove_a_link", async () => {
+    mount("client-links", ClientLinksPage as Comp<object>);
+    const [hana, tom] = rows("Client links");
+    expect(hana).toHaveTextContent("Hana Sato");
+    expect(within(tom).getByText("Expired")).toBeInTheDocument();
+    expect(within(tom).queryByRole("button", { name: /Copy/ })).toBeNull();
+    fireEvent.click(main().getByRole("button", { name: "Create link" }));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Create link" }));
+    expect(dialog.getByText("Enter a name.")).toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText("Who is it for?"), { target: { value: "Ben" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create link" }));
+    await waitFor(() => expect(rows("Client links")).toHaveLength(3));
+    fireEvent.click(main().getByRole("button", { name: "Remove the link for Ben" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
+    await waitFor(() => expect(rows("Client links")).toHaveLength(2));
+  });
+});
+
 test("settings_copy_has_no_exclamation_marks_or_middle_dots", () => {
   const pages: [string, unknown][] = [
     ["workspace", WorkspacePage],
     ["members", MembersPage],
     ["api-keys", ApiKeysPage],
+    ["client-links", ClientLinksPage],
     ["social-accounts", SocialAccountsPage],
     ["usage", UsagePage],
     ["notifications", NotificationsPage],

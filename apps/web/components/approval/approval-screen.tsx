@@ -21,7 +21,7 @@ import { PostPreview, whereText, type ApprovalPost } from "./post-preview";
 import type { ApprovalAction, ApprovalChange, ApprovalScreenView, OpenInAppReason } from "./types";
 
 // The brand's colour band with its mark overlapping it, as on the photo request page.
-function Masthead({ brand }: { brand: ApprovalPost["brand"] }) {
+export function Masthead({ brand }: { brand: ApprovalPost["brand"] }) {
   return (
     <div className="flex flex-col">
       <div
@@ -93,7 +93,7 @@ function Change({ change }: { change: ApprovalChange }) {
 }
 
 // Loading: the heading and the preview in their final shape.
-function Loading({ children }: { children?: React.ReactNode }) {
+export function Loading({ children }: { children?: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <div className="h-24 bg-card ring-1 ring-border ring-inset" />

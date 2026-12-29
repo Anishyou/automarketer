@@ -220,6 +220,16 @@ read its delivery reports. Limits per UTC day: 5 messages to one number and 5 co
 workspace. Digest messages are not limited beyond the 10 posts of a digest. This was only tested against a stand-in, so
 send yourself one of each before you rely on it.
 
+## Client review links
+
+Anyone who may approve posts can make a link for one brand under Settings, Client links (FR-G5). Whoever opens it, without
+an account, sees that brand's posts in review and those already approved, and can approve or comment; nothing else. It
+works for 1 to 90 days, at most 20 per brand. The token is signed with `APPROVAL_LINK_KEY`, so a new key ends every link.
+A link also stops when it is removed, when its maker leaves or may no longer approve, and while the workspace is being
+deleted. An approval through it is recorded as the channel `client` with the name the link was made for
+(`review_events.client`); making and removing one are audited as `client_link.created` and `client_link.removed`. A
+comment (at most 100 a day per link) keeps autopilot off that post, and shows on it in Review; nobody is emailed about it.
+
 ## Members and the audit log
 
 Owners and admins invite people under Settings, Members. The link goes out by email (`EMAIL_FROM`, `SMTP_*`), works

@@ -25,6 +25,7 @@ from app.domain.assets import Asset
 from app.domain.audit import AuditEvent
 from app.domain.brands import Brand, BrandProfileVersion, CrawlPage
 from app.domain.calendar import CalendarSlot
+from app.domain.client_links import ClientLink, PostComment
 from app.domain.jobs import FINISHED, Job, JobStatus
 from app.domain.links import LinkClick, ShortLink
 from app.domain.photo_requests import PhotoRequest
@@ -65,6 +66,7 @@ EXPORTED: tuple[type[Base], ...] = (
     PostVariant,
     PostAlternative,
     ReviewEvent,
+    PostComment,
     PublishAttempt,
     Asset,
     PhotoRequest,
@@ -76,7 +78,13 @@ EXPORTED: tuple[type[Base], ...] = (
     AuditEvent,
 )
 # Left out: the partner's key, links that approve posts, and working data that is purged anyway.
-LEFT_OUT: tuple[type[Base], ...] = (AggregatorProfile, ApprovalLink, Job, CrawlPage)
+LEFT_OUT: tuple[type[Base], ...] = (
+    AggregatorProfile,
+    ApprovalLink,
+    ClientLink,
+    Job,
+    CrawlPage,
+)
 # Never in the file: what proves or signs something, and our own bookkeeping.
 HIDDEN = {
     "workspace_id",

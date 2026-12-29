@@ -778,7 +778,13 @@ def _check_open(post: Post, version: int) -> None:
 
 
 async def _approve(
-    db: AsyncSession, post: Post, user_id: uuid.UUID | None, version: int, *, channel: str = "app"
+    db: AsyncSession,
+    post: Post,
+    user_id: uuid.UUID | None,
+    version: int,
+    *,
+    channel: str = "app",
+    client: str | None = None,
 ) -> None:
     _check_open(post, version)
     if blocked := await _blocks(db, post):
@@ -787,7 +793,7 @@ async def _approve(
         )
     post.status = "approved"
     post.pending_job_id = None
-    _event(db, post, "approve", user_id, channel=channel)
+    _event(db, post, "approve", user_id, channel=channel, client=client)
 
 
 async def _blocks(db: AsyncSession, post: Post) -> list[str]:

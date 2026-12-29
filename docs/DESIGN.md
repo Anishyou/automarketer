@@ -714,7 +714,7 @@ you out" / "Check your connection and try again." shows and the user stays in th
   `review.ts` (the posts waiting for approval, one per `needsReview`), `posts.ts` (15 posts across
   four weeks in every status; it imports the review posts), `insights.ts` (analytics, learnings,
   campaign plans), `settings.ts` (members, API keys, usage, notification preferences, webhooks),
-  `approvals.ts` (approval-link tokens and their states), `voices.ts` (each brand's Instagram
+  `approvals.ts` (approval-link tokens and their states), `client-links.ts` (client review links and a comment), `voices.ts` (each brand's Instagram
    voice). Mock photos are real JPEGs
   and logos local SVGs under `apps/web/public/mock/` (credits in `assets/CREDITS.md`). Extend these files rather than adding data
   inside pages.
@@ -1433,11 +1433,12 @@ webhooks with Send test) and Export and delete (delete needs the workspace name 
 grace with Cancel deletion).
 
 Real app (`/settings`): title "Settings · AutoMarketer", the h1 "Settings" and the phone's section
-list at every width (bordered, descriptions and chevrons shown) with six sections: Workspace / "Name, time
+list at every width (bordered, descriptions and chevrons shown) with eight sections: Workspace / "Name, time
 zone and banned words", Social accounts /
 "The accounts we post to", linked for the shell's current brand (the switcher's, which keeps the
 brand last opened) or without `?brand=` when there is none, Members / "Who can see this
-workspace, and what they can do", API keys / "Keys for your own tools", Usage / "What you've used,
+workspace, and what they can do", Client links / "Let a client approve and comment without an account", API keys /
+"Keys for your own tools", Usage / "What you've used,
 and the monthly budget", Notifications / "The review digest and who gets it", and Export and
 delete / "Take your data, or delete the workspace"; while the brands load, one Skeleton row in an `aria-busy` block. The other sections come with V1-23.
 
@@ -1522,8 +1523,8 @@ have a logo and colour). It POSTs the tap once the page is visible. States and l
 - **This post needs a look in AutoMarketer** (`Info`, muted), bar "Review in AutoMarketer", one line
   by reason: being rewritten "`{by}` asked for a new version on `{at}`, so there's nothing to approve
   yet." (without a name: "A new version is being written, so there's nothing to approve yet."); needs
-  a fix "Something in it has to be fixed before it can go out, so it can't be approved from the
-  email."; time passed "Its time (`{at}`) has passed, so it can't be approved from here.";
+  a fix "Something in it has to be fixed before it can go out, so it can't be approved from
+  here."; time passed "Its time (`{at}`) has passed, so it can't be approved from here.";
   couldn't publish "It couldn't be published. Open it in AutoMarketer to see why."
 - **This link has already been used:** after an approve "Each link works once. This post was
   approved on `{at}`." + "To change that, open it in AutoMarketer.", bar "Open in AutoMarketer";
@@ -1566,6 +1567,26 @@ Autopilot notice (FR-G4; the publish notice's layout and footer): subject "`{n}`
 post will be approved tomorrow"), line "Autopilot is on for `{brand}`. We'll approve these posts on `{when}`, unless
 you change or reject a post first." ("it" for one), then each post's time and, per different text, its platforms and that
 text, between rules, and the button "See them in Review" ("See it in Review"). The footer adds "Turn autopilot off on its strategy page." and "Manage notifications".
+
+### Client review link (`/prototype/c/[token]`, `/prototype/settings/client-links`)
+
+The page a client opens without an account (FR-G5; real app `/c/[token]`, `ClientReviewScreen` in
+`components/approval/client-review-screen.tsx`): the approval landing page's masthead and column, h1 "Review `{brand}`'s
+posts", "Hi `{name}`. Approve what looks right, or leave a comment and the team will take care of it.", then each waiting
+post in `PostPreview`, soonest first, with Comment (secondary) and Approve. Comment opens "What should change?" with
+Cancel and Send comment; what was sent shows above as "You, `{time}`". A post with a blocking flag has no Approve and reads "The
+team is still working on this post. You can approve it once it's ready." Approved posts move under an h2 "Approved". Then
+"This link works until `{time}`. Anyone who has it can approve these posts, so keep it to yourself." Nothing waiting:
+"Nothing is waiting for you right now. New posts will show here." Other states: "This link doesn't work" / "Check you
+opened the whole link, or ask whoever sent it for a new one.", "This link has expired" / "Ask whoever sent it for a new
+one.", "Couldn't load the posts" with Try again, and the approval page's skeleton. Toasts: "Post approved", "Comment
+sent", "Couldn't approve the post" and "Couldn't send the comment" with why (a changed or decided post is loaded again).
+
+Settings, Client links (`ClientLinksSettings`): one brand's links as rows (name, until when, last opened, "Expired"
+badge) with Copy link and Remove; Create link asks "Who is it for?" and "Works for" 7, 30 or 90 days. Remove asks
+"Remove the link for `{name}`?" / "It stops working straight away. Their comments stay." The real page
+(`/settings/client-links`) is for the shell's brand; a viewer reads "Only people who can approve posts can see client
+links." In Review, a post's comments sit under its facts on `bg-warning-subtle`, with the client's name and the time.
 
 ### Video posts (job 053)
 

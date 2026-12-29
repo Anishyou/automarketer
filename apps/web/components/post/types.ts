@@ -117,6 +117,8 @@ export type ReviewBrand = {
   timezone: string;
 };
 
+export type ReviewComment = { author: string; body: string; at: string }; // `at` UTC
+
 export type ReviewPost = {
   id: string;
   brand: ReviewBrand;
@@ -127,6 +129,7 @@ export type ReviewPost = {
   autoApproveAt: string | null; // UTC; when autopilot approves it, unless someone decides first
   pillar: string;
   whyNow: string;
+  comments: ReviewComment[]; // what clients wrote on their review link, oldest first
   variants: ReviewVariant[];
 };
 

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.permissions import Permission, allows
 from app.domain.accounts import ApiKey, Invite, Membership, Role, User
+from app.domain.client_links import ClientLink
 from app.services import audit, whatsapp
 
 log = structlog.get_logger()
@@ -82,7 +83,7 @@ async def update(
 
 async def remove(db: AsyncSession, membership_id: uuid.UUID, actor_id: uuid.UUID) -> None:
     """They lose access at once, and so do their API keys here, also if they join again. The invites
-    they sent stop working, so none of them is a way back in."""
+    they sent and the client links they made stop working, so none of them is a way back in."""
     member, email = await _lock(db, membership_id)
     await db.execute(
         sql_update(ApiKey)
@@ -99,6 +100,21 @@ async def remove(db: AsyncSession, membership_id: uuid.UUID, actor_id: uuid.UUID
         .returning(Invite)
     ):
         audit.record(db, member.workspace_id, "invite.cancelled", actor_id, member=invite.email)
+    for link in await db.scalars(
+        delete(ClientLink)
+        .where(
+            ClientLink.workspace_id == member.workspace_id, ClientLink.created_by == member.user_id
+        )
+        .returning(ClientLink)
+    ):
+        audit.record(
+            db,
+            member.workspace_id,
+            "client_link.removed",
+            actor_id,
+            client_link_id=str(link.id),
+            name=link.name,
+        )
     audit.record(db, member.workspace_id, "member.removed", actor_id, member=email)
     await db.delete(member)
     await db.commit()

@@ -22,6 +22,7 @@ from app.domain.accounts import Membership, User, not_deleting
 from app.domain.assets import Asset
 from app.domain.brands import Brand
 from app.domain.calendar import CalendarSlot
+from app.domain.client_links import PostComment
 from app.domain.jobs import Job, JobStatus
 from app.domain.posts import Post, PostVariant
 from app.domain.reviews import ReviewEvent
@@ -62,6 +63,11 @@ def _flagless() -> ColumnElement[bool]:
     return ~exists().where(PostVariant.post_id == Post.id, flagged)
 
 
+def _uncommented() -> ColumnElement[bool]:
+    """FR-G5: what a client wrote about a post is read by a person."""
+    return ~exists().where(PostComment.post_id == Post.id)
+
+
 def _photo_gone() -> ColumnElement[bool]:
     return exists().where(
         PostVariant.post_id == Post.id,
@@ -88,6 +94,7 @@ def _to_announce(at: datetime) -> list[ColumnElement[bool]]:
         ~_photo_gone(),
         func.coalesce(latest, "") != "undo",
         _flagless(),
+        _uncommented(),
         _on(),
     ]
 
@@ -148,7 +155,9 @@ async def _approve_due(s: AsyncSession, at: datetime) -> int:
     approved = 0
     for post in list(due):
         # What changed since the email without a ReviewEvent: a flag, the photo or the setting.
-        still = await s.scalar(select(Post.id).where(Post.id == post.id, _flagless(), _on()))
+        still = await s.scalar(
+            select(Post.id).where(Post.id == post.id, _flagless(), _uncommented(), _on())
+        )
         try:
             if still is None or post.slot.starts_at <= at:
                 raise AppError("autopilot_held", 409, "This post waits for a person.")
@@ -243,7 +252,7 @@ async def send(
             await db.execute(
                 update(Post)
                 .where(Post.id == p.id, Post.version == p.version, Post.status == "needs_review")
-                .where(_on())
+                .where(_on(), _uncommented())
                 .values(auto_approve_at=until)
             )
     log.info("autopilot_announced", brand_id=str(brand_id), posts=len(posts), untold=failed)

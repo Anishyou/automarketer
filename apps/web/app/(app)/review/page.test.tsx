@@ -83,6 +83,7 @@ const post = (id: string, extra: Json = {}, v: Json = {}): Json => ({
   pillar: "Behind the counter",
   idea: `Idea ${id}`,
   why_now: `Why ${id}`,
+  comments: [],
   created_at: "2026-10-14T10:00:00Z",
   variants: [variant({ id: `v-${id}`, text: `Caption ${id}.`, ...v })],
   ...extra,
@@ -223,6 +224,18 @@ const Q1 = post(
   { brand_id: "b2", starts_at: "2026-10-23T05:00:00Z" },
   { platform: "linkedin" },
 );
+
+test("fr_g5_a_clients_comments_show_on_the_post", async () => {
+  withQueue([
+    post("p1", {
+      comments: [{ author: "Hana", body: "Use the red bowl", created_at: "2026-10-21T18:24:00Z" }],
+    }),
+  ]);
+  mount();
+  const said = await screen.findByRole("region", { name: "Client comments" });
+  expect(said).toHaveTextContent("Use the red bowl");
+  expect(said).toHaveTextContent("Hana, Wed 21 Oct");
+});
 
 describe("FR-G1 real review queue", () => {
   test("ac4_heading_count_brand_names_and_times_in_each_brand_zone", async () => {

@@ -6,6 +6,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import { ApprovalScreen } from "@/components/approval/approval-screen";
 import type { ApprovalAction, ApprovalScreenView } from "@/components/approval/types";
 import { useToast } from "@/components/ui/toast";
+import { toApprovalPost, WHEN } from "@/lib/api/approval-post";
 import { api } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
@@ -18,7 +19,6 @@ type ExpiredDetails = {
 };
 type Answer = { data?: LinkOut; error?: unknown; response: Response };
 
-const WHEN = "EEE d MMM, HH:mm";
 const UNREACHABLE = {
   title: "Couldn't reach AutoMarketer",
   description: "Check your connection and try again.",
@@ -37,12 +37,6 @@ const undone = (token: string): LinkOut | null => {
   } catch {
     return null;
   }
-};
-
-// The API sends the caption as published: the text, a blank line, then the hashtags.
-const textOf = (caption: string, hashtags: string[]) => {
-  const tail = `\n\n${hashtags.map((h) => `#${h}`).join(" ")}`;
-  return hashtags.length > 0 && caption.endsWith(tail) ? caption.slice(0, -tail.length) : caption;
 };
 
 function toView(out: LinkOut): ApprovalScreenView {
@@ -64,18 +58,7 @@ function toView(out: LinkOut): ApprovalScreenView {
           : c,
       ),
       passed: new Date(post.starts_at).getTime() <= Date.now(),
-      post: {
-        // Brands have no logo or colour yet: the band is bg-card with the monogram.
-        brand: { name: out.brand.name, logo: null, colour: null },
-        photo: post.photo_url ? { src: post.photo_url, alt: post.photo_alt ?? "" } : null,
-        morePhotos: post.more_photos.map((p) => ({ src: p.url, alt: p.alt })),
-        videoNote: post.video_note,
-        caption: textOf(post.caption, post.hashtags),
-        hashtags: post.hashtags,
-        goesOut: f(post.starts_at),
-        // The API calls Google Business Profile `gbp`.
-        platforms: post.platforms.map((p) => (p === "gbp" ? "google_business" : p)),
-      },
+      post: toApprovalPost(post, out.brand.name, out.timezone),
       calendarHref: `/brands/${encodeURIComponent(out.brand.id)}/calendar`,
     },
   };

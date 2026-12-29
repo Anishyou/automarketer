@@ -233,6 +233,10 @@ make build       # docker build api + next build
   `components/settings/workspace-settings.tsx`); `apps/web/app/(app)/settings/notifications/` — the digest of the
   shell's brand and who gets it (`EmailSettings` in `components/settings/email-settings.tsx`), and the webhooks
   (`WebhooksSettings` in `components/settings/webhooks-settings.tsx`, `webhooksQuery` in `lib/api/webhooks.ts`)
+- `apps/web/app/(app)/settings/client-links/` — client review links for the shell's brand (`ClientLinksSettings` in
+  `components/settings/client-links-settings.tsx`, `clientLinksQuery` in `lib/api/client-links.ts`);
+  `apps/web/app/(public)/c/[token]/` — the client's public page (`ClientReviewScreen` in
+  `components/approval/client-review-screen.tsx`); `lib/api/approval-post.ts` — `toApprovalPost`, shared with `/a/[token]`
 - `apps/web/app/(app)/settings/members/` — members and invites (`MembersSettings` in
   `components/settings/members-settings.tsx`, `membersQuery` in `lib/api/members.ts`);
   `apps/web/app/(public)/invite/[token]/` — the public invite page (`AuthScreen` with `invite` and `onDecline`)
@@ -566,6 +570,14 @@ make build       # docker build api + next build
   `digest` (`daily|weekly|off`), `quiet_start`/`quiet_end` and `digest_due_at`, set by `PATCH /v1/brands/{brand_id}`
   (`digest`, `quiet_hours`). `uv run python -m app.services.approval.preview` prints a sample digest's HTML;
   `--links <post_id> --user <email>` (PROVIDERS=fake only) prints a real Approve and Skip URL
+- Client review links (FR-G5): `ClientLink` (`client_links`, per brand) and `PostComment` (`post_comments`) in
+  `app/domain/client_links.py`; `app/services/client_links.py`: the token (`{id.hex}.c.{sig}`) is signed with
+  `APPROVAL_LINK_KEY` from the row, and works only while its maker may approve (`_maker_may_approve`); `show`, `approve`
+  (through `review._approve`, `channel="client"`, `ReviewEvent.client` the link's name, `actor_id` NULL) and `comment`.
+  Router `app/api/client_links.py`: `GET/POST /v1/brands/{brand_id}/client-links`, `DELETE
+  /v1/client-links/{client_link_id}` (edit, no API keys), and the public `/v1/client-reviews/{token}`,
+  `…/posts/{post_id}/approve` and `…/comments` (the token is redacted from logged paths). A post with a comment is never
+  taken by autopilot; `PostOut.comments` shows them. `members.remove` deletes the member's links
 - Autopilot (FR-G4): `app/services/approval/autopilot.py`: `run`, the tick's eighth step (`"auto_approved"`), queues one
   `autopilot_notice` job per brand with flagless `needs_review` posts whose saved strategy has `autopilot`, and approves
   the announced ones once `posts.auto_approve_at` passes (`review._approve`, no actor, channel `auto`); `send` (the job)

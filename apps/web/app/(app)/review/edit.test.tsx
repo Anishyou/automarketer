@@ -89,6 +89,7 @@ const post = (id: string, extra: Json = {}, v: Json = {}): Json => ({
   pillar: "Behind the counter",
   idea: `Idea ${id}`,
   why_now: `Why ${id}`,
+  comments: [],
   created_at: "2026-10-14T10:00:00Z",
   variants: [variant({ id: `v-${id}`, text: `Caption ${id}.`, ...v })],
   ...extra,

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, BeforeValidator
+from pydantic import BaseModel, BeforeValidator, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,9 +17,10 @@ from app.core.permissions import Permission
 from app.domain.accounts import Membership
 from app.domain.assets import Asset
 from app.domain.calendar import CalendarSlot
+from app.domain.client_links import PostComment
 from app.domain.posts import Post, PostStatus, VisualSource
 from app.domain.strategy import Platform
-from app.services import assets, post_generation
+from app.services import assets, client_links, post_generation
 from app.services.compliance.gate import ReviewFlag
 
 slot_access = authorize(read=Permission.view, write=Permission.edit, resource=CalendarSlot)
@@ -64,6 +65,16 @@ class VariantOut(BaseModel):
     poster_asset_id: uuid.UUID | None  # a rendered video's first scene photo
 
 
+class CommentOut(BaseModel):
+    """What a client wrote about the post on their review link (FR-G5)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    author: str
+    body: str
+    created_at: datetime
+
+
 COMPUTED = {"caption", "slide_ids", "video", "poster_asset_id"}
 
 
@@ -82,9 +93,12 @@ class PostOut(BaseModel):
     why_now: str
     created_at: datetime
     variants: list[VariantOut]
+    comments: list[CommentOut]  # oldest first
 
     @classmethod
-    def of(cls, post: Post, found: dict[uuid.UUID, Asset]) -> "PostOut":
+    def of(
+        cls, post: Post, found: dict[uuid.UUID, Asset], comments: list[PostComment]
+    ) -> "PostOut":
         """`found` holds the variants' assets by id, from `post_outs`."""
         return cls.model_validate(
             {
@@ -112,6 +126,7 @@ class PostOut(BaseModel):
                     }
                     for v in post.variants
                 ],
+                "comments": comments,
             }
         )
 
@@ -139,7 +154,8 @@ async def post_outs(db: AsyncSession, posts: list[Post]) -> list[PostOut]:
         if ids
         else {}
     )
-    return [PostOut.of(p, found) for p in posts]
+    said = await client_links.comments(db, [p.id for p in posts])
+    return [PostOut.of(p, found, said.get(p.id, [])) for p in posts]
 
 
 class PostPage(BaseModel):
