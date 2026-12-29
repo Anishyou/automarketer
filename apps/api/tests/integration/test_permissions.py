@@ -91,6 +91,17 @@ async def target_of(db: AsyncSession, workspace: Any, path: str) -> tuple[dict[s
         await db.flush()
         ids["webhook_id"] = hook.id
         return ids, "webhooks"
+    if "{learning_id}" in path:
+        brand = importlib.import_module("app.domain.brands").Brand(workspace_id=workspace.id)
+        db.add(brand)
+        await db.flush()
+        learning = importlib.import_module("app.domain.learnings").Learning(
+            workspace_id=workspace.id, brand_id=brand.id, text="t", evidence="e", posts=[]
+        )
+        db.add(learning)
+        await db.flush()
+        ids["learning_id"] = learning.id
+        return ids, "learnings"
     if "{client_link_id}" in path:
         ids["brand_id"] = uuid.uuid4()
         await db.execute(

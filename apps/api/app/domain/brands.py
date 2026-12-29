@@ -56,6 +56,9 @@ class Brand(WorkspaceScoped, Base):
     # FR-E1: the tick writes no drafts while this is in the future, so owner photos can arrive
     # first (app/services/photo_requests.py moves it); NULL = not held.
     drafts_held_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # FR-I5: the next weekly learnings (NULL until the scheduler computes it) and the last ones.
+    learnings_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    learnings_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CrawlPage(WorkspaceScoped, Base):

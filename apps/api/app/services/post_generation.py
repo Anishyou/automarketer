@@ -44,6 +44,7 @@ from app.services import (
     assets,
     brand_profile,
     image_generation,
+    learnings,
     links,
     overlay,
     quotas,
@@ -151,7 +152,9 @@ POST_SYSTEM = (
     "has banned_words, never use any of them. When "
     "the data has voice, it shows how the brand writes: match its style and use of "
     "emoji, and on Instagram its length, but never copy an example or reuse its offers, dates or "
-    "facts."
+    "facts. When the data has learnings, they say what worked for this brand before and what its "
+    "reviewers don't accept: apply those that fit this post, but the profile's facts and a "
+    "reviewer's words on this post come first."
 )
 
 POST_PROMPT_HEADER = "Brand profile, vertical guide, post, objective and language:\n"
@@ -324,9 +327,11 @@ def build_post_prompt(
     banned_words: Sequence[str] = (),
     brand_voice: dict[str, Any] | None = None,
     extra: dict[str, Any] | None = None,
+    learned: Sequence[str] = (),
 ) -> str:
     """The profile's values (no confidence, no evidence: snippets are crawl text), the guide, the
-    slot, the objective and the language; the brand's voice (voice.for_prompt) once it is known;
+    slot, the objective and the language; the brand's voice (voice.for_prompt) and its
+    learnings (learnings.for_prompt) once they are known;
     with `feedback` ({"reasons", "note"}), why a reviewer rejected the previous version (FR-G3);
     and `extra`, more top-level entries."""
     values = {name: field["value"] for name, field in profile.model_dump(mode="json").items()}
@@ -355,6 +360,8 @@ def build_post_prompt(
         data["banned_words"] = list(banned_words)
     if brand_voice is not None:
         data["voice"] = brand_voice
+    if learned:
+        data["learnings"] = list(learned)
     data.update(extra or {})
     return POST_PROMPT_HEADER + json.dumps(data, ensure_ascii=False)
 
@@ -813,6 +820,7 @@ async def draft(
         )
         banned = await _banned_words(db, workspace_id)
         brand_voice = await voice.for_prompt(db, workspace_id, brand_id)
+        learned = await learnings.for_prompt(db, workspace_id, brand_id)
         photos = await _real_photos(db, workspace_id, brand_id, avoid_assets, MAX_SLIDES)
     photo = photos[0] if photos else None
     profile = BrandProfile.model_validate(current.fields)
@@ -834,6 +842,7 @@ async def draft(
             banned,
             brand_voice,
             {"changes": changes} if changes is not None else None,
+            learned,
         ),
     )
     await ctx.raise_if_cancelled()

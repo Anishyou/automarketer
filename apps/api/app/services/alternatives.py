@@ -21,7 +21,14 @@ from app.domain.strategy import Platform, StrategyFields
 from app.providers.image.base import PromptSpec
 from app.providers.registry import ProviderRegistry, serving
 from app.providers.storage.base import Storage
-from app.services import assets, brand_profile, image_generation, post_generation, voice
+from app.services import (
+    assets,
+    brand_profile,
+    image_generation,
+    learnings,
+    post_generation,
+    voice,
+)
 from app.services.strategy import calendar
 from app.services.strategy.verticals import guide_for
 from app.workers.queue import JobContext, JobQueue
@@ -199,6 +206,7 @@ async def _captions(
         timezone = await db.scalar(select(Brand.timezone).where(Brand.id == post.brand_id))
         banned = await post_generation._banned_words(db, ctx.workspace_id)
         brand_voice = await voice.for_prompt(db, ctx.workspace_id, post.brand_id)
+        learned = await learnings.for_prompt(db, ctx.workspace_id, post.brand_id)
     texts = [a.text for a in earlier if a.kind == "caption" and a.platform == platform and a.text]
     found = await registry.structured(
         captions_model(platform),
@@ -213,6 +221,7 @@ async def _captions(
             calendar.zone(timezone or "UTC"),
             banned_words=banned,
             brand_voice=brand_voice,
+            learned=learned,
             extra={"current": variant.text, "earlier": texts[:SHOWN_BEFORE]},
         ),
     )

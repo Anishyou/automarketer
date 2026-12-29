@@ -6,7 +6,7 @@ times become UTC through dateutil's bundled tzdata, so every OS plans the same s
 import json
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Annotated, Any, Literal, NamedTuple, cast, get_args
@@ -32,7 +32,7 @@ from app.domain.strategy import Day, Platform, Strategy, StrategyFields
 from app.providers.registry import ProviderRegistry
 from app.providers.weather.base import DAYS as WEATHER_DAYS
 from app.providers.weather.base import WeatherError, WeatherProvider
-from app.services import brand_profile
+from app.services import brand_profile, learnings
 from app.services.compliance.gate import _norm
 from app.services.strategy import strategies
 from app.services.strategy.verticals import VerticalGuide, guide_for
@@ -95,7 +95,9 @@ CALENDAR_SYSTEM = (
     "most 160 characters. A slot with a holiday must be about that holiday. A slot's weather is a "
     "forecast that can still change: an idea may suit it but never promises it. Set weather to "
     "true only when the idea was chosen for that weather. Set offer to the 0-based index in "
-    "profile.offers of the offer an idea uses, else null."
+    "profile.offers of the offer an idea uses, else null. When the data has learnings, they say "
+    "what worked for this brand before and what its reviewers don't accept: let them shape the "
+    "ideas, within each slot's pillar and format."
 )
 
 SLOT_IDEA_SYSTEM = (
@@ -290,9 +292,11 @@ def build_calendar_prompt(
     slots: list[PlannedSlot],
     *,
     previous_idea: str | None = None,
+    learned: Sequence[str] = (),
 ) -> str:
     """The profile's values (no confidence, no evidence: snippets are crawl text), the guide, the
-    languages and the slots, and the idea a new one replaces when there is one."""
+    languages, the slots and the brand's learnings, and the idea a new one replaces when there is
+    one."""
     values = {name: field["value"] for name, field in profile.model_dump(mode="json").items()}
     angles = {p.name: p.angles for p in fields.pillars}
     data: dict[str, Any] = {
@@ -318,6 +322,8 @@ def build_calendar_prompt(
     }
     if previous_idea is not None:
         data["previous_idea"] = previous_idea
+    if learned:
+        data["learnings"] = list(learned)
     return CALENDAR_PROMPT_HEADER + json.dumps(data, ensure_ascii=False)
 
 
@@ -488,6 +494,7 @@ async def generate(
         saved_at = strategy.saved_at
         fields = StrategyFields.model_validate(strategy.fields)
         current = await brand_profile.get(db, workspace_id, brand_id)
+        learned = await learnings.for_prompt(db, workspace_id, brand_id)
         brand = (
             await db.scalars(
                 select(Brand).where(Brand.id == brand_id, Brand.workspace_id == workspace_id)
@@ -535,7 +542,7 @@ async def generate(
         job_id=job_id,
         system=CALENDAR_SYSTEM,
         prompt=build_calendar_prompt(
-            profile, guide_for(profile.industry.value.vertical), fields, slots
+            profile, guide_for(profile.industry.value.vertical), fields, slots, learned=learned
         ),
     )
     await ctx.raise_if_cancelled()
@@ -876,6 +883,7 @@ async def new_idea(
         starts_at, saved_at = slot.starts_at, strategy.saved_at
         fields = StrategyFields.model_validate(strategy.fields)
         current = await brand_profile.get(db, workspace_id, slot.brand_id)
+        learned = await learnings.for_prompt(db, workspace_id, slot.brand_id)
         brand = await _brand(db, workspace_id, slot.brand_id)
     profile = BrandProfile.model_validate(current.fields)
     local = starts_at.astimezone(zone(brand.timezone))
@@ -910,6 +918,7 @@ async def new_idea(
             fields,
             [planned],
             previous_idea=slot.idea,
+            learned=learned,
         ),
     )
     await ctx.raise_if_cancelled()

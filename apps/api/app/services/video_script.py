@@ -15,7 +15,7 @@ from app.domain.posts import Post
 from app.domain.strategy import StrategyFields
 from app.providers.registry import ProviderRegistry
 from app.providers.text.base import ProviderError
-from app.services import brand_profile, post_generation, quotas, voice
+from app.services import brand_profile, learnings, post_generation, quotas, voice
 from app.services.strategy import calendar
 from app.services.strategy.verticals import guide_for
 from app.workers.queue import JobContext
@@ -78,6 +78,7 @@ async def write(
         timezone = await db.scalar(select(Brand.timezone).where(Brand.id == post.brand_id))
         banned = await post_generation._banned_words(db, ctx.workspace_id)
         brand_voice = await voice.for_prompt(db, ctx.workspace_id, post.brand_id)
+        learned = await learnings.for_prompt(db, ctx.workspace_id, post.brand_id)
     shown = [{"scene": n, "shows": alt or None} for n, alt in enumerate(photos, 1)]
     try:
         found = await registry.structured(
@@ -93,6 +94,7 @@ async def write(
                 calendar.zone(timezone or "UTC"),
                 banned_words=banned,
                 brand_voice=brand_voice,
+                learned=learned,
                 extra={"caption": text, "photos": shown},
             ),
         )

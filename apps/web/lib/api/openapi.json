@@ -4974,6 +4974,151 @@
         }
       }
     },
+    "/v1/brands/{brand_id}/learnings": {
+      "get": {
+        "summary": "List Learnings",
+        "operationId": "list_learnings_v1_brands__brand_id__learnings_get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "brand_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Brand Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/learnings/{learning_id}": {
+      "patch": {
+        "summary": "Edit Learning",
+        "operationId": "edit_learning_v1_learnings__learning_id__patch",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "learning_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Learning Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEditedOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove Learning",
+        "operationId": "remove_learning_v1_learnings__learning_id__delete",
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "learning_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Learning Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brands/{brand_id}/client-links": {
       "get": {
         "summary": "List Client Links",
@@ -9046,6 +9191,60 @@
         ],
         "title": "DerivedOut"
       },
+      "EarlierLearningOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "title": "From"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "title": "To"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "replaced",
+              "removed"
+            ],
+            "title": "Reason",
+            "description": "Replaced by the weekly update, or removed by someone."
+          },
+          "removed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed By",
+            "description": "Their email; null once their account is gone."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "from",
+          "to",
+          "reason",
+          "removed_by"
+        ],
+        "title": "EarlierLearningOut"
+      },
       "Evidence": {
         "properties": {
           "url": {
@@ -9622,6 +9821,242 @@
           "cancelled"
         ],
         "title": "JobStatus"
+      },
+      "LearningEditedOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "pinned": {
+            "type": "boolean",
+            "title": "Pinned"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "pinned"
+        ],
+        "title": "LearningEditedOut"
+      },
+      "LearningIn": {
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "LearningIn"
+      },
+      "LearningOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "evidence": {
+            "type": "string",
+            "title": "Evidence",
+            "description": "What it is based on."
+          },
+          "pinned": {
+            "type": "boolean",
+            "title": "Pinned",
+            "description": "Pinned ones stay when the weekly update runs."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Since"
+          },
+          "posts": {
+            "items": {
+              "$ref": "#/components/schemas/LearningPostOut"
+            },
+            "type": "array",
+            "title": "Posts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "evidence",
+          "pinned",
+          "since",
+          "posts"
+        ],
+        "title": "LearningOut"
+      },
+      "LearningPostOut": {
+        "properties": {
+          "post_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Post Id"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "instagram",
+              "facebook",
+              "gbp",
+              "linkedin"
+            ],
+            "title": "Platform"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "reach",
+                  "engagements",
+                  "saves",
+                  "link_clicks"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "description": "The metric when the learning was written, a count."
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url",
+            "description": "A signed thumbnail that works for 15 minutes."
+          },
+          "alt_text": {
+            "type": "string",
+            "title": "Alt Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "post_id",
+          "platform",
+          "metric",
+          "value",
+          "image_url",
+          "alt_text"
+        ],
+        "title": "LearningPostOut"
+      },
+      "LearningsOut": {
+        "properties": {
+          "brand_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Brand Id"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "The last weekly update; null before one."
+          },
+          "next_update_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Next Update At"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit",
+            "description": "How many characters the current learnings may have together."
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LearningOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/EarlierLearningOut"
+            },
+            "type": "array",
+            "title": "History",
+            "description": "The latest ended ones first."
+          }
+        },
+        "type": "object",
+        "required": [
+          "brand_id",
+          "timezone",
+          "updated_at",
+          "next_update_at",
+          "limit",
+          "items",
+          "history"
+        ],
+        "title": "LearningsOut"
       },
       "MeOut": {
         "properties": {

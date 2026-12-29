@@ -633,7 +633,7 @@ POST   /v1/posts/{id}/schedule    POST /v1/posts/{id}/publish-now   GET /v1/post
 GET/POST /v1/brands/{id}/social-accounts   GET /v1/oauth/{platform}/start | /callback   DELETE /v1/social-accounts/{id}
 POST   /v1/brands/{id}/videos/render   (spec)    GET /v1/brands/{id}/video-templates
 POST   /v1/brands/{id}/campaign-plans  GET …     POST /v1/campaign-plans/{id}/regenerate
-GET    /v1/brands/{id}/analytics/overview | /posts | /export.csv   GET/PATCH /v1/brands/{id}/learnings
+GET    /v1/brands/{id}/analytics/overview | /posts | /export.csv   GET /v1/brands/{id}/learnings | PATCH/DELETE /v1/learnings/{id}
 GET    /v1/jobs/{id}   GET /v1/jobs/{id}/events (SSE)   POST /v1/jobs/{id}/cancel   GET /v1/admin/jobs
 GET    /v1/review-links/{token}  POST /v1/review-links/{token}/posts/{id}/approve
 POST   /v1/approval-links/{token}  POST /v1/approval-links/{token}/undo   (public: the signed token)
@@ -1054,7 +1054,7 @@ Releases are sequential: do not claim a V1 item before V0's exit criterion (§2.
 - [x] Client review links: signed, expiring, approve and comment only — docs/PRODUCT.md FR-G5
 - [x] On-demand transcode to platform media specs — docs/PRODUCT.md FR-H5
 - [x] Analytics dashboard endpoints (aggregates, best pillar/format/time, filters, top 10 posts with their prompts (FR-I3)) and CSV export — docs/PRODUCT.md FR-I2 FR-I3 FR-I6
-- [ ] Weekly learnings job, BrandLearnings editing, injection into generation prompts — docs/PRODUCT.md FR-I5
+- [x] Weekly learnings job, BrandLearnings editing, injection into generation prompts — docs/PRODUCT.md FR-I5
 - [ ] Web: analytics dashboard, learnings page, settings pages, usage bars — docs/PRODUCT.md FR-M1
 - [ ] Security hardening: CSP, per-key rate limiting, pytest-socket guard, route-protection sweep, dependency audit in make lint — docs/PRODUCT.md NFR-S4 NFR-S7 NFR-T2 NFR-S9
 - [ ] Tenant-isolation test sweep across every aggregate — docs/PRODUCT.md NFR-S5
