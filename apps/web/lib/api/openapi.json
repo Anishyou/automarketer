@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AutoMarketer API",
-    "version": "0.1.0"
+    "version": "1.1.0"
   },
   "paths": {
     "/health": {
@@ -2604,6 +2604,7 @@
     "/v1/brands/{brand_id}/profile/versions": {
       "get": {
         "summary": "List Profile Versions",
+        "description": "Newest first; `before` is the last version of the page before this one.",
         "operationId": "list_profile_versions_v1_brands__brand_id__profile_versions_get",
         "security": [
           {
@@ -2622,6 +2623,36 @@
               "type": "string",
               "format": "uuid",
               "title": "Brand Id"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2147483647,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
             }
           }
         ],

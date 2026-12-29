@@ -58,6 +58,9 @@ from app.providers.email import build_email
 from app.providers.messenger import build_messenger
 from app.providers.storage import build_storage
 
+# Of the /v1 contract, not of the app: docs/API_CHANGELOG.md says when it rises (NFR-D4).
+API_VERSION = "1.1.0"
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
@@ -73,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="AutoMarketer API",
+        version=API_VERSION,
         lifespan=lifespan,
         exception_handlers={
             AppError: app_error_handler,

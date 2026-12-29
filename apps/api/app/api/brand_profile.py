@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 
 from app.api.deps import Db, authorize
@@ -71,9 +71,16 @@ async def get_profile(
 
 @router.get("/{brand_id}/profile/versions")
 async def list_profile_versions(
-    brand_id: uuid.UUID, db: Db, member: BrandAccess
+    brand_id: uuid.UUID,
+    db: Db,
+    member: BrandAccess,
+    before: Annotated[int | None, Query(ge=1, le=2**31 - 1)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
 ) -> list[VersionSummaryOut]:
-    rows = await brand_profile.list_versions(db, member.workspace_id, brand_id)
+    """Newest first; `before` is the last version of the page before this one."""
+    rows = await brand_profile.list_versions(
+        db, member.workspace_id, brand_id, before=before, limit=limit
+    )
     return [VersionSummaryOut.model_validate(r, from_attributes=True) for r in rows]
 
 
