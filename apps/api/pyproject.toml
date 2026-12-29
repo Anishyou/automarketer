@@ -92,3 +92,4 @@ addopts = "--allow-unix-socket --allow-hosts=127.0.0.1,localhost,::1"
 [tool.coverage.run]
 source = ["app"]
 omit = ["app/worker.py"]
+core = "sysmon"  # half the test time of the default tracer

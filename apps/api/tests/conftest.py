@@ -22,6 +22,13 @@ from app.main import app
 from tests.helpers import SignIn, accounts, alembic_config, client_for, make_app
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Keeps every nth test when tests/parallel.py runs this process as one of several."""
+    if shard := os.environ.get("TEST_SHARD"):
+        n, of = map(int, shard.split("/"))
+        items[:] = items[n::of]
+
+
 @pytest.fixture(scope="session")
 def database_url() -> Iterator[str]:
     """DATABASE_URL if set, else a throwaway testcontainers Postgres. Only DB tests request it."""
