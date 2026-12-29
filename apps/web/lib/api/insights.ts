@@ -79,7 +79,7 @@ export function toBest(b: BreakdownOut): Best {
       ? { value: "Not clear yet", detail: `Needs 3 measured posts each for two ${things}.` }
       : {
           value: name(best),
-          detail: `${percent(g.engagement_rate)}% engagement over ${g.rated_posts} posts.`,
+          detail: `${percent(g.engagement_rate)?.toFixed(1)}% engagement over ${g.rated_posts} posts.`,
         };
   };
   return {

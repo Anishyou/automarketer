@@ -237,7 +237,13 @@ export function AnalyticsScreen({
         </section>
 
         {trend && (
-          <section className="rounded-2xl border p-4 lg:p-6">
+          <section
+            aria-busy={pending || undefined}
+            className={cn(
+              "rounded-2xl border p-4 transition-opacity lg:p-6",
+              pending && "opacity-60",
+            )}
+          >
             <TrendChart
               title={trend.title}
               column="People reached"
@@ -276,7 +282,11 @@ export function AnalyticsScreen({
         )}
 
         {topPosts && (
-          <section aria-labelledby="top-posts" className="flex flex-col gap-3">
+          <section
+            aria-labelledby="top-posts"
+            aria-busy={pending || undefined}
+            className={cn("flex flex-col gap-3 transition-opacity", pending && "opacity-60")}
+          >
             <h2 id="top-posts" className="text-headline">
               Top posts
             </h2>
@@ -317,7 +327,7 @@ export function AnalyticsScreen({
                             ["Reached", count(p.reach)],
                             [
                               "Engagement",
-                              p.engagementRate === null ? "—" : `${p.engagementRate}%`,
+                              p.engagementRate === null ? "—" : `${p.engagementRate.toFixed(1)}%`,
                             ],
                             ["Saves", count(p.saves)],
                             ["Clicks", count(p.clicks)],

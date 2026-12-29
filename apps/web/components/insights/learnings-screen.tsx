@@ -5,6 +5,7 @@ import Link from "next/link";
 import { formatInTimeZone } from "date-fns-tz";
 import { Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import type { BrandLearnings, Learning } from "@/components/insights/types";
+import { useReturnFocus } from "@/components/brand/return-focus";
 import { BrandHeader, BrandTitle, type HeaderBrand } from "@/components/brand/brand-header";
 import { focusHeading, TryAgainBanner } from "@/components/post/post-detail";
 import {
@@ -56,15 +57,35 @@ export function LearningsScreen({
   const date = (iso: string, f = "d MMM") => formatInTimeZone(iso, timezone, f);
   const items = data?.current ?? [];
   const used = items.reduce((s, l) => s + l.text.length, 0);
+  // One change at a time. The buttons stay enabled, so they keep the focus meanwhile.
+  const running = React.useRef(false);
   const run = async (id: string, action: () => Promise<boolean>) => {
+    if (running.current) return false;
+    running.current = true;
     setBusy(id);
     const ok = await action();
+    running.current = false;
     setBusy(null);
     return ok;
   };
-  const save = async (l: Learning) => {
-    if (!(await run(l.id, () => onChange(l.id, { text: draft.trim() })))) return;
+  const removeFocus = useReturnFocus();
+  // The form is gone after an edit, so its Edit button gets the focus back.
+  const edited = React.useRef<string | null>(null);
+  const stopEditing = (id: string) => {
+    edited.current = id;
     setEditing(null);
+  };
+  React.useEffect(() => {
+    if (editing === null && edited.current !== null) {
+      document.getElementById(`${edited.current}-edit-button`)?.focus();
+      edited.current = null;
+    }
+  }, [editing]);
+  const save = async (l: Learning) => {
+    // A learning is one line, but Enter and a paste can put breaks in the field.
+    const text = draft.trim().replace(/\s+/g, " ");
+    if (!(await run(l.id, () => onChange(l.id, { text })))) return;
+    stopEditing(l.id);
     toast({
       title: "Learning saved",
       description: "We use your words from the next post we write.",
@@ -131,11 +152,15 @@ export function LearningsScreen({
               plan your calendar. Pinned ones stay when the weekly update runs.
             </p>
             {items.length === 0 && <p className="text-body">No learnings at the moment.</p>}
-            <ul aria-label="Current learnings" className="flex flex-col gap-4">
+            <ul
+              hidden={items.length === 0}
+              aria-label="Current learnings"
+              className="flex flex-col gap-4"
+            >
               {items.map((l) => (
                 <li key={l.id}>
                   <article
-                    aria-labelledby={`${l.id}-text`}
+                    aria-label={l.text}
                     className="flex flex-col gap-4 rounded-2xl border p-5 lg:p-6"
                   >
                     <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
@@ -163,7 +188,7 @@ export function LearningsScreen({
                           maxLength={TEXT_MAX}
                           value={draft}
                           onChange={(e) => setDraft(e.target.value)}
-                          onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
+                          onKeyDown={(e) => e.key === "Escape" && stopEditing(l.id)}
                         />
                         <div className="flex gap-2">
                           <Button
@@ -176,7 +201,7 @@ export function LearningsScreen({
                           <Button
                             type="button"
                             variant="secondary"
-                            onClick={() => setEditing(null)}
+                            onClick={() => stopEditing(l.id)}
                           >
                             Cancel
                           </Button>
@@ -194,12 +219,12 @@ export function LearningsScreen({
                         <ul aria-label="Posts behind this" className="flex flex-wrap gap-3">
                           {l.evidence.posts.map((p, i) => (
                             <li key={i} className="flex w-20 flex-col gap-1">
-                              <span className="aspect-[4/5] overflow-hidden rounded-lg bg-muted">
-                                {p.src !== null && (
-                                  // eslint-disable-next-line @next/next/no-img-element -- a signed storage URL
+                              {p.src !== null && (
+                                <span className="aspect-[4/5] overflow-hidden rounded-lg bg-muted">
+                                  {/* eslint-disable-next-line @next/next/no-img-element -- a signed storage URL */}
                                   <img src={p.src} alt={p.alt} className="size-full object-cover" />
-                                )}
-                              </span>
+                                </span>
+                              )}
                               {p.metric !== null && (
                                 <span className="text-caption font-semibold tabular-nums">
                                   {p.metric}
@@ -216,13 +241,13 @@ export function LearningsScreen({
                           variant="secondary"
                           size="sm"
                           aria-describedby={`${l.id}-text`}
-                          disabled={busy === l.id}
                           onClick={() => void pin(l)}
                         >
                           {l.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
                           {l.pinned ? "Unpin" : "Pin"}
                         </Button>
                         <Button
+                          id={`${l.id}-edit-button`}
                           variant="ghost"
                           size="sm"
                           aria-describedby={`${l.id}-text`}
@@ -238,8 +263,10 @@ export function LearningsScreen({
                           variant="ghost"
                           size="sm"
                           aria-describedby={`${l.id}-text`}
-                          disabled={busy === l.id}
-                          onClick={() => setRemoving(l)}
+                          onClick={() => {
+                            removeFocus.remember();
+                            setRemoving(l);
+                          }}
                         >
                           <Trash2 aria-hidden />
                           Remove
@@ -281,7 +308,7 @@ export function LearningsScreen({
       </div>
       <AlertDialog open={removing !== null} onOpenChange={(o) => !o && setRemoving(null)}>
         {removing && (
-          <AlertDialogContent>
+          <AlertDialogContent onCloseAutoFocus={removeFocus.onCloseAutoFocus}>
             <AlertDialogHeader>
               <AlertDialogTitle>Remove this learning?</AlertDialogTitle>
               <AlertDialogDescription>

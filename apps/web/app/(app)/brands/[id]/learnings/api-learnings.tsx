@@ -46,7 +46,9 @@ export function ApiLearnings({ brandId }: { brandId: string }) {
         ? "It was replaced or removed meanwhile."
         : problem?.code === "learnings_too_long" && problem.message
           ? problem.message
-          : RETRY,
+          : problem?.code === "validation_error"
+            ? "Use plain text without special characters."
+            : RETRY,
     });
     if (gone) await apply(without(id));
     return false;
@@ -85,7 +87,16 @@ export function ApiLearnings({ brandId }: { brandId: string }) {
             params: { path: { learning_id: id } },
           });
           if (!response.ok) return await refuse(id, title, error);
-          await apply(without(id));
+          await apply((l) => {
+            const gone = l.current.find((x) => x.id === id);
+            const ended = gone && {
+              ...gone,
+              from: gone.since,
+              to: new Date().toISOString(),
+              why: "Removed.",
+            };
+            return { ...without(id)(l), history: ended ? [ended, ...l.history] : l.history };
+          });
           return true;
         } catch {
           return refuse(id, title, undefined);

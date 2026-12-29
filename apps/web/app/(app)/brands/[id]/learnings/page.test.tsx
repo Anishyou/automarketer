@@ -161,7 +161,7 @@ describe("FR-I5 learnings", () => {
     await mount();
     await press("Post at 6pm.", /^Edit/);
     fireEvent.change(screen.getByRole("textbox", { name: "Learning" }), {
-      target: { value: " Post at 5pm. " },
+      target: { value: " Post\nat\t5pm. " },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Learning saved")).toBeInTheDocument();
@@ -189,6 +189,25 @@ describe("FR-I5 learnings", () => {
       await screen.findByText("The learnings may have 1500 characters together."),
     ).toBeInTheDocument();
     expect(box).toHaveValue("Longer");
+  });
+
+  test("fr_i5_focus_comes_back_after_the_edit_and_the_question", async () => {
+    routes["DELETE /v1/learnings/l2"] = () => json(500, err("internal_error"));
+    await mount();
+    await press("Post at 6pm.", /^Edit/);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Learning" }), { key: "Escape" });
+    const button = async (name: RegExp) =>
+      (await card("Post at 6pm.")).getByRole("button", { name });
+    expect(await button(/^Edit/)).toHaveFocus();
+    for (const answer of ["Keep learning", "Remove learning"]) {
+      const remove = await button(/^Remove/);
+      remove.focus();
+      fireEvent.click(remove);
+      fireEvent.click(screen.getByRole("button", { name: answer }));
+      await waitFor(async () => expect(await button(/^Remove/)).toHaveFocus());
+    }
+    expect(await screen.findByText("Couldn't remove the learning")).toBeInTheDocument();
+    expect(await button(/^Remove/)).toHaveFocus();
   });
 
   test("fr_i5_one_that_ended_meanwhile_leaves_the_list", async () => {

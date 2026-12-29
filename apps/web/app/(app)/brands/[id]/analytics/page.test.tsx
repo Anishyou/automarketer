@@ -553,6 +553,8 @@ describe("FR-I2 FR-I3 FR-I6 dashboard", () => {
     await tiles();
     fireEvent.click(await main().findByRole("combobox", { name: "Platform" }));
     fireEvent.click(screen.getByRole("option", { name: "Google Business" }));
+    // The old numbers are marked until the new ones are here.
+    expect(main().getByRole("region", { name: "Top posts" })).toHaveAttribute("aria-busy", "true");
     await waitFor(
       () => expect(main().getByText("Last 28 days on Google Business")).toBeInTheDocument(),
       SLOW,
