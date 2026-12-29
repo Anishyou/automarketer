@@ -1893,7 +1893,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "login" | "api_key.created" | "api_key.revoked" | "member.invited" | "invite.role_changed" | "invite.cancelled" | "invite.declined" | "member.joined" | "member.role_changed" | "member.removed" | "social_account.connected" | "social_account.disconnected" | "post.publish_requested" | "post.published" | "post.unpublished" | "webhook.created" | "webhook.removed" | "workspace.export_requested" | "workspace.deletion_planned" | "workspace.deletion_cancelled";
+            action: "login" | "api_key.created" | "api_key.revoked" | "member.invited" | "invite.role_changed" | "invite.cancelled" | "invite.declined" | "member.joined" | "member.role_changed" | "member.removed" | "social_account.connected" | "social_account.disconnected" | "post.publish_requested" | "post.published" | "post.unpublished" | "autopilot.turned_on" | "autopilot.turned_off" | "webhook.created" | "webhook.removed" | "workspace.export_requested" | "workspace.deletion_planned" | "workspace.deletion_cancelled";
             /** Actor */
             actor: string | null;
             /** Api Key */
@@ -2790,6 +2790,8 @@ export interface components {
             version: number;
             /** Pending Job Id */
             pending_job_id: string | null;
+            /** Auto Approve At */
+            auto_approve_at: string | null;
             /**
              * Starts At
              * Format: date-time

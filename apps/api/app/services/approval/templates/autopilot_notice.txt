@@ -1,0 +1,18 @@
+AutoMarketer
+
+Hi,
+
+{{ subject }}
+
+{{ line }}
+
+{% for c in cards %}Goes out: {{ c.goes_out }}
+{% for copy in c.copies %}{{ copy.where }}:
+{{ copy.text }}
+
+{% endfor %}{% endfor %}{{ action }}: {{ url }}
+
+--
+You get this email because you approve posts for {{ brand }}. Turn autopilot off on its strategy page.
+Manage notifications: {{ settings_url }}
+Sent by AutoMarketer to {{ to }}

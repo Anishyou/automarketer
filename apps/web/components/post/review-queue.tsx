@@ -901,6 +901,17 @@ export function ReviewQueue(props: ReviewQueueProps) {
                 })}
               </dd>
             </div>
+            {open && p.autoApproveAt && p.variants.every((v) => !v.flags.length) && (
+              <div className="rounded-xl bg-card p-3 sm:col-span-2">
+                <dt className="text-caption text-muted-foreground">Autopilot approves it</dt>
+                <dd>
+                  <span className="font-semibold">
+                    {formatInTimeZone(p.autoApproveAt, p.brand.timezone, "EEE d MMM, HH:mm")}
+                  </span>
+                  , unless you change, reject or approve it first.
+                </dd>
+              </div>
+            )}
             {p.whyNow && (
               <div className="rounded-xl bg-primary-subtle p-3 sm:col-span-2">
                 <dt className="text-caption font-semibold text-link">Why this slot</dt>

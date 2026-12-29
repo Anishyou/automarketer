@@ -42,6 +42,7 @@ const post: ReviewPost = {
   status: "needs_review",
   version: 1,
   pendingJobId: null,
+  autoApproveAt: null,
   startsAt: "2026-10-23T17:00:00Z",
   pillar: "Behind the counter",
   whyNow: "Friday night.",

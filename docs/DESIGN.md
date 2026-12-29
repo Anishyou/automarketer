@@ -1090,8 +1090,9 @@ primary "Save strategy" beside the title (phone: a bar above the tab bar). Then 
 - Content mix: a 24 px capsule bar of segments `--chart-1` / `--chart-2` / `--chart-4` that follows
   the numbers, a text legend ("Images 60 %"), then the Images, Carousels and Videos inputs and
   "Total 100 %".
-- Autopilot: Switch "Post without asking me" (off) with "When this is on, planned posts go out
-  without waiting for your approval. It stays off until you turn it on."; toggling toasts
+- Autopilot: Switch "Post without asking me" (off) with "When this is on, we approve a post
+  without warnings 24 hours after we email you about it, unless you change or reject it first. It
+  stays off until you turn it on."; toggling toasts
   "Autopilot on" / "Autopilot off". An autopilot brand's calendar is also planned further ahead by
   itself, so at least two weeks are always planned; a week whose posts were all removed is planned again.
 
@@ -1145,7 +1146,8 @@ Purpose: approve, edit or reject each post waiting for you, fastest path first.
   one tinted `--primary-subtle`; decided ones dimmed with an Approved or Rejected badge) beside one
   post card: the photo (at the platform's crop) on the left, then brand mark, name and content
   pillar, the caption as it will read, hashtags, a "Goes out" and a "Where" box, and a "Why this
-  slot" box in `--primary-subtle`. Actions at the bottom: Approve (primary), Edit (secondary),
+  slot" box in `--primary-subtle`; a post autopilot announced also has an "Autopilot approves it"
+  box: "Thu 22 Oct, 09:12, unless you change, reject or approve it first.". Actions at the bottom: Approve (primary), Edit (secondary),
   Reject (destructive), each with its shortcut shown.
 - Phone: the queue scrolls sideways above the card; the three actions sit in a fixed bar above the
   tab bar, and the page declares it in `--bottom-bar` so the Prototype states pill clears it.
@@ -1554,6 +1556,11 @@ export ready: its media and caption, to post by hand.", then "Download it from t
 part: "Download it from the post: `{url}`"). The footer is "You get this email because you approve
 posts for `{brand}`." and "Sent by AutoMarketer to `{to}`"; the preheader is the first line. No "try
 again": a failed post can be partly live or in doubt.
+
+Autopilot notice (FR-G4; the publish notice's layout and footer): subject "`{n}` posts will be approved tomorrow" ("1
+post will be approved tomorrow"), line "Autopilot is on for `{brand}`. We'll approve these posts on `{when}`, unless
+you change or reject a post first." ("it" for one), then each post's time and, per different text, its platforms and that
+text, between rules, and the button "See them in Review" ("See it in Review"). The footer adds "Turn autopilot off on its strategy page." and "Manage notifications".
 
 ### Video posts (job 053)
 

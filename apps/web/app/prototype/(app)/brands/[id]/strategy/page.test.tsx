@@ -212,7 +212,7 @@ describe("FR-D2 ac15 defaults are proposed until saved", () => {
     );
     expect(
       main().getByText(
-        "When this is on, planned posts go out without waiting for your approval. It stays off until you turn it on.",
+        "When this is on, we approve a post without warnings 24 hours after we email you about it, unless you change or reject it first. It stays off until you turn it on.",
       ),
     ).toBeInTheDocument();
     expect(isOn(goal(/^Leads/))).toBe(true);

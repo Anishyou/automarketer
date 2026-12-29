@@ -778,7 +778,7 @@ def _check_open(post: Post, version: int) -> None:
 
 
 async def _approve(
-    db: AsyncSession, post: Post, user_id: uuid.UUID, version: int, *, channel: str = "app"
+    db: AsyncSession, post: Post, user_id: uuid.UUID | None, version: int, *, channel: str = "app"
 ) -> None:
     _check_open(post, version)
     if blocked := await _blocks(db, post):
@@ -819,6 +819,7 @@ def _event(
     **values: Any,
 ) -> None:
     post.version += 1
+    post.auto_approve_at = None  # FR-G4: autopilot announced the version before
     db.add(
         ReviewEvent(
             workspace_id=post.workspace_id,
